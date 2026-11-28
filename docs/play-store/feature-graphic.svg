@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="500" viewBox="0 0 1024 500">
+  <rect width="1024" height="500" fill="#F5F8F6"/>
+  <!-- Soft mint panel on the right -->
+  <rect x="610" y="42" width="372" height="416" rx="44" fill="#E2F3E8" stroke="#D6EADC" stroke-width="2"/>
+  <circle cx="796" cy="250" r="142" fill="#FFFFFF" stroke="#D6EADC" stroke-width="2"/>
+  <g transform="translate(796 250) scale(7.8) translate(-12 -12)" fill="none" stroke="#22754A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M7 13a5 5 0 0 1 10 0c0 1.6-0.7 2.8-1.5 3.6"/>
+    <path d="M8.5 16.6C7.7 15.8 7 14.6 7 13"/>
+    <path d="M10 12.2v0.5"/>
+    <path d="M14 12.2v0.5"/>
+    <path d="M7.5 16C5 16.4 3.5 17.8 4 19.4c0.3 1 1.6 1 2.2 0.2"/>
+    <path d="M9.5 16.8c-0.8 1.5-1 3.2-0.2 4.1 0.6 0.6 1.5 0.3 1.7-0.7"/>
+    <path d="M14.5 16.8c0.8 1.5 1 3.2 0.2 4.1-0.6 0.6-1.5 0.3-1.7-0.7"/>
+    <path d="M16.5 16c2.5 0.4 4 1.8 3.5 3.4-0.3 1-1.6 1-2.2 0.2"/>
+  </g>
+  <!-- Left editorial copy -->
+  <rect x="64" y="88" width="220" height="32" rx="12" fill="#E2F3E8"/>
+  <text x="82" y="109" fill="#22754A" font-family="Arial,sans-serif" font-size="14" font-weight="bold" letter-spacing="1.6">NO LOGIN REQUIRED</text>
+  <text x="64" y="198" fill="#18392B" font-family="Arial,sans-serif" font-size="78" font-weight="bold" letter-spacing="-2">Oxtopus</text>
+  <text x="64" y="256" fill="#22754A" font-family="Arial,sans-serif" font-size="30" font-weight="bold">Good times. Fair shares.</text>
+  <text x="64" y="324" fill="#667B70" font-family="Arial,sans-serif" font-size="21">Split group and trip expenses effortlessly.</text>
+  <text x="64" y="360" fill="#667B70" font-family="Arial,sans-serif" font-size="19">Share a link • Friends join instantly • Smart settlements</text>
+</svg>

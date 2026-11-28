@@ -1,0 +1,175 @@
+package dev.lofrancolabs.oxtopus.data
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Transaction
+import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface ShareMigoDao {
+
+    @Query("SELECT * FROM members ORDER BY isCurrentUser DESC, id ASC")
+    fun observeMembers(): Flow<List<MemberEntity>>
+
+    @Transaction
+    @Query("SELECT * FROM expense_groups ORDER BY createdAtEpochMs ASC, id ASC")
+    fun observeGroupsWithMembers(): Flow<List<GroupWithMembersRelation>>
+
+    @Transaction
+    @Query("SELECT * FROM expenses ORDER BY createdAtEpochMs DESC, id DESC")
+    fun observeExpensesWithSplits(): Flow<List<ExpenseWithSplitsRelation>>
+
+    @Query("SELECT * FROM user_preferences WHERE id = 1")
+    fun observePreferences(): Flow<UserPreferencesEntity?>
+
+    @Query("SELECT COUNT(*) FROM members")
+    suspend fun memberCount(): Int
+
+    @Query("SELECT * FROM members WHERE isCurrentUser = 1 LIMIT 1")
+    suspend fun getCurrentUser(): MemberEntity?
+
+    @Query("SELECT * FROM members WHERE syncKey = :syncKey LIMIT 1")
+    suspend fun getMemberBySyncKey(syncKey: String): MemberEntity?
+
+    @Query("SELECT * FROM expense_groups WHERE id = :groupId LIMIT 1")
+    suspend fun getGroupById(groupId: Long): ExpenseGroupEntity?
+
+    @Query("SELECT * FROM expense_groups WHERE shareToken = :shareToken LIMIT 1")
+    suspend fun getGroupByShareToken(shareToken: String): ExpenseGroupEntity?
+
+    @Query("UPDATE expense_groups SET identityMemberId = :memberId WHERE id = :groupId")
+    suspend fun updateGroupIdentity(groupId: Long, memberId: Long)
+
+    @Query("SELECT * FROM expenses WHERE id = :expenseId LIMIT 1")
+    suspend fun getExpenseById(expenseId: Long): ExpenseEntity?
+
+    @Query("SELECT * FROM expenses WHERE groupId = :groupId AND syncKey = :syncKey LIMIT 1")
+    suspend fun getExpenseByGroupAndSyncKey(groupId: Long, syncKey: String): ExpenseEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertMember(member: MemberEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertMembers(members: List<MemberEntity>)
+
+    @Update
+    suspend fun updateMember(member: MemberEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertGroup(group: ExpenseGroupEntity): Long
+
+    @Update
+    suspend fun updateGroup(group: ExpenseGroupEntity)
+
+    @Query("DELETE FROM expense_groups WHERE id = :groupId")
+    suspend fun deleteGroupById(groupId: Long)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertGroupMemberCrossRef(crossRef: GroupMemberCrossRef)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertGroupMemberCrossRefs(crossRefs: List<GroupMemberCrossRef>)
+
+    @Query("DELETE FROM group_members WHERE groupId = :groupId")
+    suspend fun clearMembersForGroup(groupId: Long)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertExpense(expense: ExpenseEntity): Long
+
+    @Update
+    suspend fun updateExpense(expense: ExpenseEntity)
+
+    @Query("DELETE FROM expenses WHERE id = :expenseId")
+    suspend fun deleteExpenseById(expenseId: Long)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertExpenseSplits(splits: List<ExpenseSplitEntity>)
+
+    @Query("DELETE FROM expense_splits WHERE expenseId = :expenseId")
+    suspend fun deleteSplitsForExpense(expenseId: Long)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPreferences(preferences: UserPreferencesEntity)
+
+    @Query("DELETE FROM expense_splits")
+    suspend fun deleteAllSplits()
+
+    @Query("DELETE FROM expenses")
+    suspend fun deleteAllExpenses()
+
+    @Query("DELETE FROM group_members")
+    suspend fun deleteAllGroupMembers()
+
+    @Query("DELETE FROM expense_groups")
+    suspend fun deleteAllGroups()
+
+    @Query("DELETE FROM members")
+    suspend fun deleteAllMembers()
+
+    @Transaction
+    suspend fun saveExpenseWithSplits(
+        expense: ExpenseEntity,
+        splitsByMember: Map<Long, Long>
+    ): Long {
+        val expenseId = if (expense.id == 0L) {
+            insertExpense(expense)
+        } else {
+            updateExpense(expense)
+            deleteSplitsForExpense(expense.id)
+            expense.id
+        }
+        val splitEntities = splitsByMember.map { (memberId, owedCents) ->
+            ExpenseSplitEntity(
+                expenseId = expenseId,
+                memberId = memberId,
+                owedAmountCents = owedCents
+            )
+        }
+        insertExpenseSplits(splitEntities)
+        return expenseId
+    }
+
+    @Transaction
+    suspend fun saveGroupWithMembers(
+        group: ExpenseGroupEntity,
+        memberIds: List<Long>
+    ): Long {
+        val groupId = if (group.id == 0L) {
+            insertGroup(group)
+        } else {
+            updateGroup(group)
+            clearMembersForGroup(group.id)
+            group.id
+        }
+        val crossRefs = memberIds.distinct().map { memberId ->
+            GroupMemberCrossRef(groupId = groupId, memberId = memberId)
+        }
+        insertGroupMemberCrossRefs(crossRefs)
+        return groupId
+    }
+
+    @Transaction
+    suspend fun resetAndSeed(
+        members: List<MemberEntity>,
+        groups: List<ExpenseGroupEntity>,
+        crossRefs: List<GroupMemberCrossRef>,
+        expenses: List<ExpenseEntity>,
+        splits: List<ExpenseSplitEntity>,
+        preferences: UserPreferencesEntity
+    ) {
+        deleteAllSplits()
+        deleteAllExpenses()
+        deleteAllGroupMembers()
+        deleteAllGroups()
+        deleteAllMembers()
+        insertMembers(members)
+        groups.forEach { insertGroup(it) }
+        insertGroupMemberCrossRefs(crossRefs)
+        expenses.forEach { insertExpense(it) }
+        insertExpenseSplits(splits)
+        upsertPreferences(preferences)
+    }
+}

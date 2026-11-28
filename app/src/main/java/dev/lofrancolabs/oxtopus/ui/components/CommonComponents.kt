@@ -1,0 +1,559 @@
+package dev.lofrancolabs.oxtopus.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.lofrancolabs.oxtopus.domain.CurrencyFormatter
+import dev.lofrancolabs.oxtopus.model.ActivityItemUiModel
+import dev.lofrancolabs.oxtopus.model.CurrencyOption
+import dev.lofrancolabs.oxtopus.model.GroupThemeColor
+import dev.lofrancolabs.oxtopus.model.IconKey
+import dev.lofrancolabs.oxtopus.model.MainTab
+import dev.lofrancolabs.oxtopus.ui.icons.ShareMigoIcons
+import dev.lofrancolabs.oxtopus.ui.theme.ShareMigoTheme
+
+@Composable
+fun themeTileColors(colorTheme: GroupThemeColor): Pair<Color, Color> {
+    val c = ShareMigoTheme.colors
+    return when (colorTheme) {
+        GroupThemeColor.MINT -> c.mint to c.primary
+        GroupThemeColor.SAND -> c.sandBg to c.sandFg
+        GroupThemeColor.LILAC -> c.lilacBg to c.lilacFg
+        GroupThemeColor.SKY -> c.skyBg to c.skyFg
+        GroupThemeColor.CORAL -> c.coralBg to c.coralFg
+    }
+}
+
+@Composable
+fun TopBrandBar(
+    initials: String,
+    onAvatarClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val c = ShareMigoTheme.colors
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(bottom = 24.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(15.dp))
+                    .background(c.mint),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = ShareMigoIcons.Octopus,
+                    contentDescription = "Oxtopus",
+                    tint = c.primary,
+                    modifier = Modifier.size(27.dp)
+                )
+            }
+            Text(
+                text = "Oxtopus",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.ExtraBold,
+                color = c.ink
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .background(c.avatarBg)
+                .clickable(onClick = onAvatarClick),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = initials,
+                color = c.avatarFg,
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp
+            )
+        }
+    }
+}
+
+@Composable
+fun ScreenHeader(
+    eyebrow: String,
+    title: String,
+    subtitle: String,
+    modifier: Modifier = Modifier
+) {
+    val c = ShareMigoTheme.colors
+    Column(modifier = modifier) {
+        Text(
+            text = eyebrow.uppercase(),
+            style = MaterialTheme.typography.labelMedium,
+            color = c.muted
+        )
+        Spacer(modifier = Modifier.height(5.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.headlineLarge,
+            color = c.ink
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodyLarge,
+            color = c.muted
+        )
+    }
+}
+
+@Composable
+fun CategoryTile(
+    iconKey: IconKey,
+    colorTheme: GroupThemeColor = GroupThemeColor.MINT,
+    size: Dp = 44.dp,
+    cornerRadius: Dp = 15.dp,
+    iconSize: Dp = 22.dp,
+    modifier: Modifier = Modifier
+) {
+    val (bg, fg) = themeTileColors(colorTheme)
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(RoundedCornerShape(cornerRadius))
+            .background(bg),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = ShareMigoIcons.forKey(iconKey),
+            contentDescription = null,
+            tint = fg,
+            modifier = Modifier.size(iconSize)
+        )
+    }
+}
+
+@Composable
+fun MemberAvatar(
+    initials: String,
+    colorTheme: GroupThemeColor = GroupThemeColor.SAND,
+    size: Dp = 40.dp,
+    modifier: Modifier = Modifier
+) {
+    val (bg, fg) = themeTileColors(colorTheme)
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(bg),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = initials,
+            color = fg,
+            fontWeight = FontWeight.Bold,
+            fontSize = if (size >= 40.dp) 13.sp else 11.sp
+        )
+    }
+}
+
+@Composable
+fun SectionHeader(
+    title: String,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    val c = ShareMigoTheme.colors
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(top = 24.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = c.ink
+        )
+        if (actionLabel != null && onAction != null) {
+            Text(
+                text = actionLabel,
+                color = c.primary,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.sp,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onAction)
+                    .padding(horizontal = 4.dp, vertical = 6.dp)
+            )
+        }
+    }
+}
+
+@Composable
+fun ShareMigoButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    isSecondary: Boolean = false,
+    enabled: Boolean = true
+) {
+    val c = ShareMigoTheme.colors
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.height(48.dp),
+        shape = RoundedCornerShape(15.dp),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+        border = if (isSecondary) BorderStroke(1.dp, c.line) else null,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = if (isSecondary) c.card else c.primary,
+            contentColor = if (isSecondary) c.primary else c.onPrimary,
+            disabledContainerColor = if (isSecondary) c.card.copy(alpha = 0.6f) else c.primary.copy(alpha = 0.45f),
+            disabledContentColor = if (isSecondary) c.muted else c.onPrimary.copy(alpha = 0.7f)
+        ),
+        elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp)
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(19.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+        }
+        Text(
+            text = text,
+            fontWeight = FontWeight.Bold,
+            fontSize = 14.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+fun CardListContainer(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val c = ShareMigoTheme.colors
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = c.card,
+        border = BorderStroke(1.dp, c.line)
+    ) {
+        Column(content = content)
+    }
+}
+
+@Composable
+fun CardRowDivider() {
+    HorizontalDivider(thickness = 1.dp, color = ShareMigoTheme.colors.line)
+}
+
+@Composable
+fun ActivityRowItem(
+    item: ActivityItemUiModel,
+    currency: CurrencyOption,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val c = ShareMigoTheme.colors
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        CategoryTile(
+            iconKey = item.categoryIcon,
+            colorTheme = if (item.isSettlement) GroupThemeColor.MINT else GroupThemeColor.MINT,
+            size = 40.dp,
+            cornerRadius = 13.dp,
+            iconSize = 20.dp
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = item.description,
+                fontWeight = FontWeight.Bold,
+                fontSize = 14.sp,
+                color = c.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "${item.groupName} · ${item.paidByLabel}",
+                style = MaterialTheme.typography.bodySmall,
+                color = c.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            val deltaColor = when {
+                item.currentUserDeltaCents < 0L -> c.debt
+                item.currentUserDeltaCents > 0L -> c.primary
+                else -> c.muted
+            }
+            Text(
+                text = if (item.currentUserDeltaCents == 0L) {
+                    CurrencyFormatter.format(item.totalAmountCents, currency)
+                } else {
+                    CurrencyFormatter.formatSigned(item.currentUserDeltaCents, currency)
+                },
+                fontWeight = FontWeight.Bold,
+                fontSize = 14.sp,
+                color = deltaColor
+            )
+            if (item.currentUserDeltaCents != 0L && item.totalAmountCents != kotlin.math.abs(item.currentUserDeltaCents)) {
+                Text(
+                    text = "of ${CurrencyFormatter.format(item.totalAmountCents, currency)}",
+                    fontSize = 11.sp,
+                    color = c.muted
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun BottomNavBar(
+    currentTab: MainTab,
+    onSelectTab: (MainTab) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val c = ShareMigoTheme.colors
+    val items = listOf(
+        Triple(MainTab.HOME, "Home", ShareMigoIcons.Home),
+        Triple(MainTab.GROUPS, "Groups", ShareMigoIcons.Users),
+        Triple(MainTab.ACTIVITY, "Activity", ShareMigoIcons.Activity),
+        Triple(MainTab.PROFILE, "Profile", ShareMigoIcons.Person)
+    )
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(c.card)
+    ) {
+        HorizontalDivider(thickness = 1.dp, color = c.line)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceAround,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            items.forEach { (tab, label, icon) ->
+                val selected = tab == currentTab
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onSelectTab(tab) }
+                        .padding(vertical = 2.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(45.dp)
+                            .height(32.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (selected) c.mint else Color.Transparent),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = label,
+                            tint = if (selected) c.primary else c.muted,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (selected) c.primary else c.muted
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun GroupGridCard(
+    name: String,
+    memberCount: Int,
+    balanceCents: Long,
+    iconKey: IconKey,
+    colorTheme: GroupThemeColor,
+    currency: CurrencyOption,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val c = ShareMigoTheme.colors
+    Surface(
+        modifier = modifier
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(20.dp),
+        color = c.card,
+        border = BorderStroke(1.dp, c.line)
+    ) {
+        Column(modifier = Modifier.padding(15.dp)) {
+            CategoryTile(iconKey = iconKey, colorTheme = colorTheme)
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = name,
+                style = MaterialTheme.typography.titleSmall,
+                color = c.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = "$memberCount friends",
+                style = MaterialTheme.typography.bodySmall,
+                color = c.muted
+            )
+            Spacer(modifier = Modifier.height(11.dp))
+            Text(
+                text = if (balanceCents == 0L) "Settled" else CurrencyFormatter.formatSigned(balanceCents, currency),
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp,
+                color = when {
+                    balanceCents < 0L -> c.debt
+                    balanceCents > 0L -> c.primary
+                    else -> c.muted
+                }
+            )
+        }
+    }
+}
+
+@Composable
+fun GroupHorizontalCard(
+    name: String,
+    memberCount: Int,
+    balanceCents: Long,
+    iconKey: IconKey,
+    colorTheme: GroupThemeColor,
+    currency: CurrencyOption,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val c = ShareMigoTheme.colors
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(20.dp),
+        color = c.card,
+        border = BorderStroke(1.dp, c.line)
+    ) {
+        Row(
+            modifier = Modifier.padding(15.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            CategoryTile(iconKey = iconKey, colorTheme = colorTheme)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = name,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = c.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "$memberCount friends",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.muted
+                )
+            }
+            Text(
+                text = if (balanceCents == 0L) "Settled" else CurrencyFormatter.formatSigned(balanceCents, currency),
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp,
+                color = when {
+                    balanceCents < 0L -> c.debt
+                    balanceCents > 0L -> c.primary
+                    else -> c.muted
+                }
+            )
+        }
+    }
+}
+
+@Composable
+fun SoftPillBadge(
+    text: String,
+    containerColor: Color,
+    contentColor: Color,
+    onClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(10.dp)
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(containerColor)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .border(1.dp, contentColor.copy(alpha = 0.16f), shape)
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+    ) {
+        Text(
+            text = text,
+            color = contentColor,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
+}

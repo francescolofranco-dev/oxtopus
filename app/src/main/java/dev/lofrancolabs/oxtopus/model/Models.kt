@@ -1,0 +1,179 @@
+package dev.lofrancolabs.oxtopus.model
+
+enum class SplitType(val label: String) {
+    EQUAL("Equally"),
+    EXACT("Exact"),
+    PERCENT("%"),
+    SHARES("Shares")
+}
+
+enum class GroupThemeColor(val label: String) {
+    MINT("Mint"),
+    SAND("Sand"),
+    LILAC("Lilac"),
+    SKY("Sky"),
+    CORAL("Coral")
+}
+
+enum class IconKey {
+    HANDSHAKE,
+    HOME,
+    USERS,
+    ACTIVITY,
+    PERSON,
+    PLUS,
+    TRANSFER,
+    PLANE,
+    COFFEE,
+    RECEIPT,
+    CHECK;
+
+    companion object {
+        fun fromName(name: String, default: IconKey = RECEIPT): IconKey =
+            entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: default
+    }
+}
+
+enum class CurrencyOption(
+    val code: String,
+    val displayName: String,
+    val symbol: String,
+    val decimalDigits: Int = 2
+) {
+    EUR("EUR", "Euro (EUR)", "€", 2),
+    USD("USD", "US Dollar (USD)", "$", 2),
+    GBP("GBP", "British Pound (GBP)", "£", 2),
+    CHF("CHF", "Swiss Franc (CHF)", "CHF ", 2),
+    JPY("JPY", "Japanese Yen (JPY)", "¥", 0);
+
+    companion object {
+        fun fromCode(code: String): CurrencyOption =
+            entries.firstOrNull { it.code.equals(code, ignoreCase = true) } ?: EUR
+    }
+}
+
+enum class ThemeMode(val label: String) {
+    LIGHT("Light · Mint green"),
+    DARK("Dark · Forest mint"),
+    SYSTEM("System default");
+
+    companion object {
+        fun fromName(name: String): ThemeMode =
+            entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: LIGHT
+    }
+}
+
+enum class MainTab {
+    HOME,
+    GROUPS,
+    ACTIVITY,
+    PROFILE
+}
+
+enum class ActivityFilter(val label: String) {
+    ALL("All"),
+    EXPENSES("Expenses"),
+    SETTLEMENTS("Settlements"),
+    OWED_TO_YOU("Owed to you"),
+    YOU_OWE("You owe")
+}
+
+data class Member(
+    val id: Long,
+    val name: String,
+    val isCurrentUser: Boolean,
+    val avatarColorKey: GroupThemeColor = GroupThemeColor.SAND,
+    val syncKey: String = ""
+) {
+    val initials: String
+        get() {
+            val parts = name.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+            return when {
+                parts.isEmpty() -> "?"
+                parts.size == 1 -> parts[0].take(2).uppercase()
+                else -> "${parts.first().first()}${parts.last().first()}".uppercase()
+            }
+        }
+
+    val firstName: String
+        get() = name.trim().split(Regex("\\s+")).firstOrNull().orEmpty().ifEmpty { name }
+}
+
+data class UserPreferences(
+    val userName: String = "Alex Morgan",
+    val currency: CurrencyOption = CurrencyOption.EUR,
+    val themeMode: ThemeMode = ThemeMode.LIGHT,
+    val simplifyDebts: Boolean = true
+)
+
+data class SuggestedTransfer(
+    val fromMemberId: Long,
+    val fromMemberName: String,
+    val toMemberId: Long,
+    val toMemberName: String,
+    val amountCents: Long,
+    val involvesCurrentUser: Boolean,
+    val currentUserIsPayer: Boolean
+)
+
+data class FriendBalance(
+    val member: Member,
+    val netBalanceCents: Long // > 0 means friend owes current user; < 0 means current user owes friend
+)
+
+data class MemberShareDetail(
+    val member: Member,
+    val owedAmountCents: Long
+)
+
+data class ActivityItemUiModel(
+    val id: Long,
+    val groupId: Long,
+    val groupName: String,
+    val description: String,
+    val totalAmountCents: Long,
+    val currentUserDeltaCents: Long,
+    val paidByMemberId: Long,
+    val paidByName: String,
+    val paidByLabel: String,
+    val splitType: SplitType,
+    val categoryIcon: IconKey,
+    val isSettlement: Boolean,
+    val createdAtEpochMs: Long,
+    val notes: String,
+    val shares: List<MemberShareDetail>
+)
+
+data class GroupSummary(
+    val id: Long,
+    val name: String,
+    val icon: IconKey,
+    val colorTheme: GroupThemeColor,
+    val members: List<Member>,
+    val currentUserBalanceCents: Long,
+    val expenseCount: Int,
+    val shareToken: String = "",
+    val identityMemberId: Long = 1L,
+    val identityMemberName: String = "You"
+)
+
+data class GroupDetailUiModel(
+    val summary: GroupSummary,
+    val memberBalances: Map<Long, Long>,
+    val suggestedTransfers: List<SuggestedTransfer>,
+    val activities: List<ActivityItemUiModel>
+)
+
+data class ShareMigoUiState(
+    val isLoaded: Boolean = false,
+    val preferences: UserPreferences = UserPreferences(),
+    val currentUser: Member? = null,
+    val allMembers: List<Member> = emptyList(),
+    val netBalanceCents: Long = 0L,
+    val totalOwedToYouCents: Long = 0L,
+    val totalYouOweCents: Long = 0L,
+    val groups: List<GroupSummary> = emptyList(),
+    val groupDetails: Map<Long, GroupDetailUiModel> = emptyMap(),
+    val friendBalances: List<FriendBalance> = emptyList(),
+    val allActivities: List<ActivityItemUiModel> = emptyList()
+)
