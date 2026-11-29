@@ -28,6 +28,15 @@ interface ShareMigoDao {
     @Query("SELECT COUNT(*) FROM members")
     suspend fun memberCount(): Int
 
+    @Query("SELECT COUNT(*) FROM expense_groups")
+    suspend fun groupCount(): Int
+
+    @Query("SELECT COUNT(*) FROM expenses")
+    suspend fun expenseCount(): Int
+
+    @Query("SELECT * FROM user_preferences WHERE id = 1 LIMIT 1")
+    suspend fun getPreferences(): UserPreferencesEntity?
+
     @Query("SELECT * FROM members WHERE isCurrentUser = 1 LIMIT 1")
     suspend fun getCurrentUser(): MemberEntity?
 

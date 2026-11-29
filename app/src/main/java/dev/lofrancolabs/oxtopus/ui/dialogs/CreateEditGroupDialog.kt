@@ -207,7 +207,11 @@ fun CreateEditGroupDialog(
                                     colors = CheckboxDefaults.colors(checkedColor = c.primary)
                                 )
                                 Text(
-                                    text = if (member.isCurrentUser) "${member.name} (You)" else member.name,
+                                    text = if (member.isCurrentUser) {
+                                        if (member.name.equals("You", ignoreCase = true)) "You" else "${member.name} (You)"
+                                    } else {
+                                        member.name
+                                    },
                                     fontSize = 14.sp,
                                     color = c.ink
                                 )

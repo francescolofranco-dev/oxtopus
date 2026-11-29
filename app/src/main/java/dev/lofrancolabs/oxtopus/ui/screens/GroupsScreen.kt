@@ -279,7 +279,11 @@ private fun GroupDetailView(
                     group.members.forEach { member ->
                         val bal = detail.memberBalances[member.id] ?: 0L
                         val isActiveSelf = member.id == group.identityMemberId
-                        val label = if (isActiveSelf) "You (${member.firstName})" else member.firstName
+                        val label = if (isActiveSelf) {
+                            if (member.firstName.equals("You", ignoreCase = true)) "You" else "You (${member.firstName})"
+                        } else {
+                            member.firstName
+                        }
                         SoftPillBadge(
                             text = if (bal == 0L) label else "$label (${CurrencyFormatter.formatSigned(bal, currency)})",
                             containerColor = when {

@@ -25,8 +25,8 @@ class ShareMigoRepository(
         SeedData.populateIfEmpty(dao)
     }
 
-    suspend fun resetDemoData() {
-        SeedData.populateDemoData(dao)
+    suspend fun clearAllData() {
+        SeedData.clearAllData(dao)
     }
 
     suspend fun createFriend(name: String, colorKey: GroupThemeColor = GroupThemeColor.MINT): Long {
@@ -234,7 +234,7 @@ class ShareMigoRepository(
 
     suspend fun updatePreferences(preferences: UserPreferences) {
         val currentUser = dao.getCurrentUser()
-        val trimmedName = preferences.userName.trim().ifEmpty { "Alex Morgan" }
+        val trimmedName = preferences.userName.trim().ifEmpty { SeedData.DEFAULT_USER_NAME }
         if (currentUser != null && currentUser.name != trimmedName) {
             dao.updateMember(currentUser.copy(name = trimmedName))
         }

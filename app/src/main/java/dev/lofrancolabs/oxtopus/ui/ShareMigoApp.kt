@@ -246,7 +246,7 @@ fun ShareMigoApp(
                             onUpdateTheme = viewModel::updateThemeMode,
                             onToggleSimplifyDebts = viewModel::updateSimplifyDebts,
                             onAddFriend = { name, color -> viewModel.addNewFriend(name, color) },
-                            onResetDemoData = viewModel::resetDemoData
+                            onClearAllData = viewModel::clearAllData
                         )
                     }
                 }

@@ -80,7 +80,9 @@ fun JoinTripLinkDialog(
     }
     var newNameInput by remember(decodedPayload) {
         mutableStateOf(
-            if (decodedPayload?.members?.any { it.name.equals(defaultUserName, ignoreCase = true) } == true) {
+            if (defaultUserName.equals("You", ignoreCase = true) ||
+                decodedPayload?.members?.any { it.name.equals(defaultUserName, ignoreCase = true) } == true
+            ) {
                 ""
             } else {
                 defaultUserName

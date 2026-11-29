@@ -60,7 +60,7 @@ fun ProfileScreen(
     onUpdateTheme: (ThemeMode) -> Unit,
     onToggleSimplifyDebts: (Boolean) -> Unit,
     onAddFriend: (String, GroupThemeColor) -> Unit,
-    onResetDemoData: () -> Unit,
+    onClearAllData: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val c = ShareMigoTheme.colors
@@ -71,7 +71,7 @@ fun ProfileScreen(
     var showCurrencyDialog by remember { mutableStateOf(false) }
     var showThemeDialog by remember { mutableStateOf(false) }
     var showAddFriendDialog by remember { mutableStateOf(false) }
-    var showResetConfirm by remember { mutableStateOf(false) }
+    var showClearConfirm by remember { mutableStateOf(false) }
 
     Column(modifier = modifier.fillMaxWidth()) {
         ScreenHeader(
@@ -209,10 +209,10 @@ fun ProfileScreen(
         Spacer(modifier = Modifier.height(20.dp))
 
         ShareMigoButton(
-            text = "Reset sample data",
-            icon = ShareMigoIcons.Transfer,
+            text = "Clear all data",
+            icon = ShareMigoIcons.Trash,
             isSecondary = true,
-            onClick = { showResetConfirm = true },
+            onClick = { showClearConfirm = true },
             modifier = Modifier.fillMaxWidth()
         )
 
@@ -399,27 +399,27 @@ fun ProfileScreen(
         )
     }
 
-    if (showResetConfirm) {
+    if (showClearConfirm) {
         AlertDialog(
-            onDismissRequest = { showResetConfirm = false },
+            onDismissRequest = { showClearConfirm = false },
             containerColor = c.card,
-            title = { Text("Reset sample data?", color = c.ink, fontWeight = FontWeight.Bold) },
+            title = { Text("Clear all data?", color = c.ink, fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    "This restores the initial Lisbon & Roommates demo groups, balances, and expenses.",
+                    "This removes all groups, friends, and expenses from this device.",
                     color = c.muted
                 )
             },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        onResetDemoData()
-                        showResetConfirm = false
+                        onClearAllData()
+                        showClearConfirm = false
                     }
-                ) { Text("Reset", color = c.debt, fontWeight = FontWeight.Bold) }
+                ) { Text("Clear", color = c.debt, fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
-                TextButton(onClick = { showResetConfirm = false }) {
+                TextButton(onClick = { showClearConfirm = false }) {
                     Text("Cancel", color = c.muted)
                 }
             }

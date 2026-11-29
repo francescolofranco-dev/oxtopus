@@ -342,9 +342,9 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun resetDemoData() {
+    fun clearAllData() {
         viewModelScope.launch {
-            repository.resetDemoData()
+            repository.clearAllData()
         }
     }
 

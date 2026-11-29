@@ -100,7 +100,7 @@ data class Member(
 }
 
 data class UserPreferences(
-    val userName: String = "Alex Morgan",
+    val userName: String = "You",
     val currency: CurrencyOption = CurrencyOption.EUR,
     val themeMode: ThemeMode = ThemeMode.LIGHT,
     val simplifyDebts: Boolean = true

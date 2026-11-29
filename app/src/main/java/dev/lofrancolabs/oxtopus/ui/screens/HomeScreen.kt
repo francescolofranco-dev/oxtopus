@@ -250,7 +250,11 @@ fun HomeScreen(
         CardListContainer {
             if (recent.isEmpty()) {
                 Text(
-                    text = "No expenses yet. Tap \"Add expense\" to get started.",
+                    text = if (uiState.groups.isEmpty()) {
+                        "Create a group to start tracking shared expenses."
+                    } else {
+                        "No expenses yet. Tap \"Add expense\" to get started."
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = c.muted,
                     modifier = Modifier.padding(22.dp)
