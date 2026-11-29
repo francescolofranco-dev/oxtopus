@@ -1,6 +1,7 @@
 package dev.lofrancolabs.oxtopus.ui.icons
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -197,17 +198,40 @@ object ShareMigoIcons {
     }
 
     val Octopus: ImageVector by lazy {
-        buildStrokeIcon(
-            "Octopus",
-            "M7 13a5 5 0 0 1 10 0c0 1.6-0.7 2.8-1.5 3.6",
-            "M8.5 16.6C7.7 15.8 7 14.6 7 13",
-            "M10 12.2v0.5",
-            "M14 12.2v0.5",
-            "M7.5 16C5 16.4 3.5 17.8 4 19.4c0.3 1 1.6 1 2.2 0.2",
-            "M9.5 16.8c-0.8 1.5-1 3.2-0.2 4.1 0.6 0.6 1.5 0.3 1.7-0.7",
-            "M14.5 16.8c0.8 1.5 1 3.2 0.2 4.1-0.6 0.6-1.5 0.3-1.7-0.7",
-            "M16.5 16c2.5 0.4 4 1.8 3.5 3.4-0.3 1-1.6 1-2.2 0.2"
+        val builder = ImageVector.Builder(
+            name = "Octopus",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 108f,
+            viewportHeight = 108f
         )
+        val tintBrush = SolidColor(Color.Black)
+        builder.addPath(
+            pathData = PathParser().parsePathString(
+                "M35,48.5A19,19 0 0,1 73,48.5C73,57 66.5,62 54,62C41.5,62 35,57 35,48.5Z" +
+                    "M47.1,43.5A2.3,2.3 0 0,1 49.4,45.8V49.4A2.3,2.3 0 0,1 47.1,51.7A2.3,2.3 0 0,1 44.8,49.4V45.8A2.3,2.3 0 0,1 47.1,43.5Z" +
+                    "M60.9,43.5A2.3,2.3 0 0,1 63.2,45.8V49.4A2.3,2.3 0 0,1 60.9,51.7A2.3,2.3 0 0,1 58.6,49.4V45.8A2.3,2.3 0 0,1 60.9,43.5Z"
+            ).toNodes(),
+            pathFillType = PathFillType.EvenOdd,
+            fill = tintBrush
+        )
+        val tentacles = listOf(
+            "M40,57.5C32,59.5 27,65.5 29.5,72C31,75.8 36,75.5 37.5,72",
+            "M48.5,60.5C47.5,68 46.5,74.5 44.5,78.5",
+            "M59.5,60.5C60.5,68 61.5,74.5 63.5,78.5",
+            "M68,57.5C76,59.5 81,65.5 78.5,72C77,75.8 72,75.5 70.5,72"
+        )
+        for (pathData in tentacles) {
+            builder.addPath(
+                pathData = PathParser().parsePathString(pathData).toNodes(),
+                fill = null,
+                stroke = tintBrush,
+                strokeLineWidth = 6.0f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            )
+        }
+        builder.build()
     }
 
     fun forKey(key: IconKey): ImageVector = when (key) {

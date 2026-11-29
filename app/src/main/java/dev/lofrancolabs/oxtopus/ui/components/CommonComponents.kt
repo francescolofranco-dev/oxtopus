@@ -80,14 +80,14 @@ fun TopBrandBar(
                 modifier = Modifier
                     .size(44.dp)
                     .clip(RoundedCornerShape(15.dp))
-                    .background(c.mint),
+                    .background(c.primary),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = ShareMigoIcons.Octopus,
                     contentDescription = "Oxtopus",
-                    tint = c.primary,
-                    modifier = Modifier.size(27.dp)
+                    tint = c.mint,
+                    modifier = Modifier.size(38.dp)
                 )
             }
             Text(
