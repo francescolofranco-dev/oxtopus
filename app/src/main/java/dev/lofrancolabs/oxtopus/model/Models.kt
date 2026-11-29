@@ -154,7 +154,9 @@ data class GroupSummary(
     val expenseCount: Int,
     val shareToken: String = "",
     val identityMemberId: Long = 1L,
-    val identityMemberName: String = "You"
+    val identityMemberName: String = "You",
+    val isSettled: Boolean = false,
+    val latestActivityEpochMs: Long = 0L
 )
 
 data class GroupDetailUiModel(
@@ -176,4 +178,13 @@ data class ShareMigoUiState(
     val groupDetails: Map<Long, GroupDetailUiModel> = emptyMap(),
     val friendBalances: List<FriendBalance> = emptyList(),
     val allActivities: List<ActivityItemUiModel> = emptyList()
-)
+) {
+    val activeGroups: List<GroupSummary>
+        get() = groups.filterNot { it.isSettled }
+
+    val settledGroups: List<GroupSummary>
+        get() = groups.filter { it.isSettled }
+
+    val hasUnsettledTransfers: Boolean
+        get() = groupDetails.values.any { it.suggestedTransfers.isNotEmpty() }
+}

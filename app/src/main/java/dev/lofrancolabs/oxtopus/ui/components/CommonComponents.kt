@@ -1,5 +1,6 @@
 package dev.lofrancolabs.oxtopus.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,6 +28,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,6 +45,7 @@ import androidx.compose.ui.unit.sp
 import dev.lofrancolabs.oxtopus.domain.CurrencyFormatter
 import dev.lofrancolabs.oxtopus.model.ActivityItemUiModel
 import dev.lofrancolabs.oxtopus.model.CurrencyOption
+import dev.lofrancolabs.oxtopus.model.GroupSummary
 import dev.lofrancolabs.oxtopus.model.GroupThemeColor
 import dev.lofrancolabs.oxtopus.model.IconKey
 import dev.lofrancolabs.oxtopus.model.MainTab
@@ -427,6 +433,23 @@ fun BottomNavBar(
 }
 
 @Composable
+private fun groupStatusTextAndColor(
+    balanceCents: Long,
+    expenseCount: Int,
+    isSettled: Boolean,
+    currency: CurrencyOption
+): Pair<String, Color> {
+    val c = ShareMigoTheme.colors
+    return when {
+        isSettled -> "Settled" to c.muted
+        expenseCount == 0 -> "No expenses" to c.muted
+        balanceCents == 0L -> "Even" to c.muted
+        balanceCents < 0L -> CurrencyFormatter.formatSigned(balanceCents, currency) to c.debt
+        else -> CurrencyFormatter.formatSigned(balanceCents, currency) to c.primary
+    }
+}
+
+@Composable
 fun GroupGridCard(
     name: String,
     memberCount: Int,
@@ -435,9 +458,17 @@ fun GroupGridCard(
     colorTheme: GroupThemeColor,
     currency: CurrencyOption,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    expenseCount: Int = 0,
+    isSettled: Boolean = false
 ) {
     val c = ShareMigoTheme.colors
+    val (statusText, statusColor) = groupStatusTextAndColor(
+        balanceCents = balanceCents,
+        expenseCount = expenseCount,
+        isSettled = isSettled,
+        currency = currency
+    )
     Surface(
         modifier = modifier
             .clip(RoundedCornerShape(20.dp))
@@ -464,14 +495,10 @@ fun GroupGridCard(
             )
             Spacer(modifier = Modifier.height(11.dp))
             Text(
-                text = if (balanceCents == 0L) "Settled" else CurrencyFormatter.formatSigned(balanceCents, currency),
+                text = statusText,
                 fontWeight = FontWeight.Bold,
                 fontSize = 15.sp,
-                color = when {
-                    balanceCents < 0L -> c.debt
-                    balanceCents > 0L -> c.primary
-                    else -> c.muted
-                }
+                color = statusColor
             )
         }
     }
@@ -486,9 +513,17 @@ fun GroupHorizontalCard(
     colorTheme: GroupThemeColor,
     currency: CurrencyOption,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    expenseCount: Int = 0,
+    isSettled: Boolean = false
 ) {
     val c = ShareMigoTheme.colors
+    val (statusText, statusColor) = groupStatusTextAndColor(
+        balanceCents = balanceCents,
+        expenseCount = expenseCount,
+        isSettled = isSettled,
+        currency = currency
+    )
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -519,15 +554,88 @@ fun GroupHorizontalCard(
                 )
             }
             Text(
-                text = if (balanceCents == 0L) "Settled" else CurrencyFormatter.formatSigned(balanceCents, currency),
+                text = statusText,
                 fontWeight = FontWeight.Bold,
                 fontSize = 15.sp,
-                color = when {
-                    balanceCents < 0L -> c.debt
-                    balanceCents > 0L -> c.primary
-                    else -> c.muted
-                }
+                color = statusColor
             )
+        }
+    }
+}
+
+@Composable
+fun ArchivedTripsDropdown(
+    settledGroups: List<GroupSummary>,
+    currency: CurrencyOption,
+    onOpenGroup: (Long) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val c = ShareMigoTheme.colors
+    var expanded by rememberSaveable { mutableStateOf(false) }
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .clickable { expanded = !expanded },
+            shape = RoundedCornerShape(20.dp),
+            color = c.card,
+            border = BorderStroke(1.dp, c.line)
+        ) {
+            Row(
+                modifier = Modifier.padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                CategoryTile(
+                    iconKey = IconKey.CHECK,
+                    colorTheme = GroupThemeColor.MINT,
+                    size = 38.dp,
+                    cornerRadius = 12.dp,
+                    iconSize = 18.dp
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Archived · Settled trips (${settledGroups.size})",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        color = c.ink
+                    )
+                    Text(
+                        text = if (expanded) "Tap to hide" else "Tap to view settled trips",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.muted
+                    )
+                }
+                Icon(
+                    imageVector = if (expanded) ShareMigoIcons.ChevronUp else ShareMigoIcons.ChevronDown,
+                    contentDescription = if (expanded) "Collapse archived trips" else "Expand archived trips",
+                    tint = c.muted,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+
+        AnimatedVisibility(visible = expanded) {
+            Column(
+                modifier = Modifier.padding(top = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                settledGroups.forEach { group ->
+                    GroupHorizontalCard(
+                        name = group.name,
+                        memberCount = group.members.size,
+                        balanceCents = group.currentUserBalanceCents,
+                        iconKey = group.icon,
+                        colorTheme = group.colorTheme,
+                        currency = currency,
+                        expenseCount = group.expenseCount,
+                        isSettled = group.isSettled,
+                        onClick = { onOpenGroup(group.id) }
+                    )
+                }
+            }
         }
     }
 }

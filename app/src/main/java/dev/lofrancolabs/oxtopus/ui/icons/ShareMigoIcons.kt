@@ -197,6 +197,20 @@ object ShareMigoIcons {
         )
     }
 
+    val ChevronDown: ImageVector by lazy {
+        buildStrokeIcon(
+            "ChevronDown",
+            "m6 9 6 6 6-6"
+        )
+    }
+
+    val ChevronUp: ImageVector by lazy {
+        buildStrokeIcon(
+            "ChevronUp",
+            "m18 15-6-6-6 6"
+        )
+    }
+
     val Octopus: ImageVector by lazy {
         val builder = ImageVector.Builder(
             name = "Octopus",

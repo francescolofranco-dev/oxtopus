@@ -29,9 +29,10 @@ import dev.lofrancolabs.oxtopus.model.ActivityItemUiModel
 import dev.lofrancolabs.oxtopus.model.FriendBalance
 import dev.lofrancolabs.oxtopus.model.ShareMigoUiState
 import dev.lofrancolabs.oxtopus.ui.components.ActivityRowItem
+import dev.lofrancolabs.oxtopus.ui.components.ArchivedTripsDropdown
 import dev.lofrancolabs.oxtopus.ui.components.CardListContainer
 import dev.lofrancolabs.oxtopus.ui.components.CardRowDivider
-import dev.lofrancolabs.oxtopus.ui.components.GroupGridCard
+import dev.lofrancolabs.oxtopus.ui.components.GroupHorizontalCard
 import dev.lofrancolabs.oxtopus.ui.components.MemberAvatar
 import dev.lofrancolabs.oxtopus.ui.components.ScreenHeader
 import dev.lofrancolabs.oxtopus.ui.components.SectionHeader
@@ -46,7 +47,8 @@ fun HomeScreen(
     onAddExpense: () -> Unit,
     onSettleUp: () -> Unit,
     onOpenGroup: (Long) -> Unit,
-    onSeeAllGroups: () -> Unit,
+    onNewGroup: () -> Unit,
+    onJoinByLink: () -> Unit,
     onSeeAllActivity: () -> Unit,
     onClickActivity: (ActivityItemUiModel) -> Unit,
     onSettleFriend: (FriendBalance) -> Unit,
@@ -54,12 +56,14 @@ fun HomeScreen(
 ) {
     val c = ShareMigoTheme.colors
     val currency = uiState.preferences.currency
+    val activeGroups = uiState.activeGroups
+    val settledGroups = uiState.settledGroups
 
     Column(modifier = modifier.fillMaxWidth()) {
         ScreenHeader(
-            eyebrow = "Your overview",
+            eyebrow = "Your trips",
             title = "Good times.\nFair shares.",
-            subtitle = "Keep shared expenses simple."
+            subtitle = "Track active trips and split expenses."
         )
 
         Spacer(modifier = Modifier.height(22.dp))
@@ -135,66 +139,105 @@ fun HomeScreen(
 
         Spacer(modifier = Modifier.height(24.dp))
 
-        // Primary actions: Add expense + Settle up
+        // Primary actions: contextual New trip / Join via link / Add expense / Settle up
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            ShareMigoButton(
-                text = "Add expense",
-                icon = ShareMigoIcons.Plus,
-                onClick = onAddExpense,
-                modifier = Modifier.weight(1f),
-                enabled = uiState.groups.isNotEmpty()
-            )
-            ShareMigoButton(
-                text = "Settle up",
-                icon = ShareMigoIcons.Transfer,
-                onClick = onSettleUp,
-                isSecondary = true,
-                modifier = Modifier.weight(1f),
-                enabled = uiState.groups.isNotEmpty()
-            )
+            when {
+                activeGroups.isEmpty() -> {
+                    ShareMigoButton(
+                        text = "New trip",
+                        icon = ShareMigoIcons.Plus,
+                        onClick = onNewGroup,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ShareMigoButton(
+                        text = "Join via link",
+                        icon = ShareMigoIcons.Link,
+                        isSecondary = true,
+                        onClick = onJoinByLink,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                !uiState.hasUnsettledTransfers -> {
+                    ShareMigoButton(
+                        text = "Add expense",
+                        icon = ShareMigoIcons.Plus,
+                        onClick = onAddExpense,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ShareMigoButton(
+                        text = "New trip",
+                        icon = ShareMigoIcons.Plus,
+                        isSecondary = true,
+                        onClick = onNewGroup,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                else -> {
+                    ShareMigoButton(
+                        text = "Add expense",
+                        icon = ShareMigoIcons.Plus,
+                        onClick = onAddExpense,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ShareMigoButton(
+                        text = "Settle up",
+                        icon = ShareMigoIcons.Transfer,
+                        isSecondary = true,
+                        onClick = onSettleUp,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
         }
 
-        // Your groups (2-column grid matching HTML template)
+        // Active trips (latest first, unsettled) + Archived settled trips dropdown
         SectionHeader(
-            title = "Your groups",
-            actionLabel = "See all",
-            onAction = onSeeAllGroups
+            title = "Active trips",
+            actionLabel = "+ New trip",
+            onAction = onNewGroup
         )
 
-        val homeGroups = uiState.groups.take(2)
-        if (homeGroups.isEmpty()) {
+        if (activeGroups.isEmpty()) {
             CardListContainer {
                 Text(
-                    text = "No groups yet. Tap \"See all\" to create your first group.",
+                    text = if (settledGroups.isNotEmpty()) {
+                        "All trips are settled. Start a new trip or open your archived trips below."
+                    } else {
+                        "No active trips yet. Tap \"New trip\" to start one or join via invite link."
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = c.muted,
                     modifier = Modifier.padding(20.dp)
                 )
             }
         } else {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                homeGroups.forEach { group ->
-                    GroupGridCard(
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                activeGroups.forEach { group ->
+                    GroupHorizontalCard(
                         name = group.name,
                         memberCount = group.members.size,
                         balanceCents = group.currentUserBalanceCents,
                         iconKey = group.icon,
                         colorTheme = group.colorTheme,
                         currency = currency,
-                        onClick = { onOpenGroup(group.id) },
-                        modifier = Modifier.weight(1f)
+                        expenseCount = group.expenseCount,
+                        isSettled = group.isSettled,
+                        onClick = { onOpenGroup(group.id) }
                     )
                 }
-                if (homeGroups.size == 1) {
-                    Spacer(modifier = Modifier.weight(1f))
-                }
             }
+        }
+
+        if (settledGroups.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(14.dp))
+            ArchivedTripsDropdown(
+                settledGroups = settledGroups,
+                currency = currency,
+                onOpenGroup = onOpenGroup
+            )
         }
 
         // Friends net balances (Splitwise person-to-person balances across groups)

@@ -160,7 +160,8 @@ fun ShareMigoApp(
                             uiState = uiState,
                             onAddExpense = {
                                 editingExpense = null
-                                expenseInitialGroupId = uiState.groups.firstOrNull()?.id
+                                expenseInitialGroupId = uiState.activeGroups.firstOrNull()?.id
+                                    ?: uiState.groups.firstOrNull()?.id
                                 showExpenseDialog = true
                             },
                             onSettleUp = {
@@ -172,9 +173,14 @@ fun ShareMigoApp(
                                 selectedGroupId = groupId
                                 currentTab = MainTab.GROUPS
                             },
-                            onSeeAllGroups = {
-                                selectedGroupId = null
-                                currentTab = MainTab.GROUPS
+                            onNewGroup = {
+                                editingGroup = null
+                                showGroupDialog = true
+                            },
+                            onJoinByLink = {
+                                joinInitialPayload = null
+                                joinInitialError = null
+                                showJoinTripDialog = true
                             },
                             onSeeAllActivity = { currentTab = MainTab.ACTIVITY },
                             onClickActivity = { selectedActivityDetail = it },

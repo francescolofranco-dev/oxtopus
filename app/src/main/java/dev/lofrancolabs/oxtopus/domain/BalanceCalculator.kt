@@ -32,6 +32,9 @@ data class GlobalLedgerSummary(
 
 object BalanceCalculator {
 
+    fun isGroupSettled(expenseCount: Int, suggestedTransfers: List<SuggestedTransfer>): Boolean =
+        expenseCount > 0 && suggestedTransfers.isEmpty()
+
     /**
      * Computes the signed impact of a single [entry] on [memberId].
      * Positive = member paid more than their owed share (owed money).

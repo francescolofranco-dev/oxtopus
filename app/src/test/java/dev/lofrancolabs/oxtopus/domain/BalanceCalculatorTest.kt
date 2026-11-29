@@ -3,6 +3,7 @@ package dev.lofrancolabs.oxtopus.domain
 import dev.lofrancolabs.oxtopus.model.CurrencyOption
 import dev.lofrancolabs.oxtopus.model.Member
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -149,5 +150,51 @@ class BalanceCalculatorTest {
         assertEquals(1600L, asLiam.totalYouOweCents)
         assertEquals(0L, asLiam.totalOwedToYouCents)
         assertEquals(-1600L, asLiam.netBalanceCents)
+    }
+
+    @Test
+    fun isGroupSettled_tracksActiveVsArchivedLifecycle() {
+        // Brand-new trip with 0 expenses stays active
+        assertFalse(BalanceCalculator.isGroupSettled(expenseCount = 0, suggestedTransfers = emptyList()))
+
+        val initialExpense = LedgerEntry(
+            id = 1L,
+            groupId = 1L,
+            paidByMemberId = 1L,
+            totalAmountCents = 4000L,
+            isSettlement = false,
+            splits = listOf(LedgerSplit(1L, 2000L), LedgerSplit(2L, 2000L))
+        )
+        val unsettledNet = BalanceCalculator.computeGroupNetBalances(listOf(1L, 2L), listOf(initialExpense))
+        val unsettledTransfers = BalanceCalculator.simplifyDebts(unsettledNet, members, currentUserId = 1L)
+        assertFalse(BalanceCalculator.isGroupSettled(expenseCount = 1, suggestedTransfers = unsettledTransfers))
+
+        val settlement = LedgerEntry(
+            id = 2L,
+            groupId = 1L,
+            paidByMemberId = 2L,
+            totalAmountCents = 2000L,
+            isSettlement = true,
+            splits = listOf(LedgerSplit(1L, 2000L))
+        )
+        val settledNet = BalanceCalculator.computeGroupNetBalances(listOf(1L, 2L), listOf(initialExpense, settlement))
+        val settledTransfers = BalanceCalculator.simplifyDebts(settledNet, members, currentUserId = 1L)
+        assertTrue(BalanceCalculator.isGroupSettled(expenseCount = 2, suggestedTransfers = settledTransfers))
+
+        // Adding a new expense after settlement makes the trip active again
+        val newExpense = LedgerEntry(
+            id = 3L,
+            groupId = 1L,
+            paidByMemberId = 2L,
+            totalAmountCents = 1000L,
+            isSettlement = false,
+            splits = listOf(LedgerSplit(1L, 500L), LedgerSplit(2L, 500L))
+        )
+        val reopenedNet = BalanceCalculator.computeGroupNetBalances(
+            listOf(1L, 2L),
+            listOf(initialExpense, settlement, newExpense)
+        )
+        val reopenedTransfers = BalanceCalculator.simplifyDebts(reopenedNet, members, currentUserId = 1L)
+        assertFalse(BalanceCalculator.isGroupSettled(expenseCount = 3, suggestedTransfers = reopenedTransfers))
     }
 }

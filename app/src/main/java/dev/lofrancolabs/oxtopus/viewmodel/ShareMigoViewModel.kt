@@ -175,6 +175,14 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
             val gMembers = relation.members.mapNotNull { membersById[it.id] }
             val identityId = identityMemberIdByGroup[g.id] ?: currentUser.id
             val identityName = membersById[identityId]?.name ?: currentUser.name
+            val groupActivities = activitiesByGroup[g.id].orEmpty()
+            val expenseCount = groupActivities.size
+            val groupTransfers = ledger.groupSuggestedTransfers[g.id].orEmpty()
+            val latestActivityEpochMs = maxOf(
+                g.createdAtEpochMs,
+                groupActivities.maxOfOrNull { it.createdAtEpochMs } ?: 0L
+            )
+            val isSettled = BalanceCalculator.isGroupSettled(expenseCount, groupTransfers)
             GroupSummary(
                 id = g.id,
                 name = g.name,
@@ -184,12 +192,17 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
                 } ?: GroupThemeColor.MINT,
                 members = gMembers,
                 currentUserBalanceCents = ledger.currentUserGroupBalances[g.id] ?: 0L,
-                expenseCount = activitiesByGroup[g.id]?.size ?: 0,
+                expenseCount = expenseCount,
                 shareToken = g.shareToken,
                 identityMemberId = identityId,
-                identityMemberName = identityName
+                identityMemberName = identityName,
+                isSettled = isSettled,
+                latestActivityEpochMs = latestActivityEpochMs
             )
-        }
+        }.sortedWith(
+            compareByDescending<GroupSummary> { it.latestActivityEpochMs }
+                .thenByDescending { it.id }
+        )
 
         val groupDetails = groupSummaries.associate { summary ->
             summary.id to GroupDetailUiModel(

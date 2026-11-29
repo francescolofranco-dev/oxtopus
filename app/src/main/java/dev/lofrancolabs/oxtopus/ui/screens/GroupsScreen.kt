@@ -39,6 +39,7 @@ import dev.lofrancolabs.oxtopus.model.GroupThemeColor
 import dev.lofrancolabs.oxtopus.model.ShareMigoUiState
 import dev.lofrancolabs.oxtopus.model.SuggestedTransfer
 import dev.lofrancolabs.oxtopus.ui.components.ActivityRowItem
+import dev.lofrancolabs.oxtopus.ui.components.ArchivedTripsDropdown
 import dev.lofrancolabs.oxtopus.ui.components.CardListContainer
 import dev.lofrancolabs.oxtopus.ui.components.CardRowDivider
 import dev.lofrancolabs.oxtopus.ui.components.CategoryTile
@@ -117,9 +118,12 @@ fun GroupsScreen(
                 )
             }
 
-            SectionHeader(title = "Active groups")
+            val activeGroups = uiState.activeGroups
+            val settledGroups = uiState.settledGroups
 
-            if (uiState.groups.isEmpty()) {
+            SectionHeader(title = "Active trips")
+
+            if (activeGroups.isEmpty()) {
                 CardListContainer {
                     Column(
                         modifier = Modifier
@@ -128,13 +132,17 @@ fun GroupsScreen(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
-                            text = "No groups yet",
+                            text = if (settledGroups.isNotEmpty()) "All trips are settled" else "No trips yet",
                             style = MaterialTheme.typography.titleSmall,
                             color = c.ink
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "Create a group for a trip, roommates, or dinner out.",
+                            text = if (settledGroups.isNotEmpty()) {
+                                "Start a new trip or view your archived trips below."
+                            } else {
+                                "Create a group for a trip, roommates, or dinner out."
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = c.muted
                         )
@@ -148,7 +156,7 @@ fun GroupsScreen(
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    uiState.groups.forEach { group ->
+                    activeGroups.forEach { group ->
                         GroupHorizontalCard(
                             name = group.name,
                             memberCount = group.members.size,
@@ -156,10 +164,21 @@ fun GroupsScreen(
                             iconKey = group.icon,
                             colorTheme = group.colorTheme,
                             currency = currency,
+                            expenseCount = group.expenseCount,
+                            isSettled = group.isSettled,
                             onClick = { onSelectGroup(group.id) }
                         )
                     }
                 }
+            }
+
+            if (settledGroups.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(16.dp))
+                ArchivedTripsDropdown(
+                    settledGroups = settledGroups,
+                    currency = currency,
+                    onOpenGroup = onSelectGroup
+                )
             }
         }
     }
@@ -245,6 +264,15 @@ private fun GroupDetailView(
                             onClick = onDeleteGroup
                         )
                     }
+                }
+
+                if (group.isSettled) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    SoftPillBadge(
+                        text = "Settled · Archived",
+                        containerColor = c.mint,
+                        contentColor = c.primary
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))

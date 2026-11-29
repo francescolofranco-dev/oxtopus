@@ -15,7 +15,7 @@ interface ShareMigoDao {
     fun observeMembers(): Flow<List<MemberEntity>>
 
     @Transaction
-    @Query("SELECT * FROM expense_groups ORDER BY createdAtEpochMs ASC, id ASC")
+    @Query("SELECT * FROM expense_groups ORDER BY createdAtEpochMs DESC, id DESC")
     fun observeGroupsWithMembers(): Flow<List<GroupWithMembersRelation>>
 
     @Transaction
