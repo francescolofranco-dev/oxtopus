@@ -13,6 +13,12 @@ on:
       - "docs/**"
       - "app/src/main/play/listings/**"
   workflow_dispatch:
+    inputs:
+      listing_only:
+        description: "Publish only Store Listing text & graphics (skip new AAB upload)"
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: play-release
@@ -82,8 +88,14 @@ jobs:
           name: app-release-aab
           path: app/build/outputs/bundle/release/app-release.aab
 
-      - name: Upload to Google Play
-        if: env.HAS_PLAY_CREDENTIALS == 'true'
+      - name: Upload Store Listing to Google Play
+        if: env.HAS_PLAY_CREDENTIALS == 'true' && inputs.listing_only == true
+        env:
+          ANDROID_PUBLISHER_CREDENTIALS: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: ./gradlew :app:publishReleaseListing
+
+      - name: Upload Bundle to Google Play
+        if: env.HAS_PLAY_CREDENTIALS == 'true' && inputs.listing_only != true
         env:
           ANDROID_PUBLISHER_CREDENTIALS: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
         run: >
@@ -93,7 +105,7 @@ jobs:
           ${{ vars.PLAY_USER_FRACTION && format('--user-fraction {0}', vars.PLAY_USER_FRACTION) || '' }}
 
       - name: Tag published build
-        if: env.HAS_PLAY_CREDENTIALS == 'true'
+        if: env.HAS_PLAY_CREDENTIALS == 'true' && inputs.listing_only != true
         run: |
           tag="play/$(git rev-list --count HEAD)"
           git tag "$tag" && git push origin "$tag"

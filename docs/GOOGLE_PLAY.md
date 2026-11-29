@@ -12,6 +12,7 @@ Updated 29 November 2026.
 - **Default language**: English (United Kingdom), `en-GB`
 - **Pricing & audience**: Free app; adults 18 and over
 - **Category**: Productivity
+- **Tags**: `Finance`, `Personal finance`, `Productivity`, `Travel & local`
 - **Support email**: `lofranco.francesco@gmail.com`
 - **Website**: `https://lofrancolabs.dev`
 - **Privacy policy**: `https://lofrancolabs.dev/privacy.html`
@@ -28,8 +29,19 @@ All **App content** declarations are completed (0 needing attention):
 
 ## Store Listing Copy & Artwork
 
-- Store listing copy is maintained in [listing-en-GB.md](play-store/listing-en-GB.md).
-- Vector icon and feature graphic sources are in `docs/play-store/` (`app-icon.svg`, `feature-graphic.svg`); rendered PNG uploads (`icon-512.png`, `feature-graphic-1024x500.png`, `screenshot-1-home.png`, `screenshot-2-group.png`, `screenshot-3-join-link.png`) are stored locally in ignored `artifacts/play-store/`.
+- Store listing copy is maintained in [listing-en-GB.md](play-store/listing-en-GB.md) and synced via Gradle Play Publisher (`app/src/main/play/`):
+  - App details: `default-language.txt` (`en-GB`), `contact-email.txt`, `contact-website.txt`
+  - Listing text (`listings/en-GB/`): `title.txt`, `short-description.txt`, `full-description.txt`
+  - App icon (`listings/en-GB/graphics/icon/icon.png`): `512×512` 24-bit RGB PNG (**Concept 1 — Bold Silhouette**)
+  - Feature graphic (`listings/en-GB/graphics/feature-graphic/feature-graphic.png`): `1024×500` 24-bit RGB PNG
+  - Phone screenshots (`listings/en-GB/graphics/phone-screenshots/`): 6 × `1080×1920` (`9:16`) cards covering Overview, Zero-Login Link Join, Smart Settlements, 4 Split Modes, Searchable Activity, and Dark Forest-Mint Offline Profile
+  - 7-inch tablet screenshots (`listings/en-GB/graphics/tablet-screenshots/`): 4 × `1080×1920` (`9:16`) native tablet captures
+  - 10-inch tablet screenshots (`listings/en-GB/graphics/large-tablet-screenshots/`): 4 × `1440×2560` (`9:16`, ≥1080 px per side) native tablet captures
+- Vector sources live in `docs/play-store/` (`app-icon.svg`, `feature-graphic.svg`), and ready-to-drop upload bundles are exported to `artifacts/play-store/` and `/Users/fra/oxtopus/play-store/`.
+- To sync only the store listing and graphics from the command line once the service account has permission:
+  ```zsh
+  ./gradlew :app:publishReleaseListing
+  ```
 
 ## Automated Releases from `main`
 
