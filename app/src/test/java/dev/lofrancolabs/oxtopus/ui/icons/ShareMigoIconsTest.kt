@@ -2,6 +2,7 @@ package dev.lofrancolabs.oxtopus.ui.icons
 
 import androidx.compose.ui.graphics.vector.VectorGroup
 import dev.lofrancolabs.oxtopus.model.IconKey
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -31,6 +32,7 @@ class ShareMigoIconsTest {
                 hasNodes(vector.root)
             )
         }
+        assertEquals(5, ShareMigoIcons.Share.root.size)
     }
 
     private fun hasNodes(group: VectorGroup): Boolean {

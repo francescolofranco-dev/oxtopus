@@ -185,12 +185,11 @@ object ShareMigoIcons {
     val Share: ImageVector by lazy {
         buildStrokeIcon(
             "Share",
-            "M21 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z",
             "M9 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z",
             "M21 5a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z",
             "M21 19a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z",
-            "m8.6 10.5 6.8-4",
-            "m8.6 13.5 6.8 4"
+            "M8.59 10.49L15.41 6.51",
+            "M8.59 13.51L15.41 17.49"
         )
     }
 
