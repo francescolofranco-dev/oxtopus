@@ -155,7 +155,10 @@ class BalanceCalculatorTest {
     @Test
     fun isGroupSettled_tracksActiveVsArchivedLifecycle() {
         // Brand-new trip with 0 expenses stays active
-        assertFalse(BalanceCalculator.isGroupSettled(expenseCount = 0, suggestedTransfers = emptyList()))
+        assertFalse(BalanceCalculator.isGroupSettled(expenseCount = 0, suggestedTransfers = emptyList(), memberCount = 2))
+
+        // Solo 1-member trip with an expense stays active until other people join
+        assertFalse(BalanceCalculator.isGroupSettled(expenseCount = 1, suggestedTransfers = emptyList(), memberCount = 1))
 
         val initialExpense = LedgerEntry(
             id = 1L,
@@ -167,7 +170,7 @@ class BalanceCalculatorTest {
         )
         val unsettledNet = BalanceCalculator.computeGroupNetBalances(listOf(1L, 2L), listOf(initialExpense))
         val unsettledTransfers = BalanceCalculator.simplifyDebts(unsettledNet, members, currentUserId = 1L)
-        assertFalse(BalanceCalculator.isGroupSettled(expenseCount = 1, suggestedTransfers = unsettledTransfers))
+        assertFalse(BalanceCalculator.isGroupSettled(expenseCount = 1, suggestedTransfers = unsettledTransfers, memberCount = 2))
 
         val settlement = LedgerEntry(
             id = 2L,
@@ -179,7 +182,7 @@ class BalanceCalculatorTest {
         )
         val settledNet = BalanceCalculator.computeGroupNetBalances(listOf(1L, 2L), listOf(initialExpense, settlement))
         val settledTransfers = BalanceCalculator.simplifyDebts(settledNet, members, currentUserId = 1L)
-        assertTrue(BalanceCalculator.isGroupSettled(expenseCount = 2, suggestedTransfers = settledTransfers))
+        assertTrue(BalanceCalculator.isGroupSettled(expenseCount = 2, suggestedTransfers = settledTransfers, memberCount = 2))
 
         // Adding a new expense after settlement makes the trip active again
         val newExpense = LedgerEntry(
@@ -195,7 +198,7 @@ class BalanceCalculatorTest {
             listOf(initialExpense, settlement, newExpense)
         )
         val reopenedTransfers = BalanceCalculator.simplifyDebts(reopenedNet, members, currentUserId = 1L)
-        assertFalse(BalanceCalculator.isGroupSettled(expenseCount = 3, suggestedTransfers = reopenedTransfers))
+        assertFalse(BalanceCalculator.isGroupSettled(expenseCount = 3, suggestedTransfers = reopenedTransfers, memberCount = 2))
     }
 
     @Test

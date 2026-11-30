@@ -34,8 +34,11 @@ data class GlobalLedgerSummary(
 
 object BalanceCalculator {
 
-    fun isGroupSettled(expenseCount: Int, suggestedTransfers: List<SuggestedTransfer>): Boolean =
-        expenseCount > 0 && suggestedTransfers.isEmpty()
+    fun isGroupSettled(
+        expenseCount: Int,
+        suggestedTransfers: List<SuggestedTransfer>,
+        memberCount: Int = 2
+    ): Boolean = memberCount >= 2 && expenseCount > 0 && suggestedTransfers.isEmpty()
 
     /**
      * Computes the signed impact of a single [entry] on [memberId].

@@ -37,6 +37,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import dev.lofrancolabs.oxtopus.domain.CurrencyFormatter
+import dev.lofrancolabs.oxtopus.domain.MemberRemovalCheck
+import dev.lofrancolabs.oxtopus.domain.TripAdminRules
 import dev.lofrancolabs.oxtopus.model.GroupDetailUiModel
 import dev.lofrancolabs.oxtopus.model.GroupSummary
 import dev.lofrancolabs.oxtopus.model.Member
@@ -62,11 +64,14 @@ fun MemberProfileDialog(
     onSettleWithMember: ((Long, SuggestedTransfer) -> Unit)? = null,
     onPickNewSelfPhoto: (() -> Unit)? = null,
     onRemoveSelfPhoto: (() -> Unit)? = null,
-    onUpdateSelfName: ((String) -> Unit)? = null
+    onUpdateSelfName: ((String) -> Unit)? = null,
+    onRemoveFromTrip: (() -> Unit)? = null
 ) {
     val c = ShareMigoTheme.colors
     var expandedPhoto by remember(member.avatarPhotoPath) { mutableStateOf(false) }
     var showEditNameDialog by remember { mutableStateOf(false) }
+    var showRemoveConfirmDialog by remember { mutableStateOf(false) }
+    var removalBlockedReason by remember { mutableStateOf<String?>(null) }
     val photoBitmap = rememberLocalPhotoBitmap(member.avatarPhotoPath)
     val memberTrips = remember(allTrips, member.id) {
         allTrips.filter { trip -> trip.members.any { it.id == member.id } }
@@ -136,7 +141,12 @@ fun MemberProfileDialog(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 SoftPillBadge(
-                    text = if (isSelf) "Your profile" else "Trip member",
+                    text = when {
+                        isSelf && contextTripDetail != null -> "Your profile · Admin"
+                        isSelf -> "Your profile"
+                        contextTripDetail != null -> "Trip member · Admin"
+                        else -> "Trip member"
+                    },
                     containerColor = if (isSelf) c.mint else c.bg,
                     contentColor = if (isSelf) c.primary else c.muted
                 )
@@ -230,6 +240,22 @@ fun MemberProfileDialog(
                                     text = "Settle up",
                                     icon = ShareMigoIcons.Transfer,
                                     onClick = { onSettleWithMember(trip.id, matchingTransfer) },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            if (!isSelf && onRemoveFromTrip != null) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                val removalCheck = TripAdminRules.checkCanRemoveMember(member, contextTripDetail)
+                                ShareMigoButton(
+                                    text = "Remove from trip",
+                                    icon = ShareMigoIcons.Trash,
+                                    isSecondary = true,
+                                    onClick = {
+                                        when (removalCheck) {
+                                            is MemberRemovalCheck.Allowed -> showRemoveConfirmDialog = true
+                                            is MemberRemovalCheck.Blocked -> removalBlockedReason = removalCheck.reason
+                                        }
+                                    },
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
@@ -333,6 +359,47 @@ fun MemberProfileDialog(
             dismissButton = {
                 TextButton(onClick = { showEditNameDialog = false }) {
                     Text("Cancel", color = c.muted)
+                }
+            }
+        )
+    }
+
+    if (showRemoveConfirmDialog && contextTripDetail != null && onRemoveFromTrip != null) {
+        AlertDialog(
+            onDismissRequest = { showRemoveConfirmDialog = false },
+            containerColor = c.card,
+            title = { Text("Remove ${member.name}?", color = c.ink, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "Remove ${member.name} from \"${contextTripDetail.summary.name}\"?",
+                    color = c.muted
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showRemoveConfirmDialog = false
+                        onRemoveFromTrip()
+                    }
+                ) { Text("Remove", color = c.debt, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRemoveConfirmDialog = false }) {
+                    Text("Cancel", color = c.muted)
+                }
+            }
+        )
+    }
+
+    removalBlockedReason?.let { reason ->
+        AlertDialog(
+            onDismissRequest = { removalBlockedReason = null },
+            containerColor = c.card,
+            title = { Text("Cannot remove ${member.firstName}", color = c.ink, fontWeight = FontWeight.Bold) },
+            text = { Text(reason, color = c.muted) },
+            confirmButton = {
+                TextButton(onClick = { removalBlockedReason = null }) {
+                    Text("OK", color = c.primary, fontWeight = FontWeight.Bold)
                 }
             }
         )

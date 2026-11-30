@@ -1,0 +1,105 @@
+package dev.lofrancolabs.oxtopus.domain
+
+import dev.lofrancolabs.oxtopus.model.ActivityItemUiModel
+import dev.lofrancolabs.oxtopus.model.CurrencyOption
+import dev.lofrancolabs.oxtopus.model.GroupDetailUiModel
+import dev.lofrancolabs.oxtopus.model.GroupSummary
+import dev.lofrancolabs.oxtopus.model.GroupThemeColor
+import dev.lofrancolabs.oxtopus.model.IconKey
+import dev.lofrancolabs.oxtopus.model.Member
+import dev.lofrancolabs.oxtopus.model.MemberShareDetail
+import dev.lofrancolabs.oxtopus.model.SplitType
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class TripAdminRulesTest {
+
+    private val self = Member(1L, "Francesco", isCurrentUser = true)
+    private val sofia = Member(2L, "Sofia Silva", isCurrentUser = false)
+    private val liam = Member(3L, "Liam Chen", isCurrentUser = false)
+
+    private fun buildDetail(
+        members: List<Member> = listOf(self, sofia, liam),
+        balances: Map<Long, Long> = emptyMap(),
+        activities: List<ActivityItemUiModel> = emptyList()
+    ): GroupDetailUiModel {
+        val summary = GroupSummary(
+            id = 10L,
+            name = "Lisbon Trip",
+            icon = IconKey.PLANE,
+            colorTheme = GroupThemeColor.MINT,
+            members = members,
+            currentUserBalanceCents = balances[self.id] ?: 0L,
+            expenseCount = activities.size,
+            identityMemberId = self.id,
+            identityMemberName = self.name,
+            currency = CurrencyOption.EUR
+        )
+        return GroupDetailUiModel(
+            summary = summary,
+            memberBalances = balances,
+            suggestedTransfers = emptyList(),
+            activities = activities
+        )
+    }
+
+    @Test
+    fun canDeleteTrip_onlyAllowsEmptyOrSoloTrips() {
+        assertTrue(TripAdminRules.canDeleteTrip(0))
+        assertTrue(TripAdminRules.canDeleteTrip(1))
+        assertFalse(TripAdminRules.canDeleteTrip(2))
+        assertFalse(TripAdminRules.canDeleteTrip(5))
+    }
+
+    @Test
+    fun checkCanRemoveMember_allowsMemberWithZeroBalanceAndNoExpenses() {
+        val detail = buildDetail(balances = mapOf(1L to 0L, 2L to 0L, 3L to 0L))
+        assertEquals(MemberRemovalCheck.Allowed, TripAdminRules.checkCanRemoveMember(liam, detail))
+    }
+
+    @Test
+    fun checkCanRemoveMember_blocksSelf() {
+        val detail = buildDetail()
+        val result = TripAdminRules.checkCanRemoveMember(self, detail)
+        assertTrue(result is MemberRemovalCheck.Blocked)
+    }
+
+    @Test
+    fun checkCanRemoveMember_blocksMemberWithNonZeroBalance() {
+        val detail = buildDetail(balances = mapOf(1L to 1200L, 2L to -1200L))
+        val result = TripAdminRules.checkCanRemoveMember(sofia, detail)
+        assertTrue(result is MemberRemovalCheck.Blocked)
+    }
+
+    @Test
+    fun checkCanRemoveMember_blocksMemberReferencedInExpenses() {
+        val expense = ActivityItemUiModel(
+            id = 1L,
+            groupId = 10L,
+            groupName = "Lisbon Trip",
+            description = "Dinner",
+            totalAmountCents = 2000L,
+            currentUserDeltaCents = 1000L,
+            paidByMemberId = self.id,
+            paidByName = self.name,
+            paidByLabel = "You paid",
+            splitType = SplitType.EQUAL,
+            categoryIcon = IconKey.RECEIPT,
+            isSettlement = false,
+            createdAtEpochMs = 1_000L,
+            notes = "",
+            shares = listOf(
+                MemberShareDetail(self, 1000L),
+                MemberShareDetail(sofia, 1000L)
+            )
+        )
+        val detail = buildDetail(
+            balances = mapOf(1L to 0L, 2L to 0L),
+            activities = listOf(expense)
+        )
+        val result = TripAdminRules.checkCanRemoveMember(sofia, detail)
+        assertTrue(result is MemberRemovalCheck.Blocked)
+    }
+}

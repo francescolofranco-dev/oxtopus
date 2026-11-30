@@ -91,6 +91,9 @@ interface ShareMigoDao {
     @Query("DELETE FROM group_members WHERE groupId = :groupId")
     suspend fun clearMembersForGroup(groupId: Long)
 
+    @Query("DELETE FROM group_members WHERE groupId = :groupId AND memberId = :memberId")
+    suspend fun removeMemberFromGroup(groupId: Long, memberId: Long)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertExpense(expense: ExpenseEntity): Long
 

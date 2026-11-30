@@ -176,8 +176,14 @@ class ShareMigoRepository(
         localGroupId
     }
 
+    suspend fun removeMemberFromGroup(groupId: Long, memberId: Long) {
+        dao.removeMemberFromGroup(groupId, memberId)
+    }
+
     suspend fun deleteGroup(groupId: Long) {
-        dao.deleteGroupById(groupId)
+        if (dao.getMemberIdsForGroup(groupId).size <= 1) {
+            dao.deleteGroupById(groupId)
+        }
     }
 
     suspend fun saveExpense(

@@ -196,7 +196,11 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
                 g.createdAtEpochMs,
                 groupActivities.maxOfOrNull { it.createdAtEpochMs } ?: 0L
             )
-            val isSettled = BalanceCalculator.isGroupSettled(expenseCount, groupTransfers)
+            val isSettled = BalanceCalculator.isGroupSettled(
+                expenseCount = expenseCount,
+                suggestedTransfers = groupTransfers,
+                memberCount = gMembers.size
+            )
             GroupSummary(
                 id = g.id,
                 name = g.name,
@@ -303,6 +307,12 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
     fun deleteGroup(groupId: Long) {
         viewModelScope.launch {
             repository.deleteGroup(groupId)
+        }
+    }
+
+    fun removeMemberFromTrip(groupId: Long, memberId: Long) {
+        viewModelScope.launch {
+            repository.removeMemberFromGroup(groupId, memberId)
         }
     }
 

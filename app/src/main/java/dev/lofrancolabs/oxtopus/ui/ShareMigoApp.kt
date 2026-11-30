@@ -449,6 +449,14 @@ fun ShareMigoApp(
                     { updatedName -> viewModel.updateUserName(updatedName) }
                 } else {
                     null
+                },
+                onRemoveFromTrip = if (!isSelf && contextDetail != null) {
+                    {
+                        viewModel.removeMemberFromTrip(contextDetail.summary.id, liveMember.id)
+                        viewingProfileTarget = null
+                    }
+                } else {
+                    null
                 }
             )
         }

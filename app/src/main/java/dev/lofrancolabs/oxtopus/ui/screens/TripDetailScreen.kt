@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import dev.lofrancolabs.oxtopus.domain.CurrencyFormatter
+import dev.lofrancolabs.oxtopus.domain.TripAdminRules
 import dev.lofrancolabs.oxtopus.model.ActivityItemUiModel
 import dev.lofrancolabs.oxtopus.model.GroupDetailUiModel
 import dev.lofrancolabs.oxtopus.model.GroupThemeColor
@@ -151,19 +152,21 @@ fun TripDetailScreen(
                             contentDescription = "Edit trip",
                             onClick = onEditTrip
                         )
-                        BoxIconButton(
-                            icon = ShareMigoIcons.Trash,
-                            contentDescription = "Delete trip",
-                            tint = c.debt,
-                            onClick = { showDeleteConfirmDialog = true }
-                        )
+                        if (TripAdminRules.canDeleteTrip(trip.members.size)) {
+                            BoxIconButton(
+                                icon = ShareMigoIcons.Trash,
+                                contentDescription = "Delete trip",
+                                tint = c.debt,
+                                onClick = { showDeleteConfirmDialog = true }
+                            )
+                        }
                     }
                 }
 
                 if (trip.isSettled) {
                     Spacer(modifier = Modifier.height(10.dp))
                     SoftPillBadge(
-                        text = "Settled · Past trip",
+                        text = "Settled · Archived",
                         containerColor = c.mint,
                         contentColor = c.primary
                     )
