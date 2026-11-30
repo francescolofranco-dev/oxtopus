@@ -7,12 +7,13 @@ import org.junit.Test
 class TripIconResolverTest {
 
     @Test
-    fun resolveFromName_mapsTripKeywordsToExpectedIcons() {
+    fun resolveFromName_usesPlaneForAllTrips() {
         assertEquals(IconKey.PLANE, TripIconResolver.resolveFromName("Weekend in Lisbon"))
-        assertEquals(IconKey.MOUNTAIN, TripIconResolver.resolveFromName("Alps Ski 2026"))
-        assertEquals(IconKey.SUN, TripIconResolver.resolveFromName("Ibiza Beach"))
-        assertEquals(IconKey.CAR, TripIconResolver.resolveFromName("Road trip California"))
-        assertEquals(IconKey.UTENSILS, TripIconResolver.resolveFromName("Sushi dinner"))
-        assertEquals(IconKey.HOME, TripIconResolver.resolveFromName("Lake Villa"))
+        assertEquals(IconKey.PLANE, TripIconResolver.resolveFromName("Alps Ski 2026"))
+        assertEquals(IconKey.PLANE, TripIconResolver.resolveFromName("Ibiza Beach"))
+        assertEquals(IconKey.PLANE, TripIconResolver.resolveFromName("Road trip California"))
+        assertEquals(IconKey.PLANE, TripIconResolver.resolveFromName("Sushi dinner"))
+        assertEquals(IconKey.PLANE, TripIconResolver.resolveFromName("Lake Villa"))
+        assertEquals(IconKey.PLANE, TripIconResolver.resolveFromName(""))
     }
 }

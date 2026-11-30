@@ -1,0 +1,39 @@
+package dev.lofrancolabs.oxtopus.ui.icons
+
+import androidx.compose.ui.graphics.vector.VectorGroup
+import dev.lofrancolabs.oxtopus.model.IconKey
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ShareMigoIconsTest {
+
+    @Test
+    fun allIconKeysAndStandaloneVectors_buildWithNonEmptyPaths() {
+        val allVectors = IconKey.entries.map { ShareMigoIcons.forKey(it) } + listOf(
+            ShareMigoIcons.Octopus,
+            ShareMigoIcons.RotateLeft,
+            ShareMigoIcons.RotateRight,
+            ShareMigoIcons.Eye,
+            ShareMigoIcons.Link,
+            ShareMigoIcons.Share,
+            ShareMigoIcons.Trash,
+            ShareMigoIcons.Edit,
+            ShareMigoIcons.ArrowLeft,
+            ShareMigoIcons.ChevronDown,
+            ShareMigoIcons.ChevronUp,
+            ShareMigoIcons.Search,
+            ShareMigoIcons.UserPlus
+        )
+
+        allVectors.forEach { vector ->
+            assertTrue(
+                "Expected non-empty vector children for ${vector.name}",
+                hasNodes(vector.root)
+            )
+        }
+    }
+
+    private fun hasNodes(group: VectorGroup): Boolean {
+        return group.size > 0
+    }
+}

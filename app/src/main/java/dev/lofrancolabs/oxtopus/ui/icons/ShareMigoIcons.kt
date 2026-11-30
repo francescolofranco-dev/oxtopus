@@ -15,7 +15,11 @@ import dev.lofrancolabs.oxtopus.model.IconKey
  */
 object ShareMigoIcons {
 
-    private fun buildStrokeIcon(name: String, vararg paths: String): ImageVector {
+    private fun buildStrokeIcon(
+        name: String,
+        vararg paths: String,
+        strokeWidth: Float = 1.8f
+    ): ImageVector {
         val builder = ImageVector.Builder(
             name = name,
             defaultWidth = 24.dp,
@@ -30,7 +34,7 @@ object ShareMigoIcons {
                 pathData = nodes,
                 fill = null,
                 stroke = strokeBrush,
-                strokeLineWidth = 1.8f,
+                strokeLineWidth = strokeWidth,
                 strokeLineCap = StrokeCap.Round,
                 strokeLineJoin = StrokeJoin.Round
             )
@@ -103,7 +107,8 @@ object ShareMigoIcons {
     val Plane: ImageVector by lazy {
         buildStrokeIcon(
             "Plane",
-            "M17 21v-8l4-4a2.1 2.1 0 0 0-3-3l-4 4H6l-3 3 7 2 2 7 3-3"
+            "M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1l3.5 1v-1.5L13 19v-5.5l8 2.5Z",
+            strokeWidth = 1.7f
         )
     }
 

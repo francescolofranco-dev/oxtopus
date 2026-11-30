@@ -200,7 +200,7 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
             GroupSummary(
                 id = g.id,
                 name = g.name,
-                icon = IconKey.fromName(g.iconKey, IconKey.PLANE),
+                icon = IconKey.PLANE,
                 colorTheme = GroupThemeColor.entries.firstOrNull {
                     it.name.equals(g.colorKey, ignoreCase = true)
                 } ?: GroupThemeColor.MINT,
