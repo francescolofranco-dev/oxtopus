@@ -23,11 +23,14 @@ data class MemberEntity(
 data class ExpenseGroupEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
     val name: String,
-    val iconKey: String = "USERS",
+    val iconKey: String = "PLANE",
     val colorKey: String = "MINT",
     val createdAtEpochMs: Long = System.currentTimeMillis(),
     val shareToken: String = UUID.randomUUID().toString(),
-    val identityMemberId: Long? = null
+    val identityMemberId: Long? = null,
+    val currencyCode: String = "EUR",
+    val simplifyDebts: Boolean = true,
+    val customPhotoPath: String? = null
 )
 
 @Entity(
@@ -117,7 +120,8 @@ data class UserPreferencesEntity(
     val userName: String = "You",
     val currencyCode: String = "EUR",
     val themeMode: String = "LIGHT",
-    val simplifyDebts: Boolean = true
+    val simplifyDebts: Boolean = true,
+    val avatarPhotoPath: String? = null
 )
 
 data class GroupWithMembersRelation(

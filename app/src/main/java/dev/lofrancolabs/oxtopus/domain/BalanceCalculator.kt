@@ -24,6 +24,8 @@ data class GlobalLedgerSummary(
     val groupNetBalancesByMember: Map<Long, Map<Long, Long>>,
     val groupSuggestedTransfers: Map<Long, List<SuggestedTransfer>>,
     val currentUserGroupBalances: Map<Long, Long>,
+    val groupOwedToYouCents: Map<Long, Long>,
+    val groupYouOweCents: Map<Long, Long>,
     val totalOwedToYouCents: Long,
     val totalYouOweCents: Long,
     val netBalanceCents: Long,
@@ -191,11 +193,14 @@ object BalanceCalculator {
         membersById: Map<Long, Member>,
         currentUserId: Long,
         simplifyDebts: Boolean,
-        identityMemberIdByGroup: Map<Long, Long> = emptyMap()
+        identityMemberIdByGroup: Map<Long, Long> = emptyMap(),
+        simplifyDebtsByGroup: Map<Long, Boolean> = emptyMap()
     ): GlobalLedgerSummary {
         val groupNetBalances = linkedMapOf<Long, Map<Long, Long>>()
         val groupTransfers = linkedMapOf<Long, List<SuggestedTransfer>>()
         val userGroupBalances = linkedMapOf<Long, Long>()
+        val groupOwedToYou = linkedMapOf<Long, Long>()
+        val groupYouOwe = linkedMapOf<Long, Long>()
 
         for ((groupId, memberIds) in groupMembers) {
             val activeUserId = identityMemberIdByGroup[groupId] ?: currentUserId
@@ -204,11 +209,19 @@ object BalanceCalculator {
             groupNetBalances[groupId] = netMap
             userGroupBalances[groupId] = netMap[activeUserId] ?: 0L
 
-            groupTransfers[groupId] = if (simplifyDebts) {
+            val shouldSimplify = simplifyDebtsByGroup[groupId] ?: simplifyDebts
+            val transfers = if (shouldSimplify) {
                 simplifyDebts(netMap, membersById, activeUserId)
             } else {
                 pairwiseDebts(entries, membersById, activeUserId)
             }
+            groupTransfers[groupId] = transfers
+            groupOwedToYou[groupId] = transfers
+                .filter { it.toMemberId == activeUserId }
+                .sumOf { it.amountCents }
+            groupYouOwe[groupId] = transfers
+                .filter { it.fromMemberId == activeUserId }
+                .sumOf { it.amountCents }
         }
 
         val totalOwedToYou = userGroupBalances.values.sumOf { max(it, 0L) }
@@ -249,6 +262,8 @@ object BalanceCalculator {
             groupNetBalancesByMember = groupNetBalances,
             groupSuggestedTransfers = groupTransfers,
             currentUserGroupBalances = userGroupBalances,
+            groupOwedToYouCents = groupOwedToYou,
+            groupYouOweCents = groupYouOwe,
             totalOwedToYouCents = totalOwedToYou,
             totalYouOweCents = totalYouOwe,
             netBalanceCents = netBalance,

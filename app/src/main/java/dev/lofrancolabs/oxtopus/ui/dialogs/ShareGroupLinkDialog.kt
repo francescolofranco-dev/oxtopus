@@ -98,7 +98,7 @@ fun ShareGroupLinkDialog(
 
                 Spacer(modifier = Modifier.height(14.dp))
                 Text(
-                    text = "Anyone with this link can open the trip right away without creating an account or logging in — they just pick their name or type a new one.",
+                    text = "Send this unique trip link to friends. If they don't have Oxtopus installed yet, opening the link prompts them to install it and join \"${payload.groupName}\" directly.",
                     style = MaterialTheme.typography.bodySmall,
                     color = c.muted
                 )

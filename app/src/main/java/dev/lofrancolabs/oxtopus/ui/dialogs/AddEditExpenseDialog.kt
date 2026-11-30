@@ -71,8 +71,6 @@ private val expenseCategoryIcons = listOf(
 @Composable
 fun AddEditExpenseDialog(
     groups: List<GroupSummary>,
-    currentUserId: Long,
-    currency: CurrencyOption,
     initialGroupId: Long?,
     editingExpense: ActivityItemUiModel? = null,
     onDismiss: () -> Unit,
@@ -93,16 +91,18 @@ fun AddEditExpenseDialog(
     val initialGroup = groups.firstOrNull { it.id == (editingExpense?.groupId ?: initialGroupId) }
         ?: groups.first()
 
+    var selectedGroupId by remember { mutableStateOf(initialGroup.id) }
+    val selectedGroup = groups.firstOrNull { it.id == selectedGroupId } ?: initialGroup
+    val currency = selectedGroup.currency
+    val groupSelfId = selectedGroup.identityMemberId
+
     var description by remember { mutableStateOf(editingExpense?.description ?: "") }
     var amountText by remember {
         mutableStateOf(
-            editingExpense?.let { CurrencyFormatter.centsToInputString(it.totalAmountCents, currency) } ?: ""
+            editingExpense?.let { CurrencyFormatter.centsToInputString(it.totalAmountCents, initialGroup.currency) } ?: ""
         )
     }
     var notes by remember { mutableStateOf(editingExpense?.notes ?: "") }
-    var selectedGroupId by remember { mutableStateOf(initialGroup.id) }
-    val selectedGroup = groups.firstOrNull { it.id == selectedGroupId } ?: initialGroup
-    val groupSelfId = selectedGroup.identityMemberId
 
     var paidByMemberId by remember {
         mutableStateOf(editingExpense?.paidByMemberId ?: groupSelfId)
@@ -215,7 +215,7 @@ fun AddEditExpenseDialog(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Split fairly between group members.",
+                    text = "Split fairly between trip members.",
                     style = MaterialTheme.typography.bodySmall,
                     color = c.muted
                 )
@@ -301,7 +301,7 @@ fun AddEditExpenseDialog(
                         value = selectedGroup.name,
                         onValueChange = {},
                         readOnly = true,
-                        label = { Text("Group") },
+                        label = { Text("Trip") },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = groupMenuExpanded) },
                         modifier = Modifier
                             .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
@@ -529,7 +529,7 @@ fun AddEditExpenseDialog(
                             }
                         }
 
-                        if (livePreviewResult is SplitCalculationResult.Error && parsedTotalCents != null) {
+                        if (livePreviewResult is SplitCalculationResult.Error) {
                             Text(
                                 text = livePreviewResult.message,
                                 fontSize = 12.sp,

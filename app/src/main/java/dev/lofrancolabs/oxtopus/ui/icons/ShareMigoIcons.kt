@@ -211,6 +211,63 @@ object ShareMigoIcons {
         )
     }
 
+    val Sun: ImageVector by lazy {
+        buildStrokeIcon(
+            "Sun",
+            "M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z",
+            "M12 2v2",
+            "M12 20v2",
+            "m4.93 4.93 1.41 1.41",
+            "m17.66 17.66 1.41 1.41",
+            "M2 12h2",
+            "M20 12h2",
+            "m6.34 17.66-1.41 1.41",
+            "m19.07 4.93-1.41 1.41"
+        )
+    }
+
+    val Mountain: ImageVector by lazy {
+        buildStrokeIcon(
+            "Mountain",
+            "m8 3 4 8 5-5 5 15H2L8 3z"
+        )
+    }
+
+    val Car: ImageVector by lazy {
+        buildStrokeIcon(
+            "Car",
+            "M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2",
+            "M9 17a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z",
+            "M9 17h6",
+            "M19 17a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z"
+        )
+    }
+
+    val Utensils: ImageVector by lazy {
+        buildStrokeIcon(
+            "Utensils",
+            "M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2",
+            "M7 2v20",
+            "M21 15V2v0a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"
+        )
+    }
+
+    val Settings: ImageVector by lazy {
+        buildStrokeIcon(
+            "Settings",
+            "M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z",
+            "M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"
+        )
+    }
+
+    val Camera: ImageVector by lazy {
+        buildStrokeIcon(
+            "Camera",
+            "M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z",
+            "M15 13a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"
+        )
+    }
+
     val Octopus: ImageVector by lazy {
         val builder = ImageVector.Builder(
             name = "Octopus",
@@ -260,5 +317,11 @@ object ShareMigoIcons {
         IconKey.COFFEE -> Coffee
         IconKey.RECEIPT -> Receipt
         IconKey.CHECK -> Check
+        IconKey.SUN -> Sun
+        IconKey.MOUNTAIN -> Mountain
+        IconKey.CAR -> Car
+        IconKey.UTENSILS -> Utensils
+        IconKey.SETTINGS -> Settings
+        IconKey.CAMERA -> Camera
     }
 }

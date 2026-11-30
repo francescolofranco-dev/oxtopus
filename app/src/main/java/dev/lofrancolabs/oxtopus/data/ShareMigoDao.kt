@@ -52,6 +52,12 @@ interface ShareMigoDao {
     @Query("UPDATE expense_groups SET identityMemberId = :memberId WHERE id = :groupId")
     suspend fun updateGroupIdentity(groupId: Long, memberId: Long)
 
+    @Query("UPDATE expense_groups SET simplifyDebts = :simplifyDebts WHERE id = :groupId")
+    suspend fun updateGroupSimplifyDebts(groupId: Long, simplifyDebts: Boolean)
+
+    @Query("SELECT memberId FROM group_members WHERE groupId = :groupId")
+    suspend fun getMemberIdsForGroup(groupId: Long): List<Long>
+
     @Query("SELECT * FROM expenses WHERE id = :expenseId LIMIT 1")
     suspend fun getExpenseById(expenseId: Long): ExpenseEntity?
 

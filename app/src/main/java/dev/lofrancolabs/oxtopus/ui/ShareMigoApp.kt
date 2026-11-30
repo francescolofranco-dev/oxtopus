@@ -1,5 +1,6 @@
 package dev.lofrancolabs.oxtopus.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,10 +39,9 @@ import dev.lofrancolabs.oxtopus.ui.dialogs.ExpenseDetailDialog
 import dev.lofrancolabs.oxtopus.ui.dialogs.JoinTripLinkDialog
 import dev.lofrancolabs.oxtopus.ui.dialogs.SettleUpDialog
 import dev.lofrancolabs.oxtopus.ui.dialogs.ShareGroupLinkDialog
-import dev.lofrancolabs.oxtopus.ui.screens.ActivityScreen
-import dev.lofrancolabs.oxtopus.ui.screens.GroupsScreen
 import dev.lofrancolabs.oxtopus.ui.screens.HomeScreen
 import dev.lofrancolabs.oxtopus.ui.screens.ProfileScreen
+import dev.lofrancolabs.oxtopus.ui.screens.TripDetailScreen
 import dev.lofrancolabs.oxtopus.ui.theme.ShareMigoTheme
 import dev.lofrancolabs.oxtopus.viewmodel.ShareMigoViewModel
 
@@ -70,7 +70,7 @@ fun ShareMigoApp(
 
         val currentUser = uiState.currentUser!!
         var currentTab by remember { mutableStateOf(MainTab.HOME) }
-        var selectedGroupId by remember { mutableStateOf<Long?>(null) }
+        var selectedTripId by remember { mutableStateOf<Long?>(null) }
 
         // Dialog state
         var showExpenseDialog by remember { mutableStateOf(false) }
@@ -91,6 +91,14 @@ fun ShareMigoApp(
         var joinInitialPayload by remember { mutableStateOf<SharedTripPayload?>(null) }
         var joinInitialError by remember { mutableStateOf<String?>(null) }
 
+        BackHandler(enabled = selectedTripId != null || currentTab != MainTab.HOME) {
+            if (currentTab == MainTab.HOME && selectedTripId != null) {
+                selectedTripId = null
+            } else {
+                currentTab = MainTab.HOME
+            }
+        }
+
         LaunchedEffect(incomingInviteUri, uiState.isLoaded) {
             val uri = incomingInviteUri
             if (!uri.isNullOrBlank() && uiState.isLoaded) {
@@ -110,9 +118,7 @@ fun ShareMigoApp(
         }
 
         val homeScrollState = rememberScrollState()
-        val groupsScrollState = rememberScrollState()
-        val activityScrollState = rememberScrollState()
-        val profileScrollState = rememberScrollState()
+        val settingsScrollState = rememberScrollState()
 
         Scaffold(
             containerColor = c.bg,
@@ -120,19 +126,17 @@ fun ShareMigoApp(
                 BottomNavBar(
                     currentTab = currentTab,
                     onSelectTab = { tab ->
-                        currentTab = tab
-                        if (tab == MainTab.GROUPS) {
-                            selectedGroupId = null
+                        if (tab == MainTab.HOME) {
+                            selectedTripId = null
                         }
+                        currentTab = tab
                     }
                 )
             }
         ) { innerPadding ->
             val activeScroll = when (currentTab) {
                 MainTab.HOME -> homeScrollState
-                MainTab.GROUPS -> groupsScrollState
-                MainTab.ACTIVITY -> activityScrollState
-                MainTab.PROFILE -> profileScrollState
+                MainTab.SETTINGS -> settingsScrollState
             }
 
             Box(
@@ -152,107 +156,77 @@ fun ShareMigoApp(
                 ) {
                     TopBrandBar(
                         initials = currentUser.initials,
-                        onAvatarClick = { currentTab = MainTab.PROFILE }
+                        avatarPhotoPath = uiState.preferences.avatarPhotoPath,
+                        onAvatarClick = { currentTab = MainTab.SETTINGS }
                     )
 
                     when (currentTab) {
-                        MainTab.HOME -> HomeScreen(
-                            uiState = uiState,
-                            onAddExpense = {
-                                editingExpense = null
-                                expenseInitialGroupId = uiState.activeGroups.firstOrNull()?.id
-                                    ?: uiState.groups.firstOrNull()?.id
-                                showExpenseDialog = true
-                            },
-                            onSettleUp = {
-                                settleInitialGroupId = null
-                                settleInitialTransfer = null
-                                showSettleDialog = true
-                            },
-                            onOpenGroup = { groupId ->
-                                selectedGroupId = groupId
-                                currentTab = MainTab.GROUPS
-                            },
-                            onNewGroup = {
-                                editingGroup = null
-                                showGroupDialog = true
-                            },
-                            onJoinByLink = {
-                                joinInitialPayload = null
-                                joinInitialError = null
-                                showJoinTripDialog = true
-                            },
-                            onSeeAllActivity = { currentTab = MainTab.ACTIVITY },
-                            onClickActivity = { selectedActivityDetail = it },
-                            onSettleFriend = { friendBalance ->
-                                val matchEntry = uiState.groupDetails.entries.firstOrNull { (_, detail) ->
-                                    detail.suggestedTransfers.any {
-                                        it.fromMemberId == friendBalance.member.id ||
-                                            it.toMemberId == friendBalance.member.id
+                        MainTab.HOME -> {
+                            val selectedDetail = selectedTripId?.let { uiState.groupDetails[it] }
+                            if (selectedDetail != null) {
+                                TripDetailScreen(
+                                    detail = selectedDetail,
+                                    onBack = { selectedTripId = null },
+                                    onAddExpense = {
+                                        editingExpense = null
+                                        expenseInitialGroupId = selectedDetail.summary.id
+                                        showExpenseDialog = true
+                                    },
+                                    onShareTrip = {
+                                        shareTripPayload = viewModel.generateSharePayload(selectedDetail.summary.id)
+                                    },
+                                    onSwitchIdentity = { memberId ->
+                                        viewModel.switchGroupIdentity(selectedDetail.summary.id, memberId)
+                                    },
+                                    onEditTrip = {
+                                        editingGroup = selectedDetail.summary
+                                        showGroupDialog = true
+                                    },
+                                    onDeleteTrip = {
+                                        viewModel.deleteGroup(selectedDetail.summary.id)
+                                        selectedTripId = null
+                                    },
+                                    onToggleSimplifyDebts = { enabled ->
+                                        viewModel.toggleTripSimplifyDebts(selectedDetail.summary.id, enabled)
+                                    },
+                                    onSettleTransfer = { transfer ->
+                                        settleInitialGroupId = selectedDetail.summary.id
+                                        settleInitialTransfer = transfer
+                                        showSettleDialog = true
+                                    },
+                                    onClickActivity = { selectedActivityDetail = it }
+                                )
+                            } else {
+                                HomeScreen(
+                                    uiState = uiState,
+                                    onOpenTrip = { tripId -> selectedTripId = tripId },
+                                    onAddExpenseInTrip = { tripId ->
+                                        editingExpense = null
+                                        expenseInitialGroupId = tripId
+                                        showExpenseDialog = true
+                                    },
+                                    onShareTrip = { tripId ->
+                                        shareTripPayload = viewModel.generateSharePayload(tripId)
+                                    },
+                                    onNewTrip = {
+                                        editingGroup = null
+                                        showGroupDialog = true
+                                    },
+                                    onJoinByLink = {
+                                        joinInitialPayload = null
+                                        joinInitialError = null
+                                        showJoinTripDialog = true
                                     }
-                                }
-                                settleInitialGroupId = matchEntry?.key
-                                settleInitialTransfer = matchEntry?.value?.suggestedTransfers?.firstOrNull {
-                                    it.fromMemberId == friendBalance.member.id ||
-                                        it.toMemberId == friendBalance.member.id
-                                }
-                                showSettleDialog = true
+                                )
                             }
-                        )
+                        }
 
-                        MainTab.GROUPS -> GroupsScreen(
-                            uiState = uiState,
-                            selectedGroupId = selectedGroupId,
-                            onSelectGroup = { selectedGroupId = it },
-                            onNewGroup = {
-                                editingGroup = null
-                                showGroupDialog = true
-                            },
-                            onJoinByLink = {
-                                joinInitialPayload = null
-                                joinInitialError = null
-                                showJoinTripDialog = true
-                            },
-                            onShareGroup = { groupId ->
-                                shareTripPayload = viewModel.generateSharePayload(groupId)
-                            },
-                            onSwitchIdentity = { groupId, memberId ->
-                                viewModel.switchGroupIdentity(groupId, memberId)
-                            },
-                            onEditGroup = { group ->
-                                editingGroup = group
-                                showGroupDialog = true
-                            },
-                            onDeleteGroup = { groupId ->
-                                viewModel.deleteGroup(groupId)
-                                selectedGroupId = null
-                            },
-                            onAddExpenseInGroup = { groupId ->
-                                editingExpense = null
-                                expenseInitialGroupId = groupId
-                                showExpenseDialog = true
-                            },
-                            onSettleTransfer = { groupId, transfer ->
-                                settleInitialGroupId = groupId
-                                settleInitialTransfer = transfer
-                                showSettleDialog = true
-                            },
-                            onClickActivity = { selectedActivityDetail = it }
-                        )
-
-                        MainTab.ACTIVITY -> ActivityScreen(
-                            uiState = uiState,
-                            onClickActivity = { selectedActivityDetail = it }
-                        )
-
-                        MainTab.PROFILE -> ProfileScreen(
+                        MainTab.SETTINGS -> ProfileScreen(
                             uiState = uiState,
                             onUpdateName = viewModel::updateUserName,
-                            onUpdateCurrency = viewModel::updateCurrency,
+                            onUpdateAvatarPhoto = viewModel::updateAvatarPhoto,
                             onUpdateTheme = viewModel::updateThemeMode,
-                            onToggleSimplifyDebts = viewModel::updateSimplifyDebts,
-                            onAddFriend = { name, color -> viewModel.addNewFriend(name, color) },
-                            onClearAllData = viewModel::clearAllData
+                            onToggleSimplifyDebts = viewModel::updateSimplifyDebts
                         )
                     }
                 }
@@ -262,8 +236,6 @@ fun ShareMigoApp(
         if (showExpenseDialog && uiState.groups.isNotEmpty()) {
             AddEditExpenseDialog(
                 groups = uiState.groups,
-                currentUserId = currentUser.id,
-                currency = uiState.preferences.currency,
                 initialGroupId = expenseInitialGroupId,
                 editingExpense = editingExpense,
                 onDismiss = {
@@ -290,21 +262,27 @@ fun ShareMigoApp(
         }
 
         if (showGroupDialog) {
+            val isCreatingNew = editingGroup == null
             CreateEditGroupDialog(
-                allMembers = uiState.allMembers,
+                defaultSimplifyDebts = uiState.preferences.simplifyDebts,
                 editingGroup = editingGroup,
                 onDismiss = {
                     showGroupDialog = false
                     editingGroup = null
                 },
-                onAddFriend = { name, color -> viewModel.addNewFriend(name, color) },
-                onSave = { groupId, name, icon, color, memberIds ->
+                onSave = { groupId, name, currency, simplifyDebts, customPhotoPath ->
                     viewModel.saveGroup(
                         groupId = groupId,
                         name = name,
-                        icon = icon,
-                        colorTheme = color,
-                        memberIds = memberIds
+                        currency = currency,
+                        simplifyDebts = simplifyDebts,
+                        customPhotoPath = customPhotoPath,
+                        onSaved = { savedId ->
+                            if (isCreatingNew) {
+                                selectedTripId = savedId
+                                currentTab = MainTab.HOME
+                            }
+                        }
                     )
                     showGroupDialog = false
                     editingGroup = null
@@ -315,8 +293,6 @@ fun ShareMigoApp(
         if (showSettleDialog && uiState.groups.isNotEmpty()) {
             SettleUpDialog(
                 groupDetails = uiState.groupDetails.values.toList(),
-                currentUserId = currentUser.id,
-                currency = uiState.preferences.currency,
                 initialGroupId = settleInitialGroupId,
                 initialTransfer = settleInitialTransfer,
                 onDismiss = {
@@ -370,8 +346,8 @@ fun ShareMigoApp(
                         showJoinTripDialog = false
                         joinInitialPayload = null
                         joinInitialError = null
-                        selectedGroupId = joinedGroupId
-                        currentTab = MainTab.GROUPS
+                        selectedTripId = joinedGroupId
+                        currentTab = MainTab.HOME
                     }
                 }
             )
@@ -380,7 +356,7 @@ fun ShareMigoApp(
         selectedActivityDetail?.let { detail ->
             ExpenseDetailDialog(
                 item = detail,
-                currency = uiState.preferences.currency,
+                currency = detail.currency,
                 onDismiss = { selectedActivityDetail = null },
                 onEdit = {
                     selectedActivityDetail = null

@@ -1,17 +1,22 @@
 package dev.lofrancolabs.oxtopus.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -27,185 +32,49 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.lofrancolabs.oxtopus.domain.CurrencyFormatter
 import dev.lofrancolabs.oxtopus.model.ActivityItemUiModel
-import dev.lofrancolabs.oxtopus.model.CurrencyOption
 import dev.lofrancolabs.oxtopus.model.GroupDetailUiModel
-import dev.lofrancolabs.oxtopus.model.GroupSummary
 import dev.lofrancolabs.oxtopus.model.GroupThemeColor
-import dev.lofrancolabs.oxtopus.model.ShareMigoUiState
+import dev.lofrancolabs.oxtopus.model.IconKey
 import dev.lofrancolabs.oxtopus.model.SuggestedTransfer
 import dev.lofrancolabs.oxtopus.ui.components.ActivityRowItem
-import dev.lofrancolabs.oxtopus.ui.components.ArchivedTripsDropdown
 import dev.lofrancolabs.oxtopus.ui.components.CardListContainer
 import dev.lofrancolabs.oxtopus.ui.components.CardRowDivider
 import dev.lofrancolabs.oxtopus.ui.components.CategoryTile
-import dev.lofrancolabs.oxtopus.ui.components.GroupHorizontalCard
-import dev.lofrancolabs.oxtopus.ui.components.ScreenHeader
 import dev.lofrancolabs.oxtopus.ui.components.SectionHeader
 import dev.lofrancolabs.oxtopus.ui.components.ShareMigoButton
 import dev.lofrancolabs.oxtopus.ui.components.SoftPillBadge
 import dev.lofrancolabs.oxtopus.ui.icons.ShareMigoIcons
 import dev.lofrancolabs.oxtopus.ui.theme.ShareMigoTheme
 
-@Composable
-fun GroupsScreen(
-    uiState: ShareMigoUiState,
-    selectedGroupId: Long?,
-    onSelectGroup: (Long?) -> Unit,
-    onNewGroup: () -> Unit,
-    onJoinByLink: () -> Unit,
-    onShareGroup: (Long) -> Unit,
-    onSwitchIdentity: (Long, Long) -> Unit,
-    onEditGroup: (GroupSummary) -> Unit,
-    onDeleteGroup: (Long) -> Unit,
-    onAddExpenseInGroup: (Long) -> Unit,
-    onSettleTransfer: (Long, SuggestedTransfer) -> Unit,
-    onClickActivity: (ActivityItemUiModel) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val c = ShareMigoTheme.colors
-    val currency = uiState.preferences.currency
-    val selectedDetail = selectedGroupId?.let { uiState.groupDetails[it] }
-
-    if (selectedDetail != null) {
-        GroupDetailView(
-            detail = selectedDetail,
-            currency = currency,
-            simplifyEnabled = uiState.preferences.simplifyDebts,
-            onBack = { onSelectGroup(null) },
-            onAddExpense = { onAddExpenseInGroup(selectedDetail.summary.id) },
-            onShareGroup = { onShareGroup(selectedDetail.summary.id) },
-            onSwitchIdentity = { memberId -> onSwitchIdentity(selectedDetail.summary.id, memberId) },
-            onEditGroup = { onEditGroup(selectedDetail.summary) },
-            onDeleteGroup = {
-                onDeleteGroup(selectedDetail.summary.id)
-                onSelectGroup(null)
-            },
-            onSettleTransfer = { transfer -> onSettleTransfer(selectedDetail.summary.id, transfer) },
-            onClickActivity = onClickActivity,
-            modifier = modifier
-        )
-    } else {
-        Column(modifier = modifier.fillMaxWidth()) {
-            ScreenHeader(
-                eyebrow = "Share together",
-                title = "Your groups",
-                subtitle = "Trips, friends and everyday life — no login needed."
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                ShareMigoButton(
-                    text = "New group",
-                    icon = ShareMigoIcons.Plus,
-                    onClick = onNewGroup,
-                    modifier = Modifier.weight(1f)
-                )
-                ShareMigoButton(
-                    text = "Join via link",
-                    icon = ShareMigoIcons.Link,
-                    isSecondary = true,
-                    onClick = onJoinByLink,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            val activeGroups = uiState.activeGroups
-            val settledGroups = uiState.settledGroups
-
-            SectionHeader(title = "Active trips")
-
-            if (activeGroups.isEmpty()) {
-                CardListContainer {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(
-                            text = if (settledGroups.isNotEmpty()) "All trips are settled" else "No trips yet",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = c.ink
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = if (settledGroups.isNotEmpty()) {
-                                "Start a new trip or view your archived trips below."
-                            } else {
-                                "Create a group for a trip, roommates, or dinner out."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = c.muted
-                        )
-                        Spacer(modifier = Modifier.height(14.dp))
-                        ShareMigoButton(
-                            text = "Create group",
-                            icon = ShareMigoIcons.Plus,
-                            onClick = onNewGroup
-                        )
-                    }
-                }
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    activeGroups.forEach { group ->
-                        GroupHorizontalCard(
-                            name = group.name,
-                            memberCount = group.members.size,
-                            balanceCents = group.currentUserBalanceCents,
-                            iconKey = group.icon,
-                            colorTheme = group.colorTheme,
-                            currency = currency,
-                            expenseCount = group.expenseCount,
-                            isSettled = group.isSettled,
-                            onClick = { onSelectGroup(group.id) }
-                        )
-                    }
-                }
-            }
-
-            if (settledGroups.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(16.dp))
-                ArchivedTripsDropdown(
-                    settledGroups = settledGroups,
-                    currency = currency,
-                    onOpenGroup = onSelectGroup
-                )
-            }
-        }
-    }
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun GroupDetailView(
+fun TripDetailScreen(
     detail: GroupDetailUiModel,
-    currency: CurrencyOption,
-    simplifyEnabled: Boolean,
     onBack: () -> Unit,
     onAddExpense: () -> Unit,
-    onShareGroup: () -> Unit,
+    onShareTrip: () -> Unit,
     onSwitchIdentity: (Long) -> Unit,
-    onEditGroup: () -> Unit,
-    onDeleteGroup: () -> Unit,
+    onEditTrip: () -> Unit,
+    onDeleteTrip: () -> Unit,
+    onToggleSimplifyDebts: (Boolean) -> Unit,
     onSettleTransfer: (SuggestedTransfer) -> Unit,
     onClickActivity: (ActivityItemUiModel) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val c = ShareMigoTheme.colors
-    val group = detail.summary
+    val trip = detail.summary
+    val currency = trip.currency
     var showSwitchIdentityDialog by remember { mutableStateOf(false) }
+    var showDeleteConfirmDialog by remember { mutableStateOf(false) }
 
     Column(modifier = modifier.fillMaxWidth()) {
-        // Back link
         Row(
             modifier = Modifier
                 .clip(RoundedCornerShape(8.dp))
@@ -221,7 +90,7 @@ private fun GroupDetailView(
                 modifier = Modifier.size(18.dp)
             )
             Text(
-                text = "All groups",
+                text = "All trips",
                 color = c.primary,
                 fontWeight = FontWeight.Bold,
                 fontSize = 14.sp
@@ -230,7 +99,7 @@ private fun GroupDetailView(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // Group header summary card
+        // Trip header summary card
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(24.dp),
@@ -242,34 +111,43 @@ private fun GroupDetailView(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    CategoryTile(iconKey = group.icon, colorTheme = group.colorTheme, size = 48.dp)
+                    CategoryTile(
+                        iconKey = trip.icon,
+                        colorTheme = trip.colorTheme,
+                        customPhotoPath = trip.customPhotoPath,
+                        size = 50.dp
+                    )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = group.name,
+                            text = trip.name,
                             style = MaterialTheme.typography.titleLarge,
                             color = c.ink
                         )
                         Text(
-                            text = "${group.members.size} members · ${group.expenseCount} entries",
+                            text = "${trip.members.size} ${if (trip.members.size == 1) "person" else "people"} · ${currency.code} · ${trip.expenseCount} entries",
                             style = MaterialTheme.typography.bodySmall,
                             color = c.muted
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        BoxIconButton(icon = ShareMigoIcons.Edit, contentDescription = "Edit group", onClick = onEditGroup)
+                        BoxIconButton(
+                            icon = ShareMigoIcons.Edit,
+                            contentDescription = "Edit trip",
+                            onClick = onEditTrip
+                        )
                         BoxIconButton(
                             icon = ShareMigoIcons.Trash,
-                            contentDescription = "Delete group",
+                            contentDescription = "Delete trip",
                             tint = c.debt,
-                            onClick = onDeleteGroup
+                            onClick = { showDeleteConfirmDialog = true }
                         )
                     }
                 }
 
-                if (group.isSettled) {
+                if (trip.isSettled) {
                     Spacer(modifier = Modifier.height(10.dp))
                     SoftPillBadge(
-                        text = "Settled · Archived",
+                        text = "Settled · Past trip",
                         containerColor = c.mint,
                         contentColor = c.primary
                     )
@@ -277,36 +155,90 @@ private fun GroupDetailView(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Per-trip identity switcher (no-login mode)
-                Row(
+                Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    shape = RoundedCornerShape(18.dp),
+                    color = c.mint,
+                    border = BorderStroke(1.dp, c.mintBorder)
                 ) {
-                    Text(
-                        text = "Viewing as: ${group.identityMemberName}",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = c.muted
-                    )
-                    SoftPillBadge(
-                        text = "Switch person",
-                        containerColor = c.bg,
-                        contentColor = c.primary,
-                        onClick = { showSwitchIdentityDialog = true }
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Min)
+                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "You are owed",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = c.muted
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = CurrencyFormatter.format(trip.owedToYouCents, currency),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 18.sp,
+                                color = c.primary
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .width(1.dp)
+                                .background(c.mintDivider)
+                        )
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(start = 16.dp)
+                        ) {
+                            Text(
+                                text = "You owe",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = c.muted
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = CurrencyFormatter.format(trip.youOweCents, currency),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 18.sp,
+                                color = c.debt
+                            )
+                        }
+                    }
+                }
+
+                if (trip.members.size > 1) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Viewing as: ${trip.identityMemberName}",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = c.muted
+                        )
+                        SoftPillBadge(
+                            text = "Switch person",
+                            containerColor = c.bg,
+                            contentColor = c.primary,
+                            onClick = { showSwitchIdentityDialog = true }
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Member pills
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    group.members.forEach { member ->
+                    trip.members.forEach { member ->
                         val bal = detail.memberBalances[member.id] ?: 0L
-                        val isActiveSelf = member.id == group.identityMemberId
+                        val isActiveSelf = member.id == trip.identityMemberId
                         val label = if (isActiveSelf) {
                             if (member.firstName.equals("You", ignoreCase = true)) "You" else "You (${member.firstName})"
                         } else {
@@ -332,16 +264,16 @@ private fun GroupDetailView(
 
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     ShareMigoButton(
-                        text = "Expense",
+                        text = "Add expense",
                         icon = ShareMigoIcons.Plus,
                         onClick = onAddExpense,
                         modifier = Modifier.weight(1f)
                     )
                     ShareMigoButton(
-                        text = "Share link",
+                        text = "Invite link",
                         icon = ShareMigoIcons.Share,
                         isSecondary = true,
-                        onClick = onShareGroup,
+                        onClick = onShareTrip,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -361,10 +293,27 @@ private fun GroupDetailView(
             }
         }
 
-        // Who owes whom (Debt Simplification / Pairwise)
-        SectionHeader(
-            title = if (simplifyEnabled) "Suggested settlements" else "Direct balances"
-        )
+        // Settlements section with per-trip simplify toggle
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 24.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = if (trip.simplifyDebts) "Suggested settlements" else "Direct balances",
+                style = MaterialTheme.typography.titleMedium,
+                color = c.ink
+            )
+            SoftPillBadge(
+                text = if (trip.simplifyDebts) "Simplified · Change" else "Direct · Change",
+                containerColor = c.bg,
+                contentColor = c.primary,
+                onClick = { onToggleSimplifyDebts(!trip.simplifyDebts) }
+            )
+        }
+
         CardListContainer {
             if (detail.suggestedTransfers.isEmpty()) {
                 Row(
@@ -373,14 +322,18 @@ private fun GroupDetailView(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     CategoryTile(
-                        iconKey = dev.lofrancolabs.oxtopus.model.IconKey.CHECK,
+                        iconKey = if (trip.members.size <= 1) IconKey.USERS else IconKey.CHECK,
                         colorTheme = GroupThemeColor.MINT,
                         size = 38.dp,
                         cornerRadius = 12.dp,
                         iconSize = 18.dp
                     )
                     Text(
-                        text = "Everyone in this group is settled up.",
+                        text = if (trip.members.size <= 1) {
+                            "Invite friends with your unique trip link so they can join."
+                        } else {
+                            "Everyone in this trip is settled up."
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = c.muted
                     )
@@ -396,7 +349,7 @@ private fun GroupDetailView(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         CategoryTile(
-                            iconKey = dev.lofrancolabs.oxtopus.model.IconKey.TRANSFER,
+                            iconKey = IconKey.TRANSFER,
                             colorTheme = if (transfer.currentUserIsPayer) GroupThemeColor.CORAL else GroupThemeColor.MINT,
                             size = 38.dp,
                             cornerRadius = 12.dp,
@@ -427,7 +380,6 @@ private fun GroupDetailView(
             }
         }
 
-        // Expenses list
         SectionHeader(
             title = "Expenses",
             actionLabel = "+ Expense",
@@ -458,11 +410,11 @@ private fun GroupDetailView(
         AlertDialog(
             onDismissRequest = { showSwitchIdentityDialog = false },
             containerColor = c.card,
-            title = { Text("Who are you in ${group.name}?", color = c.ink, fontWeight = FontWeight.Bold) },
+            title = { Text("Who are you in ${trip.name}?", color = c.ink, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    group.members.forEach { member ->
-                        val selected = member.id == group.identityMemberId
+                    trip.members.forEach { member ->
+                        val selected = member.id == trip.identityMemberId
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -501,13 +453,40 @@ private fun GroupDetailView(
             }
         )
     }
+
+    if (showDeleteConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirmDialog = false },
+            containerColor = c.card,
+            title = { Text("Delete \"${trip.name}\"?", color = c.ink, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "This permanently removes this trip and its expenses from this device.",
+                    color = c.muted
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDeleteConfirmDialog = false
+                        onDeleteTrip()
+                    }
+                ) { Text("Delete", color = c.debt, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirmDialog = false }) {
+                    Text("Cancel", color = c.muted)
+                }
+            }
+        )
+    }
 }
 
 @Composable
 private fun BoxIconButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     contentDescription: String,
-    tint: androidx.compose.ui.graphics.Color = ShareMigoTheme.colors.muted,
+    tint: Color = ShareMigoTheme.colors.muted,
     onClick: () -> Unit
 ) {
     val c = ShareMigoTheme.colors
@@ -520,7 +499,7 @@ private fun BoxIconButton(
         color = c.bg,
         border = BorderStroke(1.dp, c.line)
     ) {
-        androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
+        Box(contentAlignment = Alignment.Center) {
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,

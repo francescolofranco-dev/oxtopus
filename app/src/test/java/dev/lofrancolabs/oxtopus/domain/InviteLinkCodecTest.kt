@@ -1,19 +1,20 @@
 package dev.lofrancolabs.oxtopus.domain
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class InviteLinkCodecTest {
 
     @Test
-    fun roundTrip_preservesTripMembersExpensesAndUtf8() {
+    fun roundTrip_preservesTripMembersExpensesAndSimplifyFlag() {
         val payload = SharedTripPayload(
             shareToken = "trip-lisbon-2026",
             groupName = "Weekend in Lisbon 🇵🇹",
             iconKey = "PLANE",
-            colorKey = "SAND",
-            currencyCode = "EUR",
+            colorKey = "MINT",
+            currencyCode = "USD",
             sharedByName = "Alex Morgan",
             members = listOf(
                 SharedMemberPayload("member-alex", "Alex Morgan", "SAND"),
@@ -37,11 +38,12 @@ class InviteLinkCodecTest {
                         SharedSplitPayload("member-liam", 617L)
                     )
                 )
-            )
+            ),
+            simplifyDebts = false
         )
 
         val link = InviteLinkCodec.buildDeepLink(payload)
-        assertTrue(link.startsWith("oxtopus://join?d="))
+        assertTrue(link.startsWith("https://lofrancolabs.dev/oxtopus/join?d="))
 
         val decoded = InviteLinkCodec.decodeFromAnyText(link)
         assertTrue(decoded is InviteDecodeResult.Success)
@@ -50,16 +52,17 @@ class InviteLinkCodecTest {
     }
 
     @Test
-    fun decodeFromAnyText_extractsLinkFromMultilineShareMessageAndHttpsUrl() {
+    fun decodeFromAnyText_extractsLinkFromMultilineShareMessageAndLegacyScheme() {
         val payload = SharedTripPayload(
             shareToken = "trip-ski",
             groupName = "Alps Ski Trip",
-            iconKey = "PLANE",
-            colorKey = "SKY",
+            iconKey = "MOUNTAIN",
+            colorKey = "MINT",
             currencyCode = "EUR",
             sharedByName = "Sofia",
             members = listOf(SharedMemberPayload("m1", "Sofia", "MINT")),
-            expenses = emptyList()
+            expenses = emptyList(),
+            simplifyDebts = true
         )
 
         val shareMessage = InviteLinkCodec.buildShareMessage(payload)
@@ -68,10 +71,20 @@ class InviteLinkCodecTest {
         assertEquals("Alps Ski Trip", (fromShareMessage as InviteDecodeResult.Success).payload.groupName)
 
         val token = InviteLinkCodec.encodeToToken(payload)
-        val httpsLink = "Check this out: https://lofrancolabs.dev/oxtopus/join?d=$token"
-        val fromHttps = InviteLinkCodec.decodeFromAnyText(httpsLink)
-        assertTrue(fromHttps is InviteDecodeResult.Success)
-        assertEquals("trip-ski", (fromHttps as InviteDecodeResult.Success).payload.shareToken)
+        val legacyLink = "Join here: oxtopus://join?d=$token"
+        val fromLegacy = InviteLinkCodec.decodeFromAnyText(legacyLink)
+        assertTrue(fromLegacy is InviteDecodeResult.Success)
+        assertEquals("trip-ski", (fromLegacy as InviteDecodeResult.Success).payload.shareToken)
+    }
+
+    @Test
+    fun generateSecureShareToken_producesUniqueHighEntropyTokens() {
+        val first = InviteLinkCodec.generateSecureShareToken()
+        val second = InviteLinkCodec.generateSecureShareToken()
+        assertTrue(first.length >= 32)
+        assertTrue(second.length >= 32)
+        assertNotEquals(first, second)
+        assertTrue(first.matches(Regex("^[A-Za-z0-9_-]+$")))
     }
 
     @Test

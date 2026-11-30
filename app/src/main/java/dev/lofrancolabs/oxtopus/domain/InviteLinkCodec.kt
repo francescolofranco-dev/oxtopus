@@ -4,6 +4,7 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
+import java.security.SecureRandom
 import java.util.Base64
 import java.util.zip.Deflater
 import java.util.zip.DeflaterOutputStream
@@ -34,7 +35,7 @@ data class SharedMemberPayload(
 )
 
 data class SharedTripPayload(
-    val version: Int = 1,
+    val version: Int = 2,
     val shareToken: String,
     val groupName: String,
     val iconKey: String,
@@ -42,7 +43,8 @@ data class SharedTripPayload(
     val currencyCode: String,
     val sharedByName: String,
     val members: List<SharedMemberPayload>,
-    val expenses: List<SharedExpensePayload>
+    val expenses: List<SharedExpensePayload>,
+    val simplifyDebts: Boolean = true
 )
 
 sealed class InviteDecodeResult {
@@ -52,17 +54,26 @@ sealed class InviteDecodeResult {
 
 /**
  * Pure JVM codec that encodes a trip snapshot (members, expenses, splits, and sync tokens)
- * into a compressed URL-safe Base64 token for zero-login `oxtopus://join?d=...` invite links.
+ * into a compressed URL-safe Base64 token for zero-login invite links.
  */
 object InviteLinkCodec {
 
     private const val MAGIC = 0x534D4731 // "SMG1"
-    private const val FORMAT_VERSION = 1
+    private const val FORMAT_VERSION_V1 = 1
+    private const val FORMAT_VERSION = 2
+    private const val INVITE_BASE_URL = "https://lofrancolabs.dev/oxtopus/join"
+    private val secureRandom = SecureRandom()
 
     private val LINK_REGEX = Regex(
         """(?:oxtopus://join|https?://lofrancolabs\.dev/oxtopus/join|sharemigo://join|https?://sharemigo\.app/join)\?[^\s]*\bd=([A-Za-z0-9_-]+)"""
     )
     private val TOKEN_REGEX = Regex("""^[A-Za-z0-9_-]{12,}$""")
+
+    fun generateSecureShareToken(): String {
+        val bytes = ByteArray(24)
+        secureRandom.nextBytes(bytes)
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+    }
 
     fun encodeToToken(payload: SharedTripPayload): String {
         val rawBytes = ByteArrayOutputStream().use { rawOut ->
@@ -101,6 +112,7 @@ object InviteLinkCodec {
                         out.writeLong(split.owedAmountCents)
                     }
                 }
+                out.writeBoolean(payload.simplifyDebts)
                 out.flush()
             }
             rawOut.toByteArray()
@@ -116,15 +128,17 @@ object InviteLinkCodec {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(compressed)
     }
 
-    fun buildDeepLink(payload: SharedTripPayload): String {
-        return "oxtopus://join?d=${encodeToToken(payload)}"
+    fun buildInviteUrl(payload: SharedTripPayload): String {
+        return "$INVITE_BASE_URL?d=${encodeToToken(payload)}"
     }
 
+    fun buildDeepLink(payload: SharedTripPayload): String = buildInviteUrl(payload)
+
     fun buildShareMessage(payload: SharedTripPayload): String {
-        val link = buildDeepLink(payload)
+        val link = buildInviteUrl(payload)
         return buildString {
             appendLine("Join \"${payload.groupName}\" on Oxtopus!")
-            appendLine("No login or account needed — open this link and pick or enter your name:")
+            appendLine("Tap this link to join the trip (if you don't have Oxtopus yet, you'll be prompted to install it and join automatically):")
             append(link)
         }
     }
@@ -162,7 +176,7 @@ object InviteLinkCodec {
                     return InviteDecodeResult.Error("This link is not a valid Oxtopus trip invite.")
                 }
                 val version = input.readUnsignedByte()
-                if (version != FORMAT_VERSION) {
+                if (version != FORMAT_VERSION_V1 && version != FORMAT_VERSION) {
                     return InviteDecodeResult.Error("This invite link requires a newer version of Oxtopus.")
                 }
 
@@ -220,6 +234,12 @@ object InviteLinkCodec {
                     )
                 }
 
+                val simplifyDebts = if (version >= FORMAT_VERSION) {
+                    input.readBoolean()
+                } else {
+                    true
+                }
+
                 InviteDecodeResult.Success(
                     SharedTripPayload(
                         version = version,
@@ -230,7 +250,8 @@ object InviteLinkCodec {
                         currencyCode = currencyCode,
                         sharedByName = sharedByName,
                         members = members,
-                        expenses = expenses
+                        expenses = expenses,
+                        simplifyDebts = simplifyDebts
                     )
                 )
             }

@@ -136,7 +136,7 @@ fun JoinTripLinkDialog(
                             errorMessage = null
                         },
                         label = { Text("Invite link") },
-                        placeholder = { Text("oxtopus://join?d=…") },
+                        placeholder = { Text("https://lofrancolabs.dev/oxtopus/join?d=…") },
                         minLines = 2,
                         maxLines = 4,
                         modifier = Modifier.fillMaxWidth()
@@ -392,21 +392,6 @@ fun JoinTripLinkDialog(
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            GroupThemeColor.entries.forEach { colorOption ->
-                                val selected = colorOption == newMemberColor
-                                SoftPillBadge(
-                                    text = colorOption.label,
-                                    containerColor = if (selected) c.mint else c.bg,
-                                    contentColor = if (selected) c.primary else c.muted,
-                                    onClick = { newMemberColor = colorOption }
-                                )
-                            }
-                        }
                     }
 
                     if (errorMessage != null) {

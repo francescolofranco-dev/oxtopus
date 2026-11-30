@@ -1,5 +1,8 @@
 package dev.lofrancolabs.oxtopus.ui.dialogs
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -11,84 +14,85 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import dev.lofrancolabs.oxtopus.data.PhotoStorageHelper
+import dev.lofrancolabs.oxtopus.domain.TripIconResolver
+import dev.lofrancolabs.oxtopus.model.CurrencyOption
 import dev.lofrancolabs.oxtopus.model.GroupSummary
 import dev.lofrancolabs.oxtopus.model.GroupThemeColor
-import dev.lofrancolabs.oxtopus.model.IconKey
-import dev.lofrancolabs.oxtopus.model.Member
+import dev.lofrancolabs.oxtopus.ui.components.CategoryTile
 import dev.lofrancolabs.oxtopus.ui.components.ShareMigoButton
 import dev.lofrancolabs.oxtopus.ui.components.SoftPillBadge
-import dev.lofrancolabs.oxtopus.ui.components.themeTileColors
-import dev.lofrancolabs.oxtopus.ui.icons.ShareMigoIcons
 import dev.lofrancolabs.oxtopus.ui.theme.ShareMigoTheme
-
-private val groupIconOptions = listOf(
-    IconKey.USERS,
-    IconKey.PLANE,
-    IconKey.HOME,
-    IconKey.COFFEE,
-    IconKey.RECEIPT
-)
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CreateEditGroupDialog(
-    allMembers: List<Member>,
+    defaultSimplifyDebts: Boolean,
     editingGroup: GroupSummary? = null,
     onDismiss: () -> Unit,
-    onAddFriend: (String, GroupThemeColor) -> Unit,
     onSave: (
         groupId: Long?,
         name: String,
-        icon: IconKey,
-        colorTheme: GroupThemeColor,
-        memberIds: List<Long>
+        currency: CurrencyOption,
+        simplifyDebts: Boolean,
+        customPhotoPath: String?
     ) -> Unit
 ) {
     val c = ShareMigoTheme.colors
-    var groupName by remember { mutableStateOf(editingGroup?.name ?: "") }
-    var selectedIcon by remember { mutableStateOf(editingGroup?.icon ?: IconKey.USERS) }
-    var selectedColor by remember { mutableStateOf(editingGroup?.colorTheme ?: GroupThemeColor.MINT) }
-    var newFriendName by remember { mutableStateOf("") }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var tripName by remember { mutableStateOf(editingGroup?.name ?: "") }
+    var selectedCurrency by remember { mutableStateOf(editingGroup?.currency ?: CurrencyOption.EUR) }
+    var simplifyDebts by remember { mutableStateOf(editingGroup?.simplifyDebts ?: defaultSimplifyDebts) }
+    var customPhotoPath by remember { mutableStateOf(editingGroup?.customPhotoPath) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    val selectedMembers = remember(editingGroup) {
-        mutableStateMapOf<Long, Boolean>().apply {
-            val initialIds = editingGroup?.members?.map { it.id }?.toSet()
-            allMembers.forEach { member ->
-                this[member.id] = member.isCurrentUser || (initialIds?.contains(member.id) ?: false)
-            }
-        }
-    }
+    val resolvedIcon = remember(tripName) { TripIconResolver.resolveFromName(tripName) }
 
-    // Ensure newly added friends appear selected automatically
-    allMembers.forEach { member ->
-        if (member.id !in selectedMembers) {
-            selectedMembers[member.id] = true
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val savedPath = PhotoStorageHelper.copyAndResizeSquareImage(
+                    context = context,
+                    sourceUri = uri,
+                    prefix = "trip"
+                )
+                if (savedPath != null) {
+                    val oldPath = customPhotoPath
+                    customPhotoPath = savedPath
+                    if (oldPath != editingGroup?.customPhotoPath) {
+                        PhotoStorageHelper.deletePhotoIfInternal(context, oldPath)
+                    }
+                }
+            }
         }
     }
 
@@ -109,143 +113,144 @@ fun CreateEditGroupDialog(
                     .padding(22.dp)
             ) {
                 Text(
-                    text = if (editingGroup == null) "Create a group" else "Edit group",
+                    text = if (editingGroup == null) "Create a trip" else "Edit trip",
                     style = MaterialTheme.typography.titleMedium,
                     color = c.ink
                 )
-                Spacer(modifier = Modifier.height(12.dp))
-
-                OutlinedTextField(
-                    value = groupName,
-                    onValueChange = {
-                        groupName = it
-                        errorMessage = null
-                    },
-                    label = { Text("Group name") },
-                    placeholder = { Text("Summer trip") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
                 Spacer(modifier = Modifier.height(14.dp))
-                Text("Icon", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.muted)
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    groupIconOptions.forEach { iconKey ->
-                        val selected = selectedIcon == iconKey
-                        val (bg, fg) = themeTileColors(selectedColor)
-                        Surface(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable { selectedIcon = iconKey },
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (selected) bg else c.bg,
-                            border = BorderStroke(1.5.dp, if (selected) fg else c.line)
-                        ) {
-                            androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = ShareMigoIcons.forKey(iconKey),
-                                    contentDescription = iconKey.name,
-                                    tint = if (selected) fg else c.muted,
-                                    modifier = Modifier.size(20.dp)
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    CategoryTile(
+                        iconKey = resolvedIcon,
+                        colorTheme = GroupThemeColor.MINT,
+                        customPhotoPath = customPhotoPath,
+                        size = 56.dp,
+                        cornerRadius = 18.dp,
+                        iconSize = 26.dp
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SoftPillBadge(
+                                text = if (customPhotoPath == null) "Upload photo" else "Change photo",
+                                containerColor = c.mint,
+                                contentColor = c.primary,
+                                onClick = {
+                                    photoPickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                }
+                            )
+                            if (customPhotoPath != null) {
+                                SoftPillBadge(
+                                    text = "Remove photo",
+                                    containerColor = c.bg,
+                                    contentColor = c.muted,
+                                    onClick = {
+                                        val oldPath = customPhotoPath
+                                        customPhotoPath = null
+                                        if (oldPath != editingGroup?.customPhotoPath) {
+                                            PhotoStorageHelper.deletePhotoIfInternal(context, oldPath)
+                                        }
+                                    }
                                 )
                             }
                         }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-                Text("Color", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.muted)
-                Spacer(modifier = Modifier.height(6.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    GroupThemeColor.entries.forEach { colorOption ->
-                        val selected = selectedColor == colorOption
-                        val (bg, fg) = themeTileColors(colorOption)
-                        SoftPillBadge(
-                            text = colorOption.label,
-                            containerColor = if (selected) bg else c.bg,
-                            contentColor = if (selected) fg else c.muted,
-                            onClick = { selectedColor = colorOption }
+                        Text(
+                            text = "Icon adapts automatically to your trip name, or upload a photo.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = c.muted
                         )
                     }
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
-                Text("Members (select at least 2)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.muted)
-                Spacer(modifier = Modifier.height(6.dp))
+
+                OutlinedTextField(
+                    value = tripName,
+                    onValueChange = {
+                        tripName = it
+                        errorMessage = null
+                    },
+                    label = { Text("Trip name") },
+                    placeholder = { Text("Weekend in Lisbon, Alps Ski…") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+                Text("Currency", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.muted)
+                Spacer(modifier = Modifier.height(8.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CurrencyOption.entries.forEach { option ->
+                        val selected = option == selectedCurrency
+                        SoftPillBadge(
+                            text = "${option.code} ${option.symbol.trim()}",
+                            containerColor = if (selected) c.mint else c.bg,
+                            contentColor = if (selected) c.primary else c.muted,
+                            onClick = { selectedCurrency = option }
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = c.bg,
                     border = BorderStroke(1.dp, c.line),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.padding(8.dp)) {
-                        allMembers.forEach { member ->
-                            val checked = selectedMembers[member.id] == true
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable(enabled = !member.isCurrentUser) {
-                                        selectedMembers[member.id] = !checked
-                                        errorMessage = null
-                                    }
-                                    .padding(vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Checkbox(
-                                    checked = checked,
-                                    enabled = !member.isCurrentUser,
-                                    onCheckedChange = {
-                                        selectedMembers[member.id] = it
-                                        errorMessage = null
-                                    },
-                                    colors = CheckboxDefaults.colors(checkedColor = c.primary)
-                                )
-                                Text(
-                                    text = if (member.isCurrentUser) {
-                                        if (member.name.equals("You", ignoreCase = true)) "You" else "${member.name} (You)"
-                                    } else {
-                                        member.name
-                                    },
-                                    fontSize = 14.sp,
-                                    color = c.ink
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 6.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedTextField(
-                                value = newFriendName,
-                                onValueChange = { newFriendName = it },
-                                placeholder = { Text("Add new friend…") },
-                                singleLine = true,
-                                modifier = Modifier.weight(1f)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable { simplifyDebts = !simplifyDebts }
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Simplify trip debts",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                color = c.ink
                             )
-                            SoftPillBadge(
-                                text = "+ Add",
-                                containerColor = c.mint,
-                                contentColor = c.primary,
-                                onClick = {
-                                    if (newFriendName.isNotBlank()) {
-                                        onAddFriend(newFriendName.trim(), selectedColor)
-                                        newFriendName = ""
-                                    }
-                                }
+                            Text(
+                                text = "Override default debt simplification for this trip",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = c.muted
                             )
                         }
+                        Switch(
+                            checked = simplifyDebts,
+                            onCheckedChange = { simplifyDebts = it },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = c.onPrimary,
+                                checkedTrackColor = c.primary,
+                                uncheckedThumbColor = c.muted,
+                                uncheckedTrackColor = c.card
+                            )
+                        )
                     }
+                }
+
+                if (editingGroup == null) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = "Once created, share the unique invite link so friends can join directly.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.muted
+                    )
                 }
 
                 if (errorMessage != null) {
@@ -267,22 +272,31 @@ fun CreateEditGroupDialog(
                     ShareMigoButton(
                         text = "Cancel",
                         isSecondary = true,
-                        onClick = onDismiss,
+                        onClick = {
+                            if (customPhotoPath != editingGroup?.customPhotoPath) {
+                                PhotoStorageHelper.deletePhotoIfInternal(context, customPhotoPath)
+                            }
+                            onDismiss()
+                        },
                         modifier = Modifier.weight(1f)
                     )
                     ShareMigoButton(
-                        text = if (editingGroup == null) "Create" else "Save",
+                        text = if (editingGroup == null) "Create trip" else "Save",
                         onClick = {
-                            if (groupName.isBlank()) {
-                                errorMessage = "Enter a group name."
+                            if (tripName.isBlank()) {
+                                errorMessage = "Enter a trip name."
                                 return@ShareMigoButton
                             }
-                            val chosenIds = allMembers.filter { selectedMembers[it.id] == true }.map { it.id }
-                            if (chosenIds.size < 2) {
-                                errorMessage = "Select at least 2 members."
-                                return@ShareMigoButton
+                            if (editingGroup?.customPhotoPath != null && editingGroup.customPhotoPath != customPhotoPath) {
+                                PhotoStorageHelper.deletePhotoIfInternal(context, editingGroup.customPhotoPath)
                             }
-                            onSave(editingGroup?.id, groupName.trim(), selectedIcon, selectedColor, chosenIds)
+                            onSave(
+                                editingGroup?.id,
+                                tripName.trim(),
+                                selectedCurrency,
+                                simplifyDebts,
+                                customPhotoPath
+                            )
                         },
                         modifier = Modifier.weight(1f)
                     )

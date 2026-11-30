@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [
@@ -14,7 +16,7 @@ import androidx.room.RoomDatabase
         ExpenseSplitEntity::class,
         UserPreferencesEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class ShareMigoDatabase : RoomDatabase() {
@@ -24,6 +26,21 @@ abstract class ShareMigoDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: ShareMigoDatabase? = null
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE expense_groups ADD COLUMN currencyCode TEXT NOT NULL DEFAULT 'EUR'")
+                db.execSQL(
+                    "UPDATE expense_groups SET currencyCode = COALESCE((SELECT currencyCode FROM user_preferences WHERE id = 1), 'EUR')"
+                )
+                db.execSQL("ALTER TABLE expense_groups ADD COLUMN simplifyDebts INTEGER NOT NULL DEFAULT 1")
+                db.execSQL(
+                    "UPDATE expense_groups SET simplifyDebts = COALESCE((SELECT simplifyDebts FROM user_preferences WHERE id = 1), 1)"
+                )
+                db.execSQL("ALTER TABLE expense_groups ADD COLUMN customPhotoPath TEXT DEFAULT NULL")
+                db.execSQL("ALTER TABLE user_preferences ADD COLUMN avatarPhotoPath TEXT DEFAULT NULL")
+            }
+        }
+
         fun getInstance(context: Context): ShareMigoDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -31,6 +48,7 @@ abstract class ShareMigoDatabase : RoomDatabase() {
                     ShareMigoDatabase::class.java,
                     "oxtopus.db"
                 )
+                    .addMigrations(MIGRATION_2_3)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }

@@ -26,7 +26,13 @@ enum class IconKey {
     PLANE,
     COFFEE,
     RECEIPT,
-    CHECK;
+    CHECK,
+    SUN,
+    MOUNTAIN,
+    CAR,
+    UTENSILS,
+    SETTINGS,
+    CAMERA;
 
     companion object {
         fun fromName(name: String, default: IconKey = RECEIPT): IconKey =
@@ -65,17 +71,7 @@ enum class ThemeMode(val label: String) {
 
 enum class MainTab {
     HOME,
-    GROUPS,
-    ACTIVITY,
-    PROFILE
-}
-
-enum class ActivityFilter(val label: String) {
-    ALL("All"),
-    EXPENSES("Expenses"),
-    SETTLEMENTS("Settlements"),
-    OWED_TO_YOU("Owed to you"),
-    YOU_OWE("You owe")
+    SETTINGS
 }
 
 data class Member(
@@ -83,7 +79,8 @@ data class Member(
     val name: String,
     val isCurrentUser: Boolean,
     val avatarColorKey: GroupThemeColor = GroupThemeColor.SAND,
-    val syncKey: String = ""
+    val syncKey: String = "",
+    val avatarPhotoPath: String? = null
 ) {
     val initials: String
         get() {
@@ -101,7 +98,7 @@ data class Member(
 
 data class UserPreferences(
     val userName: String = "You",
-    val currency: CurrencyOption = CurrencyOption.EUR,
+    val avatarPhotoPath: String? = null,
     val themeMode: ThemeMode = ThemeMode.LIGHT,
     val simplifyDebts: Boolean = true
 )
@@ -141,7 +138,9 @@ data class ActivityItemUiModel(
     val isSettlement: Boolean,
     val createdAtEpochMs: Long,
     val notes: String,
-    val shares: List<MemberShareDetail>
+    val shares: List<MemberShareDetail>,
+    val syncKey: String = "",
+    val currency: CurrencyOption = CurrencyOption.EUR
 )
 
 data class GroupSummary(
@@ -156,7 +155,12 @@ data class GroupSummary(
     val identityMemberId: Long = 1L,
     val identityMemberName: String = "You",
     val isSettled: Boolean = false,
-    val latestActivityEpochMs: Long = 0L
+    val latestActivityEpochMs: Long = 0L,
+    val currency: CurrencyOption = CurrencyOption.EUR,
+    val simplifyDebts: Boolean = true,
+    val customPhotoPath: String? = null,
+    val owedToYouCents: Long = 0L,
+    val youOweCents: Long = 0L
 )
 
 data class GroupDetailUiModel(
@@ -171,13 +175,8 @@ data class ShareMigoUiState(
     val preferences: UserPreferences = UserPreferences(),
     val currentUser: Member? = null,
     val allMembers: List<Member> = emptyList(),
-    val netBalanceCents: Long = 0L,
-    val totalOwedToYouCents: Long = 0L,
-    val totalYouOweCents: Long = 0L,
     val groups: List<GroupSummary> = emptyList(),
-    val groupDetails: Map<Long, GroupDetailUiModel> = emptyMap(),
-    val friendBalances: List<FriendBalance> = emptyList(),
-    val allActivities: List<ActivityItemUiModel> = emptyList()
+    val groupDetails: Map<Long, GroupDetailUiModel> = emptyMap()
 ) {
     val activeGroups: List<GroupSummary>
         get() = groups.filterNot { it.isSettled }

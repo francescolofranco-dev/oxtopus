@@ -10,10 +10,6 @@ object SeedData {
         }
     }
 
-    suspend fun clearAllData(dao: ShareMigoDao) {
-        resetToEmptyWorkspace(dao, preservePreferences = true)
-    }
-
     private suspend fun isUntouchedLegacyDemoSeed(dao: ShareMigoDao): Boolean {
         return dao.memberCount() == 6 &&
             dao.groupCount() == 2 &&
@@ -34,7 +30,8 @@ object SeedData {
             userName = userName,
             currencyCode = existingPrefs?.currencyCode ?: "EUR",
             themeMode = existingPrefs?.themeMode ?: "LIGHT",
-            simplifyDebts = existingPrefs?.simplifyDebts ?: true
+            simplifyDebts = existingPrefs?.simplifyDebts ?: true,
+            avatarPhotoPath = existingPrefs?.avatarPhotoPath
         )
         val currentUser = MemberEntity(
             name = preferences.userName,

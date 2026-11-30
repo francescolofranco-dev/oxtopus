@@ -21,19 +21,18 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.lofrancolabs.oxtopus.domain.CurrencyFormatter
-import dev.lofrancolabs.oxtopus.model.ActivityItemUiModel
-import dev.lofrancolabs.oxtopus.model.FriendBalance
+import dev.lofrancolabs.oxtopus.model.GroupSummary
 import dev.lofrancolabs.oxtopus.model.ShareMigoUiState
-import dev.lofrancolabs.oxtopus.ui.components.ActivityRowItem
 import dev.lofrancolabs.oxtopus.ui.components.ArchivedTripsDropdown
 import dev.lofrancolabs.oxtopus.ui.components.CardListContainer
-import dev.lofrancolabs.oxtopus.ui.components.CardRowDivider
+import dev.lofrancolabs.oxtopus.ui.components.CategoryTile
 import dev.lofrancolabs.oxtopus.ui.components.GroupHorizontalCard
-import dev.lofrancolabs.oxtopus.ui.components.MemberAvatar
 import dev.lofrancolabs.oxtopus.ui.components.ScreenHeader
 import dev.lofrancolabs.oxtopus.ui.components.SectionHeader
 import dev.lofrancolabs.oxtopus.ui.components.ShareMigoButton
@@ -44,54 +43,182 @@ import dev.lofrancolabs.oxtopus.ui.theme.ShareMigoTheme
 @Composable
 fun HomeScreen(
     uiState: ShareMigoUiState,
-    onAddExpense: () -> Unit,
-    onSettleUp: () -> Unit,
-    onOpenGroup: (Long) -> Unit,
-    onNewGroup: () -> Unit,
+    onOpenTrip: (Long) -> Unit,
+    onAddExpenseInTrip: (Long) -> Unit,
+    onShareTrip: (Long) -> Unit,
+    onNewTrip: () -> Unit,
     onJoinByLink: () -> Unit,
-    onSeeAllActivity: () -> Unit,
-    onClickActivity: (ActivityItemUiModel) -> Unit,
-    onSettleFriend: (FriendBalance) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val c = ShareMigoTheme.colors
-    val currency = uiState.preferences.currency
-    val activeGroups = uiState.activeGroups
-    val settledGroups = uiState.settledGroups
+    val activeTrips = uiState.activeGroups
+    val settledTrips = uiState.settledGroups
+    val showingSettledFallback = activeTrips.isEmpty() && settledTrips.isNotEmpty()
 
     Column(modifier = modifier.fillMaxWidth()) {
         ScreenHeader(
             eyebrow = "Your trips",
-            title = "Good times.\nFair shares.",
-            subtitle = "Track active trips and split expenses."
+            title = if (showingSettledFallback) "Settled trips" else "Open trips",
+            subtitle = if (showingSettledFallback) {
+                "No open trips right now — view past trips or start a new one."
+            } else {
+                "Split trip expenses via link — no account needed."
+            }
         )
 
-        Spacer(modifier = Modifier.height(22.dp))
+        Spacer(modifier = Modifier.height(20.dp))
 
-        // Mint hero balance card
-        Surface(
+        Row(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(26.dp),
-            color = c.mint,
-            border = BorderStroke(1.dp, c.mintBorder)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Column(modifier = Modifier.padding(22.dp)) {
-                Text(
-                    text = "Your total balance",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = c.muted
+            ShareMigoButton(
+                text = "New trip",
+                icon = ShareMigoIcons.Plus,
+                onClick = onNewTrip,
+                modifier = Modifier.weight(1f)
+            )
+            ShareMigoButton(
+                text = "Join via link",
+                icon = ShareMigoIcons.Link,
+                isSecondary = true,
+                onClick = onJoinByLink,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        when {
+            activeTrips.isNotEmpty() -> {
+                SectionHeader(title = "Open trips")
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    activeTrips.forEach { trip ->
+                        OpenTripCard(
+                            trip = trip,
+                            onClick = { onOpenTrip(trip.id) },
+                            onAddExpense = { onAddExpenseInTrip(trip.id) },
+                            onInviteLink = { onShareTrip(trip.id) }
+                        )
+                    }
+                }
+
+                if (settledTrips.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(18.dp))
+                    ArchivedTripsDropdown(
+                        settledGroups = settledTrips,
+                        onOpenGroup = onOpenTrip
+                    )
+                }
+            }
+
+            settledTrips.isNotEmpty() -> {
+                SectionHeader(title = "Past settled trips")
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    settledTrips.forEach { trip ->
+                        GroupHorizontalCard(
+                            name = trip.name,
+                            memberCount = trip.members.size,
+                            balanceCents = trip.currentUserBalanceCents,
+                            iconKey = trip.icon,
+                            colorTheme = trip.colorTheme,
+                            currency = trip.currency,
+                            expenseCount = trip.expenseCount,
+                            isSettled = trip.isSettled,
+                            customPhotoPath = trip.customPhotoPath,
+                            onClick = { onOpenTrip(trip.id) }
+                        )
+                    }
+                }
+            }
+
+            else -> {
+                Spacer(modifier = Modifier.height(22.dp))
+                CardListContainer {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(24.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "No trips yet",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = c.ink
+                        )
+                        Text(
+                            text = "Create a trip, send your unique invite link to friends, and split shared expenses together without creating an account.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = c.muted
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OpenTripCard(
+    trip: GroupSummary,
+    onClick: () -> Unit,
+    onAddExpense: () -> Unit,
+    onInviteLink: () -> Unit
+) {
+    val c = ShareMigoTheme.colors
+    val currency = trip.currency
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(24.dp),
+        color = c.card,
+        border = BorderStroke(1.dp, c.line)
+    ) {
+        Column(modifier = Modifier.padding(18.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                CategoryTile(
+                    iconKey = trip.icon,
+                    colorTheme = trip.colorTheme,
+                    customPhotoPath = trip.customPhotoPath,
+                    size = 46.dp
                 )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = CurrencyFormatter.formatSigned(uiState.netBalanceCents, currency),
-                    style = MaterialTheme.typography.displayLarge,
-                    color = if (uiState.netBalanceCents >= 0L) c.primary else c.debt
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = trip.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = c.ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${trip.members.size} ${if (trip.members.size == 1) "person" else "people"} · ${currency.code}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.muted
+                    )
+                }
+                SoftPillBadge(
+                    text = if (trip.expenseCount == 0) "Open" else "${trip.expenseCount} entries",
+                    containerColor = c.mint,
+                    contentColor = c.primary
                 )
-                Spacer(modifier = Modifier.height(20.dp))
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                color = c.mint,
+                border = BorderStroke(1.dp, c.mintBorder)
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(IntrinsicSize.Min)
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -101,10 +228,10 @@ fun HomeScreen(
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = CurrencyFormatter.format(uiState.totalOwedToYouCents, currency),
+                            text = CurrencyFormatter.format(trip.owedToYouCents, currency),
                             fontWeight = FontWeight.Bold,
-                            fontSize = 20.sp,
-                            letterSpacing = (-0.5).sp,
+                            fontSize = 18.sp,
+                            letterSpacing = (-0.4).sp,
                             color = c.primary
                         )
                     }
@@ -126,191 +253,35 @@ fun HomeScreen(
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = CurrencyFormatter.format(uiState.totalYouOweCents, currency),
+                            text = CurrencyFormatter.format(trip.youOweCents, currency),
                             fontWeight = FontWeight.Bold,
-                            fontSize = 20.sp,
-                            letterSpacing = (-0.5).sp,
+                            fontSize = 18.sp,
+                            letterSpacing = (-0.4).sp,
                             color = c.debt
                         )
                     }
                 }
             }
-        }
 
-        Spacer(modifier = Modifier.height(24.dp))
-
-        // Primary actions: contextual New trip / Join via link / Add expense / Settle up
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            when {
-                activeGroups.isEmpty() -> {
-                    ShareMigoButton(
-                        text = "New trip",
-                        icon = ShareMigoIcons.Plus,
-                        onClick = onNewGroup,
-                        modifier = Modifier.weight(1f)
-                    )
-                    ShareMigoButton(
-                        text = "Join via link",
-                        icon = ShareMigoIcons.Link,
-                        isSecondary = true,
-                        onClick = onJoinByLink,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                !uiState.hasUnsettledTransfers -> {
-                    ShareMigoButton(
-                        text = "Add expense",
-                        icon = ShareMigoIcons.Plus,
-                        onClick = onAddExpense,
-                        modifier = Modifier.weight(1f)
-                    )
-                    ShareMigoButton(
-                        text = "New trip",
-                        icon = ShareMigoIcons.Plus,
-                        isSecondary = true,
-                        onClick = onNewGroup,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                else -> {
-                    ShareMigoButton(
-                        text = "Add expense",
-                        icon = ShareMigoIcons.Plus,
-                        onClick = onAddExpense,
-                        modifier = Modifier.weight(1f)
-                    )
-                    ShareMigoButton(
-                        text = "Settle up",
-                        icon = ShareMigoIcons.Transfer,
-                        isSecondary = true,
-                        onClick = onSettleUp,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-        }
-
-        // Active trips (latest first, unsettled) + Archived settled trips dropdown
-        SectionHeader(
-            title = "Active trips",
-            actionLabel = "+ New trip",
-            onAction = onNewGroup
-        )
-
-        if (activeGroups.isEmpty()) {
-            CardListContainer {
-                Text(
-                    text = if (settledGroups.isNotEmpty()) {
-                        "All trips are settled. Start a new trip or open your archived trips below."
-                    } else {
-                        "No active trips yet. Tap \"New trip\" to start one or join via invite link."
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = c.muted,
-                    modifier = Modifier.padding(20.dp)
-                )
-            }
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                activeGroups.forEach { group ->
-                    GroupHorizontalCard(
-                        name = group.name,
-                        memberCount = group.members.size,
-                        balanceCents = group.currentUserBalanceCents,
-                        iconKey = group.icon,
-                        colorTheme = group.colorTheme,
-                        currency = currency,
-                        expenseCount = group.expenseCount,
-                        isSettled = group.isSettled,
-                        onClick = { onOpenGroup(group.id) }
-                    )
-                }
-            }
-        }
-
-        if (settledGroups.isNotEmpty()) {
             Spacer(modifier = Modifier.height(14.dp))
-            ArchivedTripsDropdown(
-                settledGroups = settledGroups,
-                currency = currency,
-                onOpenGroup = onOpenGroup
-            )
-        }
 
-        // Friends net balances (Splitwise person-to-person balances across groups)
-        val activeFriends = uiState.friendBalances.filter { it.netBalanceCents != 0L }
-        if (activeFriends.isNotEmpty()) {
-            SectionHeader(title = "Friends")
-            CardListContainer {
-                activeFriends.forEachIndexed { index, friendBalance ->
-                    if (index > 0) CardRowDivider()
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onSettleFriend(friendBalance) }
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        MemberAvatar(
-                            initials = friendBalance.member.initials,
-                            colorTheme = friendBalance.member.avatarColorKey
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = friendBalance.member.name,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp,
-                                color = c.ink
-                            )
-                            Text(
-                                text = if (friendBalance.netBalanceCents > 0L) "owes you" else "you owe",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = c.muted
-                            )
-                        }
-                        SoftPillBadge(
-                            text = CurrencyFormatter.formatSigned(friendBalance.netBalanceCents, currency),
-                            containerColor = if (friendBalance.netBalanceCents > 0L) c.mint else c.coralBg,
-                            contentColor = if (friendBalance.netBalanceCents > 0L) c.primary else c.debt
-                        )
-                    }
-                }
-            }
-        }
-
-        // Recent activity (top 3 matching HTML template)
-        SectionHeader(
-            title = "Recent activity",
-            actionLabel = "See all",
-            onAction = onSeeAllActivity
-        )
-
-        val recent = uiState.allActivities.take(3)
-        CardListContainer {
-            if (recent.isEmpty()) {
-                Text(
-                    text = if (uiState.groups.isEmpty()) {
-                        "Create a group to start tracking shared expenses."
-                    } else {
-                        "No expenses yet. Tap \"Add expense\" to get started."
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = c.muted,
-                    modifier = Modifier.padding(22.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                ShareMigoButton(
+                    text = "Add expense",
+                    icon = ShareMigoIcons.Plus,
+                    onClick = onAddExpense,
+                    modifier = Modifier.weight(1f)
                 )
-            } else {
-                recent.forEachIndexed { index, item ->
-                    if (index > 0) CardRowDivider()
-                    ActivityRowItem(
-                        item = item,
-                        currency = currency,
-                        onClick = { onClickActivity(item) }
-                    )
-                }
+                ShareMigoButton(
+                    text = "Invite link",
+                    icon = ShareMigoIcons.Share,
+                    isSecondary = true,
+                    onClick = onInviteLink,
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
     }

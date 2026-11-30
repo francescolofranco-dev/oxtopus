@@ -3,7 +3,6 @@ package dev.lofrancolabs.oxtopus.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import dev.lofrancolabs.oxtopus.data.ExpenseGroupEntity
 import dev.lofrancolabs.oxtopus.data.ShareMigoDatabase
 import dev.lofrancolabs.oxtopus.data.ShareMigoRepository
 import dev.lofrancolabs.oxtopus.domain.BalanceCalculator
@@ -63,7 +62,8 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
                 avatarColorKey = GroupThemeColor.entries.firstOrNull {
                     it.name.equals(entity.avatarColorKey, ignoreCase = true)
                 } ?: GroupThemeColor.SAND,
-                syncKey = entity.syncKey
+                syncKey = entity.syncKey,
+                avatarPhotoPath = if (entity.isCurrentUser) preferences.avatarPhotoPath else null
             )
         }
         val membersById = members.associateBy { it.id }
@@ -81,6 +81,9 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
                 currentUser.id
             }
             relation.group.id to validId
+        }
+        val simplifyDebtsByGroup = groupRelations.associate { relation ->
+            relation.group.id to relation.group.simplifyDebts
         }
 
         val entriesByGroup = expenseRelations
@@ -109,12 +112,15 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
             membersById = membersById,
             currentUserId = currentUser.id,
             simplifyDebts = preferences.simplifyDebts,
-            identityMemberIdByGroup = identityMemberIdByGroup
+            identityMemberIdByGroup = identityMemberIdByGroup,
+            simplifyDebtsByGroup = simplifyDebtsByGroup
         )
 
         val allActivities = expenseRelations.map { rel ->
             val expense = rel.expense
-            val groupName = groupsById[expense.groupId]?.group?.name ?: "Group"
+            val group = groupsById[expense.groupId]?.group
+            val groupName = group?.name ?: "Trip"
+            val tripCurrency = CurrencyOption.fromCode(group?.currencyCode ?: "EUR")
             val groupIdentityId = identityMemberIdByGroup[expense.groupId] ?: currentUser.id
             val payer = membersById[expense.paidByMemberId]
             val payerName = payer?.name ?: "Another member"
@@ -164,7 +170,9 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
                 isSettlement = expense.isSettlement,
                 createdAtEpochMs = expense.createdAtEpochMs,
                 notes = expense.notes,
-                shares = shares
+                shares = shares,
+                syncKey = expense.syncKey,
+                currency = tripCurrency
             )
         }
 
@@ -186,7 +194,7 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
             GroupSummary(
                 id = g.id,
                 name = g.name,
-                icon = IconKey.fromName(g.iconKey, IconKey.USERS),
+                icon = IconKey.fromName(g.iconKey, IconKey.PLANE),
                 colorTheme = GroupThemeColor.entries.firstOrNull {
                     it.name.equals(g.colorKey, ignoreCase = true)
                 } ?: GroupThemeColor.MINT,
@@ -197,7 +205,12 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
                 identityMemberId = identityId,
                 identityMemberName = identityName,
                 isSettled = isSettled,
-                latestActivityEpochMs = latestActivityEpochMs
+                latestActivityEpochMs = latestActivityEpochMs,
+                currency = CurrencyOption.fromCode(g.currencyCode),
+                simplifyDebts = g.simplifyDebts,
+                customPhotoPath = g.customPhotoPath,
+                owedToYouCents = ledger.groupOwedToYouCents[g.id] ?: 0L,
+                youOweCents = ledger.groupYouOweCents[g.id] ?: 0L
             )
         }.sortedWith(
             compareByDescending<GroupSummary> { it.latestActivityEpochMs }
@@ -218,13 +231,8 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
             preferences = preferences,
             currentUser = currentUser,
             allMembers = members,
-            netBalanceCents = ledger.netBalanceCents,
-            totalOwedToYouCents = ledger.totalOwedToYouCents,
-            totalYouOweCents = ledger.totalYouOweCents,
             groups = groupSummaries,
-            groupDetails = groupDetails,
-            friendBalances = ledger.friendBalances,
-            allActivities = allActivities
+            groupDetails = groupDetails
         )
     }.stateIn(
         scope = viewModelScope,
@@ -269,18 +277,20 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
     fun saveGroup(
         groupId: Long? = null,
         name: String,
-        icon: IconKey,
-        colorTheme: GroupThemeColor,
-        memberIds: List<Long>
+        currency: CurrencyOption,
+        simplifyDebts: Boolean,
+        customPhotoPath: String?,
+        onSaved: ((Long) -> Unit)? = null
     ) {
         viewModelScope.launch {
-            repository.saveGroup(
+            val savedId = repository.saveGroup(
                 groupId = groupId,
                 name = name,
-                iconKey = icon,
-                colorTheme = colorTheme,
-                memberIds = memberIds
+                currency = currency,
+                simplifyDebts = simplifyDebts,
+                customPhotoPath = customPhotoPath
             )
+            onSaved?.invoke(savedId)
         }
     }
 
@@ -290,28 +300,9 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun addNewFriend(
-        name: String,
-        colorTheme: GroupThemeColor = GroupThemeColor.MINT,
-        alsoAddToGroupId: Long? = null
-    ) {
+    fun toggleTripSimplifyDebts(groupId: Long, enabled: Boolean) {
         viewModelScope.launch {
-            val newId = repository.createFriend(name, colorTheme)
-            if (alsoAddToGroupId != null) {
-                val groupSummary = uiState.value.groups.firstOrNull { it.id == alsoAddToGroupId }
-                if (groupSummary != null) {
-                    repository.addMemberToGroup(
-                        group = ExpenseGroupEntity(
-                            id = groupSummary.id,
-                            name = groupSummary.name,
-                            iconKey = groupSummary.icon.name,
-                            colorKey = groupSummary.colorTheme.name
-                        ),
-                        currentMemberIds = groupSummary.members.map { it.id },
-                        memberId = newId
-                    )
-                }
-            }
+            repository.toggleTripSimplifyDebts(groupId, enabled)
         }
     }
 
@@ -337,8 +328,8 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
         updatePreferences(uiState.value.preferences.copy(userName = name))
     }
 
-    fun updateCurrency(currency: CurrencyOption) {
-        updatePreferences(uiState.value.preferences.copy(currency = currency))
+    fun updateAvatarPhoto(photoPath: String?) {
+        updatePreferences(uiState.value.preferences.copy(avatarPhotoPath = photoPath))
     }
 
     fun updateThemeMode(themeMode: ThemeMode) {
@@ -352,12 +343,6 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
     private fun updatePreferences(preferences: UserPreferences) {
         viewModelScope.launch {
             repository.updatePreferences(preferences)
-        }
-    }
-
-    fun clearAllData() {
-        viewModelScope.launch {
-            repository.clearAllData()
         }
     }
 
@@ -384,7 +369,7 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
         val sharedExpenses = detail.activities.mapNotNull { activity ->
             val payerSyncKey = membersById[activity.paidByMemberId]?.syncKey ?: return@mapNotNull null
             SharedExpensePayload(
-                syncKey = "exp-${activity.id}",
+                syncKey = activity.syncKey.ifEmpty { "exp-${activity.id}" },
                 description = activity.description,
                 totalAmountCents = activity.totalAmountCents,
                 paidByMemberSyncKey = payerSyncKey,
@@ -407,10 +392,11 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
             groupName = group.name,
             iconKey = group.icon.name,
             colorKey = group.colorTheme.name,
-            currencyCode = state.preferences.currency.code,
+            currencyCode = group.currency.code,
             sharedByName = group.identityMemberName,
             members = sharedMembers,
-            expenses = sharedExpenses
+            expenses = sharedExpenses,
+            simplifyDebts = group.simplifyDebts
         )
     }
 

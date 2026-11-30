@@ -1,7 +1,9 @@
 package dev.lofrancolabs.oxtopus.ui.components
 
+import android.graphics.BitmapFactory
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -30,13 +33,17 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -51,6 +58,9 @@ import dev.lofrancolabs.oxtopus.model.IconKey
 import dev.lofrancolabs.oxtopus.model.MainTab
 import dev.lofrancolabs.oxtopus.ui.icons.ShareMigoIcons
 import dev.lofrancolabs.oxtopus.ui.theme.ShareMigoTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
 
 @Composable
 fun themeTileColors(colorTheme: GroupThemeColor): Pair<Color, Color> {
@@ -65,12 +75,37 @@ fun themeTileColors(colorTheme: GroupThemeColor): Pair<Color, Color> {
 }
 
 @Composable
+fun rememberLocalPhotoBitmap(path: String?): ImageBitmap? {
+    val bitmap by produceState<ImageBitmap?>(initialValue = null, key1 = path) {
+        value = if (path.isNullOrBlank()) {
+            null
+        } else {
+            withContext(Dispatchers.IO) {
+                try {
+                    val file = File(path)
+                    if (file.exists()) {
+                        BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap()
+                    } else {
+                        null
+                    }
+                } catch (_: Exception) {
+                    null
+                }
+            }
+        }
+    }
+    return bitmap
+}
+
+@Composable
 fun TopBrandBar(
     initials: String,
+    avatarPhotoPath: String? = null,
     onAvatarClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val c = ShareMigoTheme.colors
+    val avatarBitmap = rememberLocalPhotoBitmap(avatarPhotoPath)
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -112,12 +147,21 @@ fun TopBrandBar(
                 .clickable(onClick = onAvatarClick),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = initials,
-                color = c.avatarFg,
-                fontWeight = FontWeight.Bold,
-                fontSize = 13.sp
-            )
+            if (avatarBitmap != null) {
+                Image(
+                    bitmap = avatarBitmap,
+                    contentDescription = "Settings and profile",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Text(
+                    text = initials,
+                    color = c.avatarFg,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp
+                )
+            }
         }
     }
 }
@@ -158,9 +202,11 @@ fun CategoryTile(
     size: Dp = 44.dp,
     cornerRadius: Dp = 15.dp,
     iconSize: Dp = 22.dp,
+    customPhotoPath: String? = null,
     modifier: Modifier = Modifier
 ) {
     val (bg, fg) = themeTileColors(colorTheme)
+    val photoBitmap = rememberLocalPhotoBitmap(customPhotoPath)
     Box(
         modifier = modifier
             .size(size)
@@ -168,12 +214,21 @@ fun CategoryTile(
             .background(bg),
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            imageVector = ShareMigoIcons.forKey(iconKey),
-            contentDescription = null,
-            tint = fg,
-            modifier = Modifier.size(iconSize)
-        )
+        if (photoBitmap != null) {
+            Image(
+                bitmap = photoBitmap,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Icon(
+                imageVector = ShareMigoIcons.forKey(iconKey),
+                contentDescription = null,
+                tint = fg,
+                modifier = Modifier.size(iconSize)
+            )
+        }
     }
 }
 
@@ -182,9 +237,11 @@ fun MemberAvatar(
     initials: String,
     colorTheme: GroupThemeColor = GroupThemeColor.SAND,
     size: Dp = 40.dp,
+    avatarPhotoPath: String? = null,
     modifier: Modifier = Modifier
 ) {
     val (bg, fg) = themeTileColors(colorTheme)
+    val photoBitmap = rememberLocalPhotoBitmap(avatarPhotoPath)
     Box(
         modifier = modifier
             .size(size)
@@ -192,12 +249,25 @@ fun MemberAvatar(
             .background(bg),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = initials,
-            color = fg,
-            fontWeight = FontWeight.Bold,
-            fontSize = if (size >= 40.dp) 13.sp else 11.sp
-        )
+        if (photoBitmap != null) {
+            Image(
+                bitmap = photoBitmap,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Text(
+                text = initials,
+                color = fg,
+                fontWeight = FontWeight.Bold,
+                fontSize = when {
+                    size >= 56.dp -> 20.sp
+                    size >= 40.dp -> 13.sp
+                    else -> 11.sp
+                }
+            )
+        }
     }
 }
 
@@ -375,10 +445,8 @@ fun BottomNavBar(
 ) {
     val c = ShareMigoTheme.colors
     val items = listOf(
-        Triple(MainTab.HOME, "Home", ShareMigoIcons.Home),
-        Triple(MainTab.GROUPS, "Groups", ShareMigoIcons.Users),
-        Triple(MainTab.ACTIVITY, "Activity", ShareMigoIcons.Activity),
-        Triple(MainTab.PROFILE, "Profile", ShareMigoIcons.Person)
+        Triple(MainTab.HOME, "Trips", ShareMigoIcons.Plane),
+        Triple(MainTab.SETTINGS, "Settings", ShareMigoIcons.Settings)
     )
 
     Column(
@@ -515,7 +583,8 @@ fun GroupHorizontalCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     expenseCount: Int = 0,
-    isSettled: Boolean = false
+    isSettled: Boolean = false,
+    customPhotoPath: String? = null
 ) {
     val c = ShareMigoTheme.colors
     val (statusText, statusColor) = groupStatusTextAndColor(
@@ -538,7 +607,11 @@ fun GroupHorizontalCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            CategoryTile(iconKey = iconKey, colorTheme = colorTheme)
+            CategoryTile(
+                iconKey = iconKey,
+                colorTheme = colorTheme,
+                customPhotoPath = customPhotoPath
+            )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = name,
@@ -548,7 +621,7 @@ fun GroupHorizontalCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "$memberCount friends",
+                    text = "$memberCount ${if (memberCount == 1) "person" else "people"} · ${currency.code}",
                     style = MaterialTheme.typography.bodySmall,
                     color = c.muted
                 )
@@ -566,7 +639,6 @@ fun GroupHorizontalCard(
 @Composable
 fun ArchivedTripsDropdown(
     settledGroups: List<GroupSummary>,
-    currency: CurrencyOption,
     onOpenGroup: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -597,7 +669,7 @@ fun ArchivedTripsDropdown(
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Archived · Settled trips (${settledGroups.size})",
+                        text = "Past settled trips (${settledGroups.size})",
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
                         color = c.ink
@@ -610,7 +682,7 @@ fun ArchivedTripsDropdown(
                 }
                 Icon(
                     imageVector = if (expanded) ShareMigoIcons.ChevronUp else ShareMigoIcons.ChevronDown,
-                    contentDescription = if (expanded) "Collapse archived trips" else "Expand archived trips",
+                    contentDescription = if (expanded) "Collapse settled trips" else "Expand settled trips",
                     tint = c.muted,
                     modifier = Modifier.size(20.dp)
                 )
@@ -629,9 +701,10 @@ fun ArchivedTripsDropdown(
                         balanceCents = group.currentUserBalanceCents,
                         iconKey = group.icon,
                         colorTheme = group.colorTheme,
-                        currency = currency,
+                        currency = group.currency,
                         expenseCount = group.expenseCount,
                         isSettled = group.isSettled,
+                        customPhotoPath = group.customPhotoPath,
                         onClick = { onOpenGroup(group.id) }
                     )
                 }

@@ -47,8 +47,6 @@ import dev.lofrancolabs.oxtopus.ui.theme.ShareMigoTheme
 @Composable
 fun SettleUpDialog(
     groupDetails: List<GroupDetailUiModel>,
-    currentUserId: Long,
-    currency: CurrencyOption,
     initialGroupId: Long? = null,
     initialTransfer: SuggestedTransfer? = null,
     onDismiss: () -> Unit,
@@ -67,6 +65,7 @@ fun SettleUpDialog(
 
     var selectedGroupId by remember { mutableStateOf(initialDetail.summary.id) }
     val activeDetail = groupDetails.firstOrNull { it.summary.id == selectedGroupId } ?: initialDetail
+    val currency = activeDetail.summary.currency
     val members = activeDetail.summary.members
     val groupSelfId = activeDetail.summary.identityMemberId
 
@@ -85,7 +84,7 @@ fun SettleUpDialog(
     }
     var amountText by remember {
         mutableStateOf(
-            defaultTransfer?.let { CurrencyFormatter.centsToInputString(it.amountCents, currency) } ?: ""
+            defaultTransfer?.let { CurrencyFormatter.centsToInputString(it.amountCents, initialDetail.summary.currency) } ?: ""
         )
     }
     var notes by remember { mutableStateOf("") }
@@ -135,7 +134,7 @@ fun SettleUpDialog(
                         value = activeDetail.summary.name,
                         onValueChange = {},
                         readOnly = true,
-                        label = { Text("Group") },
+                        label = { Text("Trip") },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = groupMenuExpanded) },
                         modifier = Modifier
                             .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
@@ -150,11 +149,12 @@ fun SettleUpDialog(
                                 text = { Text(detail.summary.name) },
                                 onClick = {
                                     selectedGroupId = detail.summary.id
+                                    val nextCurrency = detail.summary.currency
                                     val first = detail.suggestedTransfers.firstOrNull()
                                     if (first != null) {
                                         payerId = first.fromMemberId
                                         receiverId = first.toMemberId
-                                        amountText = CurrencyFormatter.centsToInputString(first.amountCents, currency)
+                                        amountText = CurrencyFormatter.centsToInputString(first.amountCents, nextCurrency)
                                     } else {
                                         val nextSelfId = detail.summary.identityMemberId
                                         payerId = nextSelfId
@@ -201,7 +201,7 @@ fun SettleUpDialog(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "This group is already settled. You can still record a custom payment below.",
+                            text = "This trip is already settled. You can still record a custom payment below.",
                             style = MaterialTheme.typography.bodySmall,
                             color = c.muted,
                             modifier = Modifier.padding(12.dp)

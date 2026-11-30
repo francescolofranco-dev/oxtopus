@@ -1,7 +1,9 @@
 package dev.lofrancolabs.oxtopus.data
 
 import androidx.room.withTransaction
+import dev.lofrancolabs.oxtopus.domain.InviteLinkCodec
 import dev.lofrancolabs.oxtopus.domain.SharedTripPayload
+import dev.lofrancolabs.oxtopus.domain.TripIconResolver
 import dev.lofrancolabs.oxtopus.model.CurrencyOption
 import dev.lofrancolabs.oxtopus.model.GroupThemeColor
 import dev.lofrancolabs.oxtopus.model.IconKey
@@ -25,55 +27,40 @@ class ShareMigoRepository(
         SeedData.populateIfEmpty(dao)
     }
 
-    suspend fun clearAllData() {
-        SeedData.clearAllData(dao)
-    }
-
-    suspend fun createFriend(name: String, colorKey: GroupThemeColor = GroupThemeColor.MINT): Long {
-        val trimmed = name.trim()
-        require(trimmed.isNotEmpty()) { "Friend name cannot be empty." }
-        return dao.insertMember(
-            MemberEntity(
-                name = trimmed,
-                isCurrentUser = false,
-                avatarColorKey = colorKey.name
-            )
-        )
-    }
-
     suspend fun saveGroup(
         groupId: Long?,
         name: String,
-        iconKey: IconKey,
-        colorTheme: GroupThemeColor,
-        memberIds: List<Long>
+        currency: CurrencyOption,
+        simplifyDebts: Boolean,
+        customPhotoPath: String?
     ): Long {
         val currentUser = dao.getCurrentUser()
         val existing = groupId?.let { dao.getGroupById(it) }
-        val finalMembers = buildList {
-            if (existing?.identityMemberId != null) {
-                add(existing.identityMemberId)
-            } else if (currentUser != null) {
-                add(currentUser.id)
-            }
-            addAll(memberIds)
-        }.distinct()
+        val finalMembers = if (existing != null) {
+            dao.getMemberIdsForGroup(existing.id).ifEmpty { listOfNotNull(currentUser?.id) }
+        } else {
+            listOfNotNull(currentUser?.id)
+        }
 
+        val trimmedName = name.trim()
+        val resolvedIcon = TripIconResolver.resolveFromName(trimmedName)
         val entity = ExpenseGroupEntity(
             id = groupId ?: 0L,
-            name = name.trim(),
-            iconKey = iconKey.name,
-            colorKey = colorTheme.name,
+            name = trimmedName,
+            iconKey = resolvedIcon.name,
+            colorKey = GroupThemeColor.MINT.name,
             createdAtEpochMs = existing?.createdAtEpochMs ?: System.currentTimeMillis(),
-            shareToken = existing?.shareToken ?: UUID.randomUUID().toString(),
-            identityMemberId = existing?.identityMemberId ?: currentUser?.id
+            shareToken = existing?.shareToken ?: InviteLinkCodec.generateSecureShareToken(),
+            identityMemberId = existing?.identityMemberId ?: currentUser?.id,
+            currencyCode = currency.code,
+            simplifyDebts = simplifyDebts,
+            customPhotoPath = customPhotoPath
         )
         return dao.saveGroupWithMembers(entity, finalMembers)
     }
 
-    suspend fun addMemberToGroup(group: ExpenseGroupEntity, currentMemberIds: List<Long>, memberId: Long) {
-        val existing = dao.getGroupById(group.id) ?: group
-        dao.saveGroupWithMembers(existing, (currentMemberIds + memberId).distinct())
+    suspend fun toggleTripSimplifyDebts(groupId: Long, enabled: Boolean) {
+        dao.updateGroupSimplifyDebts(groupId, enabled)
     }
 
     suspend fun switchGroupIdentity(groupId: Long, memberId: Long) {
@@ -121,19 +108,34 @@ class ShareMigoRepository(
                 )
             )
             chosenIdentityId = createdId
+
+            val existingPrefs = dao.getPreferences()
+            if (existingPrefs == null || existingPrefs.userName == SeedData.DEFAULT_USER_NAME) {
+                if (currentUser != null) {
+                    dao.updateMember(currentUser.copy(name = trimmedNewName))
+                }
+                dao.upsertPreferences(
+                    (existingPrefs ?: UserPreferencesEntity()).copy(userName = trimmedNewName)
+                )
+            }
         }
 
         val existingGroup = dao.getGroupByShareToken(payload.shareToken)
         val groupIdentityId = chosenIdentityId ?: existingGroup?.identityMemberId ?: currentUser?.id
+        val resolvedTripName = payload.groupName.trim().ifEmpty { "Shared trip" }
+        val resolvedCurrency = CurrencyOption.fromCode(payload.currencyCode).code
 
         val groupEntity = ExpenseGroupEntity(
             id = existingGroup?.id ?: 0L,
-            name = payload.groupName.trim().ifEmpty { "Shared trip" },
-            iconKey = payload.iconKey,
-            colorKey = payload.colorKey,
+            name = resolvedTripName,
+            iconKey = TripIconResolver.resolveFromName(resolvedTripName).name,
+            colorKey = GroupThemeColor.MINT.name,
             createdAtEpochMs = existingGroup?.createdAtEpochMs ?: System.currentTimeMillis(),
             shareToken = payload.shareToken,
-            identityMemberId = groupIdentityId
+            identityMemberId = groupIdentityId,
+            currencyCode = resolvedCurrency,
+            simplifyDebts = payload.simplifyDebts,
+            customPhotoPath = existingGroup?.customPhotoPath
         )
 
         val allGroupMemberIds = buildList {
@@ -233,6 +235,7 @@ class ShareMigoRepository(
     }
 
     suspend fun updatePreferences(preferences: UserPreferences) {
+        val existingPrefs = dao.getPreferences()
         val currentUser = dao.getCurrentUser()
         val trimmedName = preferences.userName.trim().ifEmpty { SeedData.DEFAULT_USER_NAME }
         if (currentUser != null && currentUser.name != trimmedName) {
@@ -242,9 +245,10 @@ class ShareMigoRepository(
             UserPreferencesEntity(
                 id = 1,
                 userName = trimmedName,
-                currencyCode = preferences.currency.code,
+                currencyCode = existingPrefs?.currencyCode ?: "EUR",
                 themeMode = preferences.themeMode.name,
-                simplifyDebts = preferences.simplifyDebts
+                simplifyDebts = preferences.simplifyDebts,
+                avatarPhotoPath = preferences.avatarPhotoPath
             )
         )
     }
@@ -254,7 +258,7 @@ class ShareMigoRepository(
             if (entity == null) return UserPreferences()
             return UserPreferences(
                 userName = entity.userName,
-                currency = CurrencyOption.fromCode(entity.currencyCode),
+                avatarPhotoPath = entity.avatarPhotoPath,
                 themeMode = ThemeMode.fromName(entity.themeMode),
                 simplifyDebts = entity.simplifyDebts
             )

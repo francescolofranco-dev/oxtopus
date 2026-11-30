@@ -197,4 +197,44 @@ class BalanceCalculatorTest {
         val reopenedTransfers = BalanceCalculator.simplifyDebts(reopenedNet, members, currentUserId = 1L)
         assertFalse(BalanceCalculator.isGroupSettled(expenseCount = 3, suggestedTransfers = reopenedTransfers))
     }
+
+    @Test
+    fun perTripOwedAndOwe_andPerTripSimplifyOverride_computeAccurately() {
+        // Trip 1 (simplified): Alice (1) -> Bob (2) -> Charlie (3) €20 => simplified to Alice -> Charlie €20
+        val trip1Entries = listOf(
+            LedgerEntry(1L, 1L, paidByMemberId = 2L, totalAmountCents = 2000L, isSettlement = false, splits = listOf(LedgerSplit(1L, 2000L))),
+            LedgerEntry(2L, 1L, paidByMemberId = 3L, totalAmountCents = 2000L, isSettlement = false, splits = listOf(LedgerSplit(2L, 2000L)))
+        )
+        // Trip 2 (direct / not simplified): same chain, Bob (2) is owed €20 by Alice and owes €20 to Charlie
+        val trip2Entries = listOf(
+            LedgerEntry(3L, 2L, paidByMemberId = 2L, totalAmountCents = 2000L, isSettlement = false, splits = listOf(LedgerSplit(1L, 2000L))),
+            LedgerEntry(4L, 2L, paidByMemberId = 3L, totalAmountCents = 2000L, isSettlement = false, splits = listOf(LedgerSplit(2L, 2000L)))
+        )
+
+        val ledger = BalanceCalculator.computeGlobalLedger(
+            groupMembers = mapOf(
+                1L to listOf(1L, 2L, 3L),
+                2L to listOf(1L, 2L, 3L)
+            ),
+            entriesByGroup = mapOf(
+                1L to trip1Entries,
+                2L to trip2Entries
+            ),
+            membersById = members,
+            currentUserId = 2L,
+            simplifyDebts = true,
+            simplifyDebtsByGroup = mapOf(
+                1L to true,
+                2L to false
+            )
+        )
+
+        assertEquals(1, ledger.groupSuggestedTransfers[1L]?.size)
+        assertEquals(0L, ledger.groupOwedToYouCents[1L])
+        assertEquals(0L, ledger.groupYouOweCents[1L])
+
+        assertEquals(2, ledger.groupSuggestedTransfers[2L]?.size)
+        assertEquals(2000L, ledger.groupOwedToYouCents[2L])
+        assertEquals(2000L, ledger.groupYouOweCents[2L])
+    }
 }
