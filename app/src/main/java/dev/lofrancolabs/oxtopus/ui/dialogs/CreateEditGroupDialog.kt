@@ -1,5 +1,6 @@
 package dev.lofrancolabs.oxtopus.ui.dialogs
 
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -27,7 +28,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,7 +47,6 @@ import dev.lofrancolabs.oxtopus.ui.components.CategoryTile
 import dev.lofrancolabs.oxtopus.ui.components.ShareMigoButton
 import dev.lofrancolabs.oxtopus.ui.components.SoftPillBadge
 import dev.lofrancolabs.oxtopus.ui.theme.ShareMigoTheme
-import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -65,12 +64,12 @@ fun CreateEditGroupDialog(
 ) {
     val c = ShareMigoTheme.colors
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
 
     var tripName by remember { mutableStateOf(editingGroup?.name ?: "") }
     var selectedCurrency by remember { mutableStateOf(editingGroup?.currency ?: CurrencyOption.EUR) }
     var simplifyDebts by remember { mutableStateOf(editingGroup?.simplifyDebts ?: defaultSimplifyDebts) }
     var customPhotoPath by remember { mutableStateOf(editingGroup?.customPhotoPath) }
+    var pendingCropUri by remember { mutableStateOf<Uri?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     val resolvedIcon = remember(tripName) { TripIconResolver.resolveFromName(tripName) }
@@ -79,20 +78,7 @@ fun CreateEditGroupDialog(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            scope.launch {
-                val savedPath = PhotoStorageHelper.copyAndResizeSquareImage(
-                    context = context,
-                    sourceUri = uri,
-                    prefix = "trip"
-                )
-                if (savedPath != null) {
-                    val oldPath = customPhotoPath
-                    customPhotoPath = savedPath
-                    if (oldPath != editingGroup?.customPhotoPath) {
-                        PhotoStorageHelper.deletePhotoIfInternal(context, oldPath)
-                    }
-                }
-            }
+            pendingCropUri = uri
         }
     }
 
@@ -303,5 +289,23 @@ fun CreateEditGroupDialog(
                 }
             }
         }
+    }
+
+    pendingCropUri?.let { uri ->
+        PhotoCropAndPreviewDialog(
+            sourceUri = uri,
+            shape = PhotoCropShape.ROUNDED_SQUARE,
+            previewTitle = tripName.trim().ifEmpty { "New trip" },
+            filePrefix = "trip",
+            onDismiss = { pendingCropUri = null },
+            onPhotoSaved = { savedPath ->
+                val oldPath = customPhotoPath
+                customPhotoPath = savedPath
+                if (oldPath != editingGroup?.customPhotoPath) {
+                    PhotoStorageHelper.deletePhotoIfInternal(context, oldPath)
+                }
+                pendingCropUri = null
+            }
+        )
     }
 }

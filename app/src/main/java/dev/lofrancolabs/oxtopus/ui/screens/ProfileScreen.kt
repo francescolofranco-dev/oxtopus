@@ -29,7 +29,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,9 +48,10 @@ import dev.lofrancolabs.oxtopus.ui.components.MemberAvatar
 import dev.lofrancolabs.oxtopus.ui.components.ScreenHeader
 import dev.lofrancolabs.oxtopus.ui.components.SectionHeader
 import dev.lofrancolabs.oxtopus.ui.components.SoftPillBadge
+import dev.lofrancolabs.oxtopus.ui.dialogs.PhotoCropAndPreviewDialog
+import dev.lofrancolabs.oxtopus.ui.dialogs.PhotoCropShape
 import dev.lofrancolabs.oxtopus.ui.icons.ShareMigoIcons
 import dev.lofrancolabs.oxtopus.ui.theme.ShareMigoTheme
-import kotlinx.coroutines.launch
 
 @Composable
 fun ProfileScreen(
@@ -60,33 +60,23 @@ fun ProfileScreen(
     onUpdateAvatarPhoto: (String?) -> Unit,
     onUpdateTheme: (ThemeMode) -> Unit,
     onToggleSimplifyDebts: (Boolean) -> Unit,
+    onOpenSelfProfile: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val c = ShareMigoTheme.colors
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val prefs = uiState.preferences
     val currentUser = uiState.currentUser
 
     var showNameDialog by remember { mutableStateOf(false) }
     var showThemeDialog by remember { mutableStateOf(false) }
+    var pendingCropUri by remember { mutableStateOf<Uri?>(null) }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            scope.launch {
-                val savedPath = PhotoStorageHelper.copyAndResizeSquareImage(
-                    context = context,
-                    sourceUri = uri,
-                    prefix = "profile"
-                )
-                if (savedPath != null) {
-                    val previousPath = prefs.avatarPhotoPath
-                    onUpdateAvatarPhoto(savedPath)
-                    PhotoStorageHelper.deletePhotoIfInternal(context, previousPath)
-                }
-            }
+            pendingCropUri = uri
         }
     }
 
@@ -103,6 +93,7 @@ fun ProfileScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .clickable(onClick = onOpenSelfProfile)
                     .padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
@@ -132,6 +123,12 @@ fun ProfileScreen(
                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                 )
                             }
+                        )
+                        SoftPillBadge(
+                            text = "View profile",
+                            containerColor = c.bg,
+                            contentColor = c.ink,
+                            onClick = onOpenSelfProfile
                         )
                         if (prefs.avatarPhotoPath != null) {
                             SoftPillBadge(
@@ -299,6 +296,22 @@ fun ProfileScreen(
                 TextButton(onClick = { showThemeDialog = false }) {
                     Text("Close", color = c.muted)
                 }
+            }
+        )
+    }
+
+    pendingCropUri?.let { uri ->
+        PhotoCropAndPreviewDialog(
+            sourceUri = uri,
+            shape = PhotoCropShape.CIRCLE,
+            previewTitle = prefs.userName,
+            filePrefix = "profile",
+            onDismiss = { pendingCropUri = null },
+            onPhotoSaved = { savedPath ->
+                val previousPath = prefs.avatarPhotoPath
+                onUpdateAvatarPhoto(savedPath)
+                PhotoStorageHelper.deletePhotoIfInternal(context, previousPath)
+                pendingCropUri = null
             }
         )
     }

@@ -1,7 +1,9 @@
 package dev.lofrancolabs.oxtopus.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,22 +36,28 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import dev.lofrancolabs.oxtopus.domain.CurrencyFormatter
 import dev.lofrancolabs.oxtopus.model.ActivityItemUiModel
 import dev.lofrancolabs.oxtopus.model.GroupDetailUiModel
 import dev.lofrancolabs.oxtopus.model.GroupThemeColor
 import dev.lofrancolabs.oxtopus.model.IconKey
+import dev.lofrancolabs.oxtopus.model.Member
 import dev.lofrancolabs.oxtopus.model.SuggestedTransfer
 import dev.lofrancolabs.oxtopus.ui.components.ActivityRowItem
 import dev.lofrancolabs.oxtopus.ui.components.CardListContainer
 import dev.lofrancolabs.oxtopus.ui.components.CardRowDivider
 import dev.lofrancolabs.oxtopus.ui.components.CategoryTile
+import dev.lofrancolabs.oxtopus.ui.components.MemberAvatar
 import dev.lofrancolabs.oxtopus.ui.components.SectionHeader
 import dev.lofrancolabs.oxtopus.ui.components.ShareMigoButton
 import dev.lofrancolabs.oxtopus.ui.components.SoftPillBadge
+import dev.lofrancolabs.oxtopus.ui.components.rememberLocalPhotoBitmap
 import dev.lofrancolabs.oxtopus.ui.icons.ShareMigoIcons
 import dev.lofrancolabs.oxtopus.ui.theme.ShareMigoTheme
 
@@ -66,6 +74,7 @@ fun TripDetailScreen(
     onToggleSimplifyDebts: (Boolean) -> Unit,
     onSettleTransfer: (SuggestedTransfer) -> Unit,
     onClickActivity: (ActivityItemUiModel) -> Unit,
+    onClickMember: (Member) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val c = ShareMigoTheme.colors
@@ -73,6 +82,8 @@ fun TripDetailScreen(
     val currency = trip.currency
     var showSwitchIdentityDialog by remember { mutableStateOf(false) }
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
+    var showTripPhotoLightbox by remember { mutableStateOf(false) }
+    val tripPhotoBitmap = rememberLocalPhotoBitmap(trip.customPhotoPath)
 
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
@@ -115,7 +126,12 @@ fun TripDetailScreen(
                         iconKey = trip.icon,
                         colorTheme = trip.colorTheme,
                         customPhotoPath = trip.customPhotoPath,
-                        size = 50.dp
+                        size = 50.dp,
+                        modifier = if (tripPhotoBitmap != null) {
+                            Modifier.clickable { showTripPhotoLightbox = true }
+                        } else {
+                            Modifier
+                        }
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -244,19 +260,40 @@ fun TripDetailScreen(
                         } else {
                             member.firstName
                         }
-                        SoftPillBadge(
-                            text = if (bal == 0L) label else "$label (${CurrencyFormatter.formatSigned(bal, currency)})",
-                            containerColor = when {
-                                bal > 0L -> c.mint
-                                bal < 0L -> c.coralBg
-                                else -> c.bg
-                            },
-                            contentColor = when {
-                                bal > 0L -> c.primary
-                                bal < 0L -> c.debt
-                                else -> c.muted
-                            }
-                        )
+                        val pillContainer = when {
+                            bal > 0L -> c.mint
+                            bal < 0L -> c.coralBg
+                            else -> c.bg
+                        }
+                        val pillContent = when {
+                            bal > 0L -> c.primary
+                            bal < 0L -> c.debt
+                            else -> c.muted
+                        }
+                        val pillShape = RoundedCornerShape(12.dp)
+                        Row(
+                            modifier = Modifier
+                                .clip(pillShape)
+                                .background(pillContainer)
+                                .clickable { onClickMember(member) }
+                                .border(1.dp, pillContent.copy(alpha = 0.16f), pillShape)
+                                .padding(start = 6.dp, end = 10.dp, top = 5.dp, bottom = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            MemberAvatar(
+                                initials = member.initials,
+                                colorTheme = member.avatarColorKey,
+                                size = 22.dp,
+                                avatarPhotoPath = member.avatarPhotoPath
+                            )
+                            Text(
+                                text = if (bal == 0L) label else "$label (${CurrencyFormatter.formatSigned(bal, currency)})",
+                                color = pillContent,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
                 }
 
@@ -341,20 +378,39 @@ fun TripDetailScreen(
             } else {
                 detail.suggestedTransfers.forEachIndexed { index, transfer ->
                     if (index > 0) CardRowDivider()
+                    val targetMember = trip.members.firstOrNull {
+                        it.id == if (transfer.fromMemberId == trip.identityMemberId) transfer.toMemberId else transfer.fromMemberId
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .then(
+                                if (targetMember != null) {
+                                    Modifier.clickable { onClickMember(targetMember) }
+                                } else {
+                                    Modifier
+                                }
+                            )
                             .padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        CategoryTile(
-                            iconKey = IconKey.TRANSFER,
-                            colorTheme = if (transfer.currentUserIsPayer) GroupThemeColor.CORAL else GroupThemeColor.MINT,
-                            size = 38.dp,
-                            cornerRadius = 12.dp,
-                            iconSize = 18.dp
-                        )
+                        if (targetMember != null) {
+                            MemberAvatar(
+                                initials = targetMember.initials,
+                                colorTheme = if (transfer.currentUserIsPayer) GroupThemeColor.CORAL else GroupThemeColor.MINT,
+                                size = 38.dp,
+                                avatarPhotoPath = targetMember.avatarPhotoPath
+                            )
+                        } else {
+                            CategoryTile(
+                                iconKey = IconKey.TRANSFER,
+                                colorTheme = if (transfer.currentUserIsPayer) GroupThemeColor.CORAL else GroupThemeColor.MINT,
+                                size = 38.dp,
+                                cornerRadius = 12.dp,
+                                iconSize = 18.dp
+                            )
+                        }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "${transfer.fromMemberName} owes ${transfer.toMemberName}",
@@ -479,6 +535,60 @@ fun TripDetailScreen(
                 }
             }
         )
+    }
+
+    if (showTripPhotoLightbox && tripPhotoBitmap != null) {
+        Dialog(
+            onDismissRequest = { showTripPhotoLightbox = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp),
+                shape = RoundedCornerShape(26.dp),
+                color = c.card
+            ) {
+                Column(
+                    modifier = Modifier.padding(22.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Text(
+                        text = trip.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = c.ink
+                    )
+                    Image(
+                        bitmap = tripPhotoBitmap,
+                        contentDescription = "${trip.name} photo",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(280.dp)
+                            .clip(RoundedCornerShape(24.dp))
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        ShareMigoButton(
+                            text = "Edit photo",
+                            isSecondary = true,
+                            onClick = {
+                                showTripPhotoLightbox = false
+                                onEditTrip()
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        ShareMigoButton(
+                            text = "Close",
+                            onClick = { showTripPhotoLightbox = false },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

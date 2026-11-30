@@ -54,20 +54,8 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
         }
 
         val preferences = ShareMigoRepository.mapPreferences(prefEntity)
-        val members = memberEntities.map { entity ->
-            Member(
-                id = entity.id,
-                name = entity.name,
-                isCurrentUser = entity.isCurrentUser,
-                avatarColorKey = GroupThemeColor.entries.firstOrNull {
-                    it.name.equals(entity.avatarColorKey, ignoreCase = true)
-                } ?: GroupThemeColor.SAND,
-                syncKey = entity.syncKey,
-                avatarPhotoPath = if (entity.isCurrentUser) preferences.avatarPhotoPath else null
-            )
-        }
-        val membersById = members.associateBy { it.id }
-        val currentUser = members.firstOrNull { it.isCurrentUser } ?: members.first()
+        val defaultCurrentUserId = memberEntities.firstOrNull { it.isCurrentUser }?.id
+            ?: memberEntities.first().id
 
         val groupsById = groupRelations.associateBy { it.group.id }
         val groupMemberIds = groupRelations.associate { relation ->
@@ -78,10 +66,28 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
             val validId = if (candidateId != null && relation.members.any { it.id == candidateId }) {
                 candidateId
             } else {
-                currentUser.id
+                defaultCurrentUserId
             }
             relation.group.id to validId
         }
+        val claimedSelfIds = identityMemberIdByGroup.values.toSet()
+
+        val members = memberEntities.map { entity ->
+            val isClaimedSelf = entity.id in claimedSelfIds &&
+                entity.name.equals(preferences.userName, ignoreCase = true)
+            Member(
+                id = entity.id,
+                name = entity.name,
+                isCurrentUser = entity.isCurrentUser,
+                avatarColorKey = GroupThemeColor.entries.firstOrNull {
+                    it.name.equals(entity.avatarColorKey, ignoreCase = true)
+                } ?: GroupThemeColor.SAND,
+                syncKey = entity.syncKey,
+                avatarPhotoPath = if (entity.isCurrentUser || isClaimedSelf) preferences.avatarPhotoPath else null
+            )
+        }
+        val membersById = members.associateBy { it.id }
+        val currentUser = members.firstOrNull { it.isCurrentUser } ?: members.first()
         val simplifyDebtsByGroup = groupRelations.associate { relation ->
             relation.group.id to relation.group.simplifyDebts
         }

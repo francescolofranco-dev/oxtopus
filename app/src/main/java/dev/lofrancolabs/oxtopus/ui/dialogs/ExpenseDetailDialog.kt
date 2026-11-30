@@ -1,6 +1,7 @@
 package dev.lofrancolabs.oxtopus.ui.dialogs
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,7 +26,9 @@ import dev.lofrancolabs.oxtopus.domain.CurrencyFormatter
 import dev.lofrancolabs.oxtopus.model.ActivityItemUiModel
 import dev.lofrancolabs.oxtopus.model.CurrencyOption
 import dev.lofrancolabs.oxtopus.model.GroupThemeColor
+import dev.lofrancolabs.oxtopus.model.Member
 import dev.lofrancolabs.oxtopus.ui.components.CategoryTile
+import dev.lofrancolabs.oxtopus.ui.components.MemberAvatar
 import dev.lofrancolabs.oxtopus.ui.components.ShareMigoButton
 import dev.lofrancolabs.oxtopus.ui.icons.ShareMigoIcons
 import dev.lofrancolabs.oxtopus.ui.theme.ShareMigoTheme
@@ -38,7 +41,8 @@ fun ExpenseDetailDialog(
     currency: CurrencyOption,
     onDismiss: () -> Unit,
     onEdit: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onClickMember: (Member) -> Unit
 ) {
     val c = ShareMigoTheme.colors
     val formattedDate = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
@@ -140,15 +144,23 @@ fun ExpenseDetailDialog(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .clickable { onClickMember(share.member) }
                                     .padding(horizontal = 14.dp, vertical = 11.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                MemberAvatar(
+                                    initials = share.member.initials,
+                                    colorTheme = share.member.avatarColorKey,
+                                    size = 28.dp,
+                                    avatarPhotoPath = share.member.avatarPhotoPath
+                                )
                                 Text(
                                     text = if (share.member.isCurrentUser) "You (${share.member.firstName})" else share.member.name,
                                     fontSize = 14.sp,
                                     color = c.ink,
-                                    fontWeight = FontWeight.Medium
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.weight(1f)
                                 )
                                 Text(
                                     text = CurrencyFormatter.format(share.owedAmountCents, currency),

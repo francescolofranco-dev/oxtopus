@@ -3,61 +3,138 @@ package dev.lofrancolabs.oxtopus.data
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
+import dev.lofrancolabs.oxtopus.domain.CropGeometry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
+import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 object PhotoStorageHelper {
 
     private const val PHOTOS_DIR = "photos"
 
-    suspend fun copyAndResizeSquareImage(
+    suspend fun loadOrientedBitmap(
         context: Context,
         sourceUri: Uri,
-        prefix: String,
-        maxSizePx: Int = 256
-    ): String? = withContext(Dispatchers.IO) {
-        val decoded = context.contentResolver.openInputStream(sourceUri)?.use { stream ->
-            BitmapFactory.decodeStream(stream)
-        } ?: return@withContext null
-
-        var cropped: Bitmap? = null
-        var scaled: Bitmap? = null
+        maxDimensionPx: Int = 1440
+    ): Bitmap? = withContext(Dispatchers.IO) {
         try {
-            val size = min(decoded.width, decoded.height)
-            if (size <= 0) return@withContext null
-            val x = (decoded.width - size) / 2
-            val y = (decoded.height - size) / 2
-            cropped = Bitmap.createBitmap(decoded, x, y, size, size)
-            val targetSize = min(size, maxSizePx)
-            scaled = if (targetSize < size) {
-                Bitmap.createScaledBitmap(cropped, targetSize, targetSize, true)
-            } else {
-                cropped
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(sourceUri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, bounds)
+            }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
+
+            var sampleSize = 1
+            val maxSource = max(bounds.outWidth, bounds.outHeight)
+            while (maxSource / sampleSize > maxDimensionPx * 2) {
+                sampleSize *= 2
             }
 
+            val orientation = context.contentResolver.openInputStream(sourceUri)?.use { stream ->
+                ExifInterface(stream).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL
+                )
+            } ?: ExifInterface.ORIENTATION_NORMAL
+
+            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            val decoded = context.contentResolver.openInputStream(sourceUri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, decodeOpts)
+            } ?: return@withContext null
+
+            val matrix = exifMatrix(orientation)
+            val oriented = if (!matrix.isIdentity) {
+                Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+            } else {
+                decoded
+            }
+            if (oriented !== decoded) {
+                decoded.recycle()
+            }
+
+            val maxSide = max(oriented.width, oriented.height)
+            if (maxSide > maxDimensionPx) {
+                val ratio = maxDimensionPx.toFloat() / maxSide.toFloat()
+                val targetW = (oriented.width * ratio).roundToInt().coerceAtLeast(1)
+                val targetH = (oriented.height * ratio).roundToInt().coerceAtLeast(1)
+                val scaled = Bitmap.createScaledBitmap(oriented, targetW, targetH, true)
+                if (scaled !== oriented) {
+                    oriented.recycle()
+                }
+                scaled
+            } else {
+                oriented
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun rotateBitmapQuarterTurns(source: Bitmap, quarterTurns: Int): Bitmap {
+        val turns = ((quarterTurns % 4) + 4) % 4
+        if (turns == 0) return source
+        val matrix = Matrix().apply { postRotate(turns * 90f) }
+        return Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
+    }
+
+    fun createCroppedBitmap(
+        rotatedBitmap: Bitmap,
+        viewportPx: Float,
+        zoom: Float,
+        offsetX: Float,
+        offsetY: Float,
+        outputSizePx: Int = 640
+    ): Bitmap {
+        val rect = CropGeometry.computeSourceCropRect(
+            bitmapWidth = rotatedBitmap.width,
+            bitmapHeight = rotatedBitmap.height,
+            viewportPx = viewportPx,
+            zoom = zoom,
+            offsetX = offsetX,
+            offsetY = offsetY
+        )
+        val cropped = Bitmap.createBitmap(
+            rotatedBitmap,
+            rect.left,
+            rect.top,
+            rect.width,
+            rect.height
+        )
+        val targetSize = min(rect.width, outputSizePx).coerceAtLeast(1)
+        if (targetSize < rect.width) {
+            val scaled = Bitmap.createScaledBitmap(cropped, targetSize, targetSize, true)
+            if (scaled !== cropped) {
+                cropped.recycle()
+            }
+            return scaled
+        }
+        return cropped
+    }
+
+    suspend fun saveBitmapToInternalStorage(
+        context: Context,
+        bitmap: Bitmap,
+        prefix: String
+    ): String? = withContext(Dispatchers.IO) {
+        try {
             val dir = File(context.filesDir, PHOTOS_DIR).apply { mkdirs() }
             val outFile = File(dir, "${prefix}_${UUID.randomUUID()}.jpg")
             FileOutputStream(outFile).use { out ->
-                if (!scaled.compress(Bitmap.CompressFormat.JPEG, 85, out)) {
+                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 88, out)) {
                     return@withContext null
                 }
             }
             outFile.absolutePath
         } catch (_: Exception) {
             null
-        } finally {
-            if (scaled != null && scaled !== cropped && scaled !== decoded) {
-                scaled.recycle()
-            }
-            if (cropped != null && cropped !== decoded) {
-                cropped.recycle()
-            }
-            decoded.recycle()
         }
     }
 
@@ -71,6 +148,27 @@ object PhotoStorageHelper {
             }
         } catch (_: Exception) {
             // Ignore cleanup errors for local photo cache files
+        }
+    }
+
+    private fun exifMatrix(orientation: Int): Matrix = Matrix().apply {
+        when (orientation) {
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> setScale(-1f, 1f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> setRotate(180f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> {
+                setRotate(180f)
+                postScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_TRANSPOSE -> {
+                setRotate(90f)
+                postScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_ROTATE_90 -> setRotate(90f)
+            ExifInterface.ORIENTATION_TRANSVERSE -> {
+                setRotate(270f)
+                postScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_ROTATE_270 -> setRotate(270f)
         }
     }
 }

@@ -1,6 +1,10 @@
 package dev.lofrancolabs.oxtopus.ui
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,15 +25,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import dev.lofrancolabs.oxtopus.data.PhotoStorageHelper
 import dev.lofrancolabs.oxtopus.domain.InviteDecodeResult
 import dev.lofrancolabs.oxtopus.domain.InviteLinkCodec
 import dev.lofrancolabs.oxtopus.domain.SharedTripPayload
 import dev.lofrancolabs.oxtopus.model.ActivityItemUiModel
 import dev.lofrancolabs.oxtopus.model.GroupSummary
 import dev.lofrancolabs.oxtopus.model.MainTab
+import dev.lofrancolabs.oxtopus.model.Member
 import dev.lofrancolabs.oxtopus.model.SuggestedTransfer
 import dev.lofrancolabs.oxtopus.ui.components.BottomNavBar
 import dev.lofrancolabs.oxtopus.ui.components.TopBrandBar
@@ -37,6 +44,9 @@ import dev.lofrancolabs.oxtopus.ui.dialogs.AddEditExpenseDialog
 import dev.lofrancolabs.oxtopus.ui.dialogs.CreateEditGroupDialog
 import dev.lofrancolabs.oxtopus.ui.dialogs.ExpenseDetailDialog
 import dev.lofrancolabs.oxtopus.ui.dialogs.JoinTripLinkDialog
+import dev.lofrancolabs.oxtopus.ui.dialogs.MemberProfileDialog
+import dev.lofrancolabs.oxtopus.ui.dialogs.PhotoCropAndPreviewDialog
+import dev.lofrancolabs.oxtopus.ui.dialogs.PhotoCropShape
 import dev.lofrancolabs.oxtopus.ui.dialogs.SettleUpDialog
 import dev.lofrancolabs.oxtopus.ui.dialogs.ShareGroupLinkDialog
 import dev.lofrancolabs.oxtopus.ui.screens.HomeScreen
@@ -68,6 +78,7 @@ fun ShareMigoApp(
             return@ShareMigoTheme
         }
 
+        val context = LocalContext.current
         val currentUser = uiState.currentUser!!
         var currentTab by remember { mutableStateOf(MainTab.HOME) }
         var selectedTripId by remember { mutableStateOf<Long?>(null) }
@@ -90,6 +101,17 @@ fun ShareMigoApp(
         var showJoinTripDialog by remember { mutableStateOf(false) }
         var joinInitialPayload by remember { mutableStateOf<SharedTripPayload?>(null) }
         var joinInitialError by remember { mutableStateOf<String?>(null) }
+
+        var viewingProfileTarget by remember { mutableStateOf<Pair<Member, Long?>?>(null) }
+        var pendingSelfPhotoCropUri by remember { mutableStateOf<Uri?>(null) }
+
+        val selfPhotoPickerLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.PickVisualMedia()
+        ) { uri ->
+            if (uri != null) {
+                pendingSelfPhotoCropUri = uri
+            }
+        }
 
         BackHandler(enabled = selectedTripId != null || currentTab != MainTab.HOME) {
             if (currentTab == MainTab.HOME && selectedTripId != null) {
@@ -157,7 +179,7 @@ fun ShareMigoApp(
                     TopBrandBar(
                         initials = currentUser.initials,
                         avatarPhotoPath = uiState.preferences.avatarPhotoPath,
-                        onAvatarClick = { currentTab = MainTab.SETTINGS }
+                        onAvatarClick = { viewingProfileTarget = currentUser to selectedTripId }
                     )
 
                     when (currentTab) {
@@ -194,7 +216,10 @@ fun ShareMigoApp(
                                         settleInitialTransfer = transfer
                                         showSettleDialog = true
                                     },
-                                    onClickActivity = { selectedActivityDetail = it }
+                                    onClickActivity = { selectedActivityDetail = it },
+                                    onClickMember = { member ->
+                                        viewingProfileTarget = member to selectedDetail.summary.id
+                                    }
                                 )
                             } else {
                                 HomeScreen(
@@ -226,7 +251,8 @@ fun ShareMigoApp(
                             onUpdateName = viewModel::updateUserName,
                             onUpdateAvatarPhoto = viewModel::updateAvatarPhoto,
                             onUpdateTheme = viewModel::updateThemeMode,
-                            onToggleSimplifyDebts = viewModel::updateSimplifyDebts
+                            onToggleSimplifyDebts = viewModel::updateSimplifyDebts,
+                            onOpenSelfProfile = { viewingProfileTarget = currentUser to null }
                         )
                     }
                 }
@@ -367,6 +393,78 @@ fun ShareMigoApp(
                 onDelete = {
                     viewModel.deleteExpense(detail.id)
                     selectedActivityDetail = null
+                },
+                onClickMember = { member ->
+                    selectedActivityDetail = null
+                    viewingProfileTarget = member to detail.groupId
+                }
+            )
+        }
+
+        viewingProfileTarget?.let { (targetMember, contextTripId) ->
+            val liveMember = uiState.allMembers.firstOrNull { it.id == targetMember.id } ?: targetMember
+            val contextDetail = contextTripId?.let { uiState.groupDetails[it] }
+            val contextTrip = contextDetail?.summary
+            val isSelf = liveMember.isCurrentUser || (
+                contextTrip != null &&
+                    liveMember.id == contextTrip.identityMemberId &&
+                    liveMember.name.equals(uiState.preferences.userName, ignoreCase = true)
+                )
+            MemberProfileDialog(
+                member = liveMember,
+                isSelf = isSelf,
+                contextTripDetail = contextDetail,
+                allTrips = uiState.groups,
+                onDismiss = { viewingProfileTarget = null },
+                onOpenTrip = { tripId ->
+                    viewingProfileTarget = null
+                    selectedTripId = tripId
+                    currentTab = MainTab.HOME
+                },
+                onSettleWithMember = { tripId, transfer ->
+                    viewingProfileTarget = null
+                    settleInitialGroupId = tripId
+                    settleInitialTransfer = transfer
+                    showSettleDialog = true
+                },
+                onPickNewSelfPhoto = if (isSelf) {
+                    {
+                        selfPhotoPickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    }
+                } else {
+                    null
+                },
+                onRemoveSelfPhoto = if (isSelf) {
+                    {
+                        val previousPath = uiState.preferences.avatarPhotoPath
+                        viewModel.updateAvatarPhoto(null)
+                        PhotoStorageHelper.deletePhotoIfInternal(context, previousPath)
+                    }
+                } else {
+                    null
+                },
+                onUpdateSelfName = if (isSelf) {
+                    { updatedName -> viewModel.updateUserName(updatedName) }
+                } else {
+                    null
+                }
+            )
+        }
+
+        pendingSelfPhotoCropUri?.let { uri ->
+            PhotoCropAndPreviewDialog(
+                sourceUri = uri,
+                shape = PhotoCropShape.CIRCLE,
+                previewTitle = uiState.preferences.userName,
+                filePrefix = "profile",
+                onDismiss = { pendingSelfPhotoCropUri = null },
+                onPhotoSaved = { savedPath ->
+                    val previousPath = uiState.preferences.avatarPhotoPath
+                    viewModel.updateAvatarPhoto(savedPath)
+                    PhotoStorageHelper.deletePhotoIfInternal(context, previousPath)
+                    pendingSelfPhotoCropUri = null
                 }
             )
         }
