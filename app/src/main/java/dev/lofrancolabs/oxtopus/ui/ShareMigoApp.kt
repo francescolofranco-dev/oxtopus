@@ -42,6 +42,7 @@ import dev.lofrancolabs.oxtopus.ui.components.BottomNavBar
 import dev.lofrancolabs.oxtopus.ui.components.TopBrandBar
 import dev.lofrancolabs.oxtopus.ui.dialogs.AddEditExpenseDialog
 import dev.lofrancolabs.oxtopus.ui.dialogs.CreateEditGroupDialog
+import dev.lofrancolabs.oxtopus.ui.dialogs.TripOptionsDialog
 import dev.lofrancolabs.oxtopus.ui.dialogs.ExpenseDetailDialog
 import dev.lofrancolabs.oxtopus.ui.dialogs.JoinTripLinkDialog
 import dev.lofrancolabs.oxtopus.ui.dialogs.MemberProfileDialog
@@ -89,7 +90,7 @@ fun ShareMigoApp(
         var editingExpense by remember { mutableStateOf<ActivityItemUiModel?>(null) }
 
         var showGroupDialog by remember { mutableStateOf(false) }
-        var editingGroup by remember { mutableStateOf<GroupSummary?>(null) }
+        var optionsTrip by remember { mutableStateOf<GroupSummary?>(null) }
 
         var showSettleDialog by remember { mutableStateOf(false) }
         var settleInitialGroupId by remember { mutableStateOf<Long?>(null) }
@@ -197,19 +198,8 @@ fun ShareMigoApp(
                                     onShareTrip = {
                                         shareTripPayload = viewModel.generateSharePayload(selectedDetail.summary.id)
                                     },
-                                    onSwitchIdentity = { memberId ->
-                                        viewModel.switchGroupIdentity(selectedDetail.summary.id, memberId)
-                                    },
-                                    onEditTrip = {
-                                        editingGroup = selectedDetail.summary
-                                        showGroupDialog = true
-                                    },
-                                    onDeleteTrip = {
-                                        viewModel.deleteGroup(selectedDetail.summary.id)
-                                        selectedTripId = null
-                                    },
-                                    onToggleSimplifyDebts = { enabled ->
-                                        viewModel.toggleTripSimplifyDebts(selectedDetail.summary.id, enabled)
+                                    onOpenTripOptions = {
+                                        optionsTrip = selectedDetail.summary
                                     },
                                     onSettleTransfer = { transfer ->
                                         settleInitialGroupId = selectedDetail.summary.id
@@ -234,7 +224,6 @@ fun ShareMigoApp(
                                         shareTripPayload = viewModel.generateSharePayload(tripId)
                                     },
                                     onNewTrip = {
-                                        editingGroup = null
                                         showGroupDialog = true
                                     },
                                     onJoinByLink = {
@@ -288,30 +277,50 @@ fun ShareMigoApp(
         }
 
         if (showGroupDialog) {
-            val isCreatingNew = editingGroup == null
             CreateEditGroupDialog(
-                defaultSimplifyDebts = uiState.preferences.simplifyDebts,
-                editingGroup = editingGroup,
-                onDismiss = {
-                    showGroupDialog = false
-                    editingGroup = null
-                },
-                onSave = { groupId, name, currency, simplifyDebts, customPhotoPath ->
+                onDismiss = { showGroupDialog = false },
+                onSave = { name, currency, customPhotoPath ->
                     viewModel.saveGroup(
-                        groupId = groupId,
+                        groupId = null,
                         name = name,
                         currency = currency,
-                        simplifyDebts = simplifyDebts,
+                        simplifyDebts = uiState.preferences.simplifyDebts,
                         customPhotoPath = customPhotoPath,
                         onSaved = { savedId ->
-                            if (isCreatingNew) {
-                                selectedTripId = savedId
-                                currentTab = MainTab.HOME
-                            }
+                            selectedTripId = savedId
+                            currentTab = MainTab.HOME
                         }
                     )
                     showGroupDialog = false
-                    editingGroup = null
+                }
+            )
+        }
+
+        optionsTrip?.let { trip ->
+            val latestTrip = uiState.groupDetails[trip.id]?.summary ?: trip
+            TripOptionsDialog(
+                trip = latestTrip,
+                onDismiss = { optionsTrip = null },
+                onAddPeople = {
+                    shareTripPayload = viewModel.generateSharePayload(latestTrip.id)
+                },
+                onSwitchIdentity = { memberId ->
+                    viewModel.switchGroupIdentity(latestTrip.id, memberId)
+                },
+                onSave = { name, currency, simplifyDebts, customPhotoPath ->
+                    viewModel.saveGroup(
+                        groupId = latestTrip.id,
+                        name = name,
+                        currency = currency,
+                        simplifyDebts = simplifyDebts,
+                        customPhotoPath = customPhotoPath
+                    )
+                    optionsTrip = null
+                },
+                onDeleteTrip = {
+                    viewModel.deleteGroup(latestTrip.id)
+                    optionsTrip = null
+                    selectedTripId = null
                 }
             )
         }

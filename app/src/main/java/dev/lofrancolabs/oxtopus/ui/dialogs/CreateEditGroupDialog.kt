@@ -55,24 +55,19 @@ import dev.lofrancolabs.oxtopus.ui.theme.ShareMigoTheme
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CreateEditGroupDialog(
-    defaultSimplifyDebts: Boolean,
-    editingGroup: GroupSummary? = null,
     onDismiss: () -> Unit,
     onSave: (
-        groupId: Long?,
         name: String,
         currency: CurrencyOption,
-        simplifyDebts: Boolean,
         customPhotoPath: String?
     ) -> Unit
 ) {
     val c = ShareMigoTheme.colors
     val context = LocalContext.current
 
-    var tripName by remember { mutableStateOf(editingGroup?.name ?: "") }
-    var selectedCurrency by remember { mutableStateOf(editingGroup?.currency ?: CurrencyOption.EUR) }
-    var simplifyDebts by remember { mutableStateOf(editingGroup?.simplifyDebts ?: defaultSimplifyDebts) }
-    var customPhotoPath by remember { mutableStateOf(editingGroup?.customPhotoPath) }
+    var tripName by remember { mutableStateOf("") }
+    var selectedCurrency by remember { mutableStateOf(CurrencyOption.EUR) }
+    var customPhotoPath by remember { mutableStateOf<String?>(null) }
     var pendingCropUri by remember { mutableStateOf<Uri?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
@@ -103,7 +98,7 @@ fun CreateEditGroupDialog(
                     .padding(22.dp)
             ) {
                 Text(
-                    text = if (editingGroup == null) "Create a trip" else "Edit trip",
+                    text = "Create a trip",
                     style = MaterialTheme.typography.titleMedium,
                     color = c.ink
                 )
@@ -144,9 +139,7 @@ fun CreateEditGroupDialog(
                                     onClick = {
                                         val oldPath = customPhotoPath
                                         customPhotoPath = null
-                                        if (oldPath != editingGroup?.customPhotoPath) {
-                                            PhotoStorageHelper.deletePhotoIfInternal(context, oldPath)
-                                        }
+                                        PhotoStorageHelper.deletePhotoIfInternal(context, oldPath)
                                     }
                                 )
                             }
@@ -195,57 +188,12 @@ fun CreateEditGroupDialog(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
-
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = c.bg,
-                    border = BorderStroke(1.dp, c.line),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .clickable { simplifyDebts = !simplifyDebts }
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Simplify trip debts",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp,
-                                color = c.ink
-                            )
-                            Text(
-                                text = "Override default debt simplification for this trip",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = c.muted
-                            )
-                        }
-                        Switch(
-                            checked = simplifyDebts,
-                            onCheckedChange = { simplifyDebts = it },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = c.onPrimary,
-                                checkedTrackColor = c.primary,
-                                uncheckedThumbColor = c.muted,
-                                uncheckedTrackColor = c.card
-                            )
-                        )
-                    }
-                }
-
-                if (editingGroup == null) {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = "Once created, share the unique invite link so friends can join directly.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = c.muted
-                    )
-                }
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = "Once created, share the unique invite link so friends can join directly.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.muted
+                )
 
                 if (errorMessage != null) {
                     Spacer(modifier = Modifier.height(8.dp))
@@ -267,28 +215,21 @@ fun CreateEditGroupDialog(
                         text = "Cancel",
                         isSecondary = true,
                         onClick = {
-                            if (customPhotoPath != editingGroup?.customPhotoPath) {
-                                PhotoStorageHelper.deletePhotoIfInternal(context, customPhotoPath)
-                            }
+                            PhotoStorageHelper.deletePhotoIfInternal(context, customPhotoPath)
                             onDismiss()
                         },
                         modifier = Modifier.weight(1f)
                     )
                     ShareMigoButton(
-                        text = if (editingGroup == null) "Create trip" else "Save",
+                        text = "Create trip",
                         onClick = {
                             if (tripName.isBlank()) {
                                 errorMessage = "Enter a trip name."
                                 return@ShareMigoButton
                             }
-                            if (editingGroup?.customPhotoPath != null && editingGroup.customPhotoPath != customPhotoPath) {
-                                PhotoStorageHelper.deletePhotoIfInternal(context, editingGroup.customPhotoPath)
-                            }
                             onSave(
-                                editingGroup?.id,
                                 TripNameFormatter.capitalizeWords(tripName.trim()),
                                 selectedCurrency,
-                                simplifyDebts,
                                 customPhotoPath
                             )
                         },
@@ -309,9 +250,7 @@ fun CreateEditGroupDialog(
             onPhotoSaved = { savedPath ->
                 val oldPath = customPhotoPath
                 customPhotoPath = savedPath
-                if (oldPath != editingGroup?.customPhotoPath) {
-                    PhotoStorageHelper.deletePhotoIfInternal(context, oldPath)
-                }
+                PhotoStorageHelper.deletePhotoIfInternal(context, oldPath)
                 pendingCropUri = null
             }
         )

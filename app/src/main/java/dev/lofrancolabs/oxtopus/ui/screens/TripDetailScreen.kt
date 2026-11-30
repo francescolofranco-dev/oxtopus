@@ -69,10 +69,7 @@ fun TripDetailScreen(
     onBack: () -> Unit,
     onAddExpense: () -> Unit,
     onShareTrip: () -> Unit,
-    onSwitchIdentity: (Long) -> Unit,
-    onEditTrip: () -> Unit,
-    onDeleteTrip: () -> Unit,
-    onToggleSimplifyDebts: (Boolean) -> Unit,
+    onOpenTripOptions: () -> Unit,
     onSettleTransfer: (SuggestedTransfer) -> Unit,
     onClickActivity: (ActivityItemUiModel) -> Unit,
     onClickMember: (Member) -> Unit,
@@ -81,8 +78,6 @@ fun TripDetailScreen(
     val c = ShareMigoTheme.colors
     val trip = detail.summary
     val currency = trip.currency
-    var showSwitchIdentityDialog by remember { mutableStateOf(false) }
-    var showDeleteConfirmDialog by remember { mutableStateOf(false) }
     var showTripPhotoLightbox by remember { mutableStateOf(false) }
     val tripPhotoBitmap = rememberLocalPhotoBitmap(trip.customPhotoPath)
 
@@ -146,21 +141,11 @@ fun TripDetailScreen(
                             color = c.muted
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        BoxIconButton(
-                            icon = ShareMigoIcons.Edit,
-                            contentDescription = "Edit trip",
-                            onClick = onEditTrip
-                        )
-                        if (TripAdminRules.canDeleteTrip(trip.members.size)) {
-                            BoxIconButton(
-                                icon = ShareMigoIcons.Trash,
-                                contentDescription = "Delete trip",
-                                tint = c.debt,
-                                onClick = { showDeleteConfirmDialog = true }
-                            )
-                        }
-                    }
+                    BoxIconButton(
+                        icon = ShareMigoIcons.Settings,
+                        contentDescription = "Trip options",
+                        onClick = onOpenTripOptions
+                    )
                 }
 
                 if (trip.isSettled) {
@@ -227,27 +212,7 @@ fun TripDetailScreen(
                     }
                 }
 
-                if (trip.members.size > 1) {
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "Viewing as: ${trip.identityMemberName}",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = c.muted
-                        )
-                        SoftPillBadge(
-                            text = "Switch person",
-                            containerColor = c.bg,
-                            contentColor = c.primary,
-                            onClick = { showSwitchIdentityDialog = true }
-                        )
-                    }
-                }
+
 
                 Spacer(modifier = Modifier.height(10.dp))
 
@@ -333,26 +298,7 @@ fun TripDetailScreen(
             }
         }
 
-        // Settlements section with per-trip simplify toggle
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 24.dp, bottom = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = if (trip.simplifyDebts) "Suggested settlements" else "Direct balances",
-                style = MaterialTheme.typography.titleMedium,
-                color = c.ink
-            )
-            SoftPillBadge(
-                text = if (trip.simplifyDebts) "Simplified · Change" else "Direct · Change",
-                containerColor = c.bg,
-                contentColor = c.primary,
-                onClick = { onToggleSimplifyDebts(!trip.simplifyDebts) }
-            )
-        }
+        SectionHeader(title = "Settlements")
 
         CardListContainer {
             if (detail.suggestedTransfers.isEmpty()) {
@@ -465,81 +411,6 @@ fun TripDetailScreen(
         }
     }
 
-    if (showSwitchIdentityDialog) {
-        AlertDialog(
-            onDismissRequest = { showSwitchIdentityDialog = false },
-            containerColor = c.card,
-            title = { Text("Who are you in ${trip.name}?", color = c.ink, fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    trip.members.forEach { member ->
-                        val selected = member.id == trip.identityMemberId
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable {
-                                    onSwitchIdentity(member.id)
-                                    showSwitchIdentityDialog = false
-                                },
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (selected) c.mint else c.bg,
-                            border = BorderStroke(1.dp, if (selected) c.primary else c.line)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(member.name, color = c.ink, fontWeight = FontWeight.SemiBold)
-                                if (selected) {
-                                    Icon(
-                                        imageVector = ShareMigoIcons.Check,
-                                        contentDescription = null,
-                                        tint = c.primary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showSwitchIdentityDialog = false }) {
-                    Text("Close", color = c.muted)
-                }
-            }
-        )
-    }
-
-    if (showDeleteConfirmDialog) {
-        AlertDialog(
-            onDismissRequest = { showDeleteConfirmDialog = false },
-            containerColor = c.card,
-            title = { Text("Delete \"${trip.name}\"?", color = c.ink, fontWeight = FontWeight.Bold) },
-            text = {
-                Text(
-                    "This permanently removes this trip and its expenses from this device.",
-                    color = c.muted
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showDeleteConfirmDialog = false
-                        onDeleteTrip()
-                    }
-                ) { Text("Delete", color = c.debt, fontWeight = FontWeight.Bold) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDeleteConfirmDialog = false }) {
-                    Text("Cancel", color = c.muted)
-                }
-            }
-        )
-    }
-
     if (showTripPhotoLightbox && tripPhotoBitmap != null) {
         Dialog(
             onDismissRequest = { showTripPhotoLightbox = false },
@@ -575,11 +446,11 @@ fun TripDetailScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         ShareMigoButton(
-                            text = "Edit photo",
+                            text = "Trip options",
                             isSecondary = true,
                             onClick = {
                                 showTripPhotoLightbox = false
-                                onEditTrip()
+                                onOpenTripOptions()
                             },
                             modifier = Modifier.weight(1f)
                         )
