@@ -7,8 +7,7 @@ import androidx.room.Index
 import androidx.room.Junction
 import androidx.room.PrimaryKey
 import androidx.room.Relation
-
-import java.util.UUID
+import dev.lofrancolabs.oxtopus.domain.InviteLinkCodec
 
 @Entity(tableName = "members")
 data class MemberEntity(
@@ -16,7 +15,7 @@ data class MemberEntity(
     val name: String,
     val isCurrentUser: Boolean = false,
     val avatarColorKey: String = "SAND",
-    val syncKey: String = UUID.randomUUID().toString()
+    val syncKey: String = InviteLinkCodec.generateCompactSyncKey()
 )
 
 @Entity(tableName = "expense_groups")
@@ -26,7 +25,7 @@ data class ExpenseGroupEntity(
     val iconKey: String = "PLANE",
     val colorKey: String = "MINT",
     val createdAtEpochMs: Long = System.currentTimeMillis(),
-    val shareToken: String = UUID.randomUUID().toString(),
+    val shareToken: String = InviteLinkCodec.generateSecureShareToken(),
     val identityMemberId: Long? = null,
     val currencyCode: String = "EUR",
     val simplifyDebts: Boolean = true,
@@ -86,7 +85,7 @@ data class ExpenseEntity(
     val isSettlement: Boolean = false,
     val createdAtEpochMs: Long = System.currentTimeMillis(),
     val notes: String = "",
-    val syncKey: String = UUID.randomUUID().toString()
+    val syncKey: String = InviteLinkCodec.generateCompactSyncKey()
 )
 
 @Entity(

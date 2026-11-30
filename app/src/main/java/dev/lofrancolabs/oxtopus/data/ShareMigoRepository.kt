@@ -11,7 +11,6 @@ import dev.lofrancolabs.oxtopus.model.SplitType
 import dev.lofrancolabs.oxtopus.model.ThemeMode
 import dev.lofrancolabs.oxtopus.model.UserPreferences
 import kotlinx.coroutines.flow.Flow
-import java.util.UUID
 
 class ShareMigoRepository(
     private val database: ShareMigoDatabase,
@@ -104,7 +103,7 @@ class ShareMigoRepository(
                     name = trimmedNewName,
                     isCurrentUser = false,
                     avatarColorKey = newMemberColor.name,
-                    syncKey = UUID.randomUUID().toString()
+                    syncKey = InviteLinkCodec.generateCompactSyncKey()
                 )
             )
             chosenIdentityId = createdId
@@ -210,7 +209,7 @@ class ShareMigoRepository(
             isSettlement = false,
             createdAtEpochMs = createdAtEpochMs ?: existing?.createdAtEpochMs ?: System.currentTimeMillis(),
             notes = notes.trim(),
-            syncKey = existing?.syncKey ?: UUID.randomUUID().toString()
+            syncKey = existing?.syncKey ?: InviteLinkCodec.generateCompactSyncKey()
         )
         return dao.saveExpenseWithSplits(entity, splitsByMember)
     }

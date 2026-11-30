@@ -35,6 +35,10 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data
                     android:host="lofrancolabs.dev"
+                    android:pathPrefix="/o"
+                    android:scheme="https" />
+                <data
+                    android:host="lofrancolabs.dev"
                     android:pathPrefix="/oxtopus/join"
                     android:scheme="https" />
             </intent-filter>

@@ -138,7 +138,7 @@ fun JoinTripLinkDialog(
                             errorMessage = null
                         },
                         label = { Text("Invite link") },
-                        placeholder = { Text("https://lofrancolabs.dev/oxtopus/join?d=…") },
+                        placeholder = { Text("https://lofrancolabs.dev/o?…") },
                         minLines = 2,
                         maxLines = 4,
                         modifier = Modifier.fillMaxWidth()
