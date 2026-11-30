@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -34,12 +35,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import dev.lofrancolabs.oxtopus.data.PhotoStorageHelper
 import dev.lofrancolabs.oxtopus.domain.TripIconResolver
+import dev.lofrancolabs.oxtopus.domain.TripNameFormatter
 import dev.lofrancolabs.oxtopus.model.CurrencyOption
 import dev.lofrancolabs.oxtopus.model.GroupSummary
 import dev.lofrancolabs.oxtopus.model.GroupThemeColor
@@ -160,11 +164,15 @@ fun CreateEditGroupDialog(
                 OutlinedTextField(
                     value = tripName,
                     onValueChange = {
-                        tripName = it
+                        tripName = TripNameFormatter.capitalizeWords(it)
                         errorMessage = null
                     },
                     label = { Text("Trip name") },
-                    placeholder = { Text("Weekend in Lisbon, Alps Ski…") },
+                    placeholder = { Text("Weekend In Lisbon, Alps Ski…") },
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Words,
+                        imeAction = ImeAction.Done
+                    ),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -278,7 +286,7 @@ fun CreateEditGroupDialog(
                             }
                             onSave(
                                 editingGroup?.id,
-                                tripName.trim(),
+                                TripNameFormatter.capitalizeWords(tripName.trim()),
                                 selectedCurrency,
                                 simplifyDebts,
                                 customPhotoPath
