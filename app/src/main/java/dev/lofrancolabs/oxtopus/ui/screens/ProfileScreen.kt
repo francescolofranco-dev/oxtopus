@@ -119,6 +119,11 @@ fun ProfileScreen(
                         style = MaterialTheme.typography.titleMedium,
                         color = c.ink
                     )
+                    Text(
+                        text = prefs.userEmail.ifBlank { "Tap to edit profile & email" },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.muted
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         SoftPillBadge(
                             text = if (prefs.avatarPhotoPath == null) "Upload photo" else "Change photo",

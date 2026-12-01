@@ -307,6 +307,7 @@ class ShareMigoRepository(
             UserPreferencesEntity(
                 id = 1,
                 userName = trimmedName,
+                userEmail = preferences.userEmail.trim(),
                 currencyCode = existingPrefs?.currencyCode ?: "EUR",
                 themeMode = preferences.themeMode.name,
                 simplifyDebts = preferences.simplifyDebts,
@@ -321,6 +322,7 @@ class ShareMigoRepository(
             if (entity == null) return UserPreferences()
             return UserPreferences(
                 userName = entity.userName,
+                userEmail = entity.userEmail,
                 avatarPhotoPath = entity.avatarPhotoPath,
                 themeMode = ThemeMode.fromName(entity.themeMode),
                 simplifyDebts = entity.simplifyDebts,

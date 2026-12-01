@@ -123,6 +123,7 @@ data class Member(
 
 data class UserPreferences(
     val userName: String = "You",
+    val userEmail: String = "",
     val avatarPhotoPath: String? = null,
     val themeMode: ThemeMode = ThemeMode.LIGHT,
     val simplifyDebts: Boolean = true,

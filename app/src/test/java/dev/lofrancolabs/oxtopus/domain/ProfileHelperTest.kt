@@ -1,0 +1,111 @@
+package dev.lofrancolabs.oxtopus.domain
+
+import dev.lofrancolabs.oxtopus.model.CurrencyOption
+import dev.lofrancolabs.oxtopus.model.GroupSummary
+import dev.lofrancolabs.oxtopus.model.GroupThemeColor
+import dev.lofrancolabs.oxtopus.model.IconKey
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class ProfileHelperTest {
+
+    private fun trip(
+        id: Long,
+        currency: CurrencyOption = CurrencyOption.EUR,
+        youPaidCents: Long = 0L,
+        balanceCents: Long = 0L
+    ): GroupSummary = GroupSummary(
+        id = id,
+        name = "Trip $id",
+        icon = IconKey.PLANE,
+        colorTheme = GroupThemeColor.MINT,
+        members = emptyList(),
+        currentUserBalanceCents = balanceCents,
+        expenseCount = 1,
+        currency = currency,
+        youPaidCents = youPaidCents
+    )
+
+    @Test
+    fun validateOptionalEmail_allowsBlankAndValidEmails() {
+        assertNull(ProfileHelper.validateOptionalEmail(""))
+        assertNull(ProfileHelper.validateOptionalEmail("   "))
+        assertNull(ProfileHelper.validateOptionalEmail("francesco@example.com"))
+        assertNull(ProfileHelper.validateOptionalEmail("  user.name+trip@domain.co.uk  "))
+    }
+
+    @Test
+    fun validateOptionalEmail_rejectsMalformedEmails() {
+        assertEquals("Enter a valid email address", ProfileHelper.validateOptionalEmail("francesco"))
+        assertEquals("Enter a valid email address", ProfileHelper.validateOptionalEmail("user@"))
+        assertEquals("Enter a valid email address", ProfileHelper.validateOptionalEmail("@domain.com"))
+        assertEquals("Enter a valid email address", ProfileHelper.validateOptionalEmail("user@domain"))
+        assertEquals("Enter a valid email address", ProfileHelper.validateOptionalEmail("user name@domain.com"))
+    }
+
+    @Test
+    fun computeSelfStats_emptyTrips() {
+        val stats = ProfileHelper.computeSelfStats(emptyList())
+        assertEquals(0, stats.tripCount)
+        assertEquals("€0.00", stats.paidValue)
+        assertEquals("Paid", stats.paidLabel)
+        assertEquals("Even", stats.netValue)
+        assertEquals("Net", stats.netLabel)
+        assertEquals(0, stats.netSign)
+    }
+
+    @Test
+    fun computeSelfStats_singleCurrencyPositiveAndNegative() {
+        val positive = ProfileHelper.computeSelfStats(
+            listOf(
+                trip(1L, CurrencyOption.EUR, youPaidCents = 12000L, balanceCents = 4250L),
+                trip(2L, CurrencyOption.EUR, youPaidCents = 8000L, balanceCents = -1000L)
+            )
+        )
+        assertEquals(2, positive.tripCount)
+        assertEquals("€200.00", positive.paidValue)
+        assertEquals("Paid", positive.paidLabel)
+        assertEquals("+€32.50", positive.netValue)
+        assertEquals("Net", positive.netLabel)
+        assertEquals(1, positive.netSign)
+
+        val negative = ProfileHelper.computeSelfStats(
+            listOf(
+                trip(1L, CurrencyOption.USD, youPaidCents = 5000L, balanceCents = -2500L)
+            )
+        )
+        assertEquals(1, negative.tripCount)
+        assertEquals("$50.00", negative.paidValue)
+        assertEquals("Paid", negative.paidLabel)
+        assertEquals("−$25.00", negative.netValue)
+        assertEquals("Net", negative.netLabel)
+        assertEquals(-1, negative.netSign)
+
+        val even = ProfileHelper.computeSelfStats(
+            listOf(
+                trip(1L, CurrencyOption.EUR, youPaidCents = 5000L, balanceCents = 1500L),
+                trip(2L, CurrencyOption.EUR, youPaidCents = 2500L, balanceCents = -1500L)
+            )
+        )
+        assertEquals("€75.00", even.paidValue)
+        assertEquals("Even", even.netValue)
+        assertEquals(0, even.netSign)
+    }
+
+    @Test
+    fun computeSelfStats_multiCurrencyPicksDominantWithoutMixingSums() {
+        val stats = ProfileHelper.computeSelfStats(
+            listOf(
+                trip(1L, CurrencyOption.EUR, youPaidCents = 20000L, balanceCents = 3000L),
+                trip(2L, CurrencyOption.USD, youPaidCents = 50000L, balanceCents = -8500L)
+            )
+        )
+        assertEquals(2, stats.tripCount)
+        assertEquals("$500.00", stats.paidValue)
+        assertEquals("Paid (USD)", stats.paidLabel)
+        assertEquals("−$85.00", stats.netValue)
+        assertEquals("Net (USD)", stats.netLabel)
+        assertEquals(-1, stats.netSign)
+    }
+}

@@ -53,7 +53,6 @@ import dev.lofrancolabs.oxtopus.ui.components.TopBrandBar
 import dev.lofrancolabs.oxtopus.ui.dialogs.CreateEditGroupDialog
 import dev.lofrancolabs.oxtopus.ui.dialogs.ExpenseDetailDialog
 import dev.lofrancolabs.oxtopus.ui.dialogs.JoinTripLinkDialog
-import dev.lofrancolabs.oxtopus.ui.dialogs.MemberProfileDialog
 import dev.lofrancolabs.oxtopus.ui.dialogs.PhotoCropAndPreviewDialog
 import dev.lofrancolabs.oxtopus.ui.dialogs.PhotoCropShape
 import dev.lofrancolabs.oxtopus.ui.dialogs.SettleUpDialog
@@ -62,6 +61,7 @@ import dev.lofrancolabs.oxtopus.ui.icons.ShareMigoIcons
 import dev.lofrancolabs.oxtopus.ui.screens.AddEditExpenseScreen
 import dev.lofrancolabs.oxtopus.ui.screens.EditTripScreen
 import dev.lofrancolabs.oxtopus.ui.screens.HomeScreen
+import dev.lofrancolabs.oxtopus.ui.screens.MemberProfileScreen
 import dev.lofrancolabs.oxtopus.ui.screens.ProfileScreen
 import dev.lofrancolabs.oxtopus.ui.screens.TripDetailScreen
 import dev.lofrancolabs.oxtopus.ui.screens.TripSettingsScreen
@@ -79,6 +79,7 @@ fun ShareMigoApp(
     var selectedTripId by remember { mutableStateOf<Long?>(null) }
     var showTripSettings by remember { mutableStateOf(false) }
     var showEditTripScreen by remember { mutableStateOf(false) }
+    var viewingProfileTarget by remember { mutableStateOf<Pair<Member, Long?>?>(null) }
 
     var showExpenseScreen by remember { mutableStateOf(false) }
     var expenseInitialGroupId by remember { mutableStateOf<Long?>(null) }
@@ -87,6 +88,7 @@ fun ShareMigoApp(
     val isDarkHeroScreen = uiState.isLoaded &&
         !showExpenseScreen &&
         !showEditTripScreen &&
+        viewingProfileTarget == null &&
         currentTab == MainTab.HOME &&
         selectedTripId != null &&
         !showTripSettings &&
@@ -127,7 +129,6 @@ fun ShareMigoApp(
         var joinInitialPayload by remember { mutableStateOf<SharedTripPayload?>(null) }
         var joinInitialError by remember { mutableStateOf<String?>(null) }
 
-        var viewingProfileTarget by remember { mutableStateOf<Pair<Member, Long?>?>(null) }
         var pendingSelfPhotoCropUri by remember { mutableStateOf<Uri?>(null) }
 
         val selfPhotoPickerLauncher = rememberLauncherForActivityResult(
@@ -139,7 +140,7 @@ fun ShareMigoApp(
         }
 
         BackHandler(
-            enabled = !showExpenseScreen && !showEditTripScreen && (showTripSettings || selectedTripId != null || currentTab != MainTab.HOME)
+            enabled = !showExpenseScreen && !showEditTripScreen && viewingProfileTarget == null && (showTripSettings || selectedTripId != null || currentTab != MainTab.HOME)
         ) {
             when {
                 currentTab == MainTab.HOME && showTripSettings -> showTripSettings = false
@@ -468,6 +469,69 @@ fun ShareMigoApp(
                 }
             )
         }
+
+        viewingProfileTarget?.let { (targetMember, contextTripId) ->
+            val liveMember = uiState.allMembers.firstOrNull { it.id == targetMember.id } ?: targetMember
+            val contextDetail = contextTripId?.let { uiState.groupDetails[it] }
+            val contextTrip = contextDetail?.summary
+            val isSelf = liveMember.isCurrentUser || (
+                contextTrip != null &&
+                    liveMember.id == contextTrip.identityMemberId &&
+                    liveMember.name.equals(uiState.preferences.userName, ignoreCase = true)
+                )
+            MemberProfileScreen(
+                member = liveMember,
+                isSelf = isSelf,
+                userEmail = uiState.preferences.userEmail,
+                contextTripDetail = contextDetail,
+                allTrips = uiState.groups,
+                onDismiss = { viewingProfileTarget = null },
+                onOpenTrip = { tripId ->
+                    viewingProfileTarget = null
+                    selectedTripId = tripId
+                    currentTab = MainTab.HOME
+                },
+                onSettleWithMember = { tripId, transfer ->
+                    viewingProfileTarget = null
+                    settleInitialGroupId = tripId
+                    settleInitialTransfer = transfer
+                    showSettleDialog = true
+                },
+                onPickNewSelfPhoto = if (isSelf) {
+                    {
+                        selfPhotoPickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    }
+                } else {
+                    null
+                },
+                onRemoveSelfPhoto = if (isSelf) {
+                    {
+                        val previousPath = uiState.preferences.avatarPhotoPath
+                        viewModel.updateAvatarPhoto(null)
+                        PhotoStorageHelper.deletePhotoIfInternal(context, previousPath)
+                    }
+                } else {
+                    null
+                },
+                onSaveSelfProfile = if (isSelf) {
+                    { updatedName, updatedEmail ->
+                        viewModel.updateUserProfile(updatedName, updatedEmail)
+                    }
+                } else {
+                    null
+                },
+                onRemoveFromTrip = if (!isSelf && contextDetail != null) {
+                    {
+                        viewModel.removeMemberFromTrip(contextDetail.summary.id, liveMember.id)
+                        viewingProfileTarget = null
+                    }
+                } else {
+                    null
+                }
+            )
+        }
         }
 
         if (showGroupDialog) {
@@ -580,66 +644,6 @@ fun ShareMigoApp(
                 onClickMember = { member ->
                     selectedActivityDetail = null
                     viewingProfileTarget = member to liveDetail.groupId
-                }
-            )
-        }
-
-        viewingProfileTarget?.let { (targetMember, contextTripId) ->
-            val liveMember = uiState.allMembers.firstOrNull { it.id == targetMember.id } ?: targetMember
-            val contextDetail = contextTripId?.let { uiState.groupDetails[it] }
-            val contextTrip = contextDetail?.summary
-            val isSelf = liveMember.isCurrentUser || (
-                contextTrip != null &&
-                    liveMember.id == contextTrip.identityMemberId &&
-                    liveMember.name.equals(uiState.preferences.userName, ignoreCase = true)
-                )
-            MemberProfileDialog(
-                member = liveMember,
-                isSelf = isSelf,
-                contextTripDetail = contextDetail,
-                allTrips = uiState.groups,
-                onDismiss = { viewingProfileTarget = null },
-                onOpenTrip = { tripId ->
-                    viewingProfileTarget = null
-                    selectedTripId = tripId
-                    currentTab = MainTab.HOME
-                },
-                onSettleWithMember = { tripId, transfer ->
-                    viewingProfileTarget = null
-                    settleInitialGroupId = tripId
-                    settleInitialTransfer = transfer
-                    showSettleDialog = true
-                },
-                onPickNewSelfPhoto = if (isSelf) {
-                    {
-                        selfPhotoPickerLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        )
-                    }
-                } else {
-                    null
-                },
-                onRemoveSelfPhoto = if (isSelf) {
-                    {
-                        val previousPath = uiState.preferences.avatarPhotoPath
-                        viewModel.updateAvatarPhoto(null)
-                        PhotoStorageHelper.deletePhotoIfInternal(context, previousPath)
-                    }
-                } else {
-                    null
-                },
-                onUpdateSelfName = if (isSelf) {
-                    { updatedName -> viewModel.updateUserName(updatedName) }
-                } else {
-                    null
-                },
-                onRemoveFromTrip = if (!isSelf && contextDetail != null) {
-                    {
-                        viewModel.removeMemberFromTrip(contextDetail.summary.id, liveMember.id)
-                        viewingProfileTarget = null
-                    }
-                } else {
-                    null
                 }
             )
         }

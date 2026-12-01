@@ -119,6 +119,7 @@ data class ExpenseSplitEntity(
 data class UserPreferencesEntity(
     @PrimaryKey val id: Int = 1,
     val userName: String = "You",
+    val userEmail: String = "",
     val currencyCode: String = "EUR",
     val themeMode: String = "LIGHT",
     val simplifyDebts: Boolean = true,
