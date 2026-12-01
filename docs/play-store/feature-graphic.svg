@@ -4,12 +4,12 @@
       <stop offset="0%" stop-color="#0C1712"/>
       <stop offset="100%" stop-color="#13261C"/>
     </linearGradient>
-    <radialGradient id="glow" cx="0.35" cy="0.5" r="0.48">
+    <radialGradient id="glow" cx="0.312" cy="0.5" r="0.48">
       <stop offset="0%" stop-color="#2EA065" stop-opacity="0.18"/>
       <stop offset="100%" stop-color="#2EA065" stop-opacity="0"/>
     </radialGradient>
     <clipPath id="icon-clip">
-      <rect x="252" y="144" width="212" height="212" rx="46"/>
+      <rect x="214" y="144" width="212" height="212" rx="46"/>
     </clipPath>
     <filter id="icon-shadow" x="-15%" y="-15%" width="140%" height="145%">
       <feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#000000" flood-opacity="0.48"/>
@@ -19,8 +19,8 @@
   <rect width="1024" height="500" fill="url(#glow)"/>
   <g filter="url(#icon-shadow)">
     <g clip-path="url(#icon-clip)">
-      <rect x="252" y="144" width="212" height="212" fill="#22754A"/>
-      <g transform="translate(252 144) scale(2.789474) translate(-16 -16)">
+      <rect x="214" y="144" width="212" height="212" fill="#22754A"/>
+      <g transform="translate(214 144) scale(2.789474) translate(-16 -16)">
     <path fill="#E2F3E8" d="M35 48.5a19 19 0 0 1 38 0c0 8.5-6.5 13.5-19 13.5S35 57 35 48.5Z"/>
     <rect x="44.8" y="43.5" width="4.6" height="8.2" rx="2.3" fill="#22754A"/>
     <rect x="58.6" y="43.5" width="4.6" height="8.2" rx="2.3" fill="#22754A"/>
@@ -32,11 +32,11 @@
     </g>
       </g>
     </g>
-    <rect x="252.75" y="144.75" width="210.5" height="210.5" rx="45.25" fill="none" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="1.5"/>
+    <rect x="214.75" y="144.75" width="210.5" height="210.5" rx="45.25" fill="none" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="1.5"/>
   </g>
   <g font-family="Avenir Next, Helvetica Neue, Arial, sans-serif">
-    <text x="512" y="224" fill="#F2F8F4" font-size="60" font-weight="700" letter-spacing="-1.2">Oxtopus</text>
-    <text x="512" y="270" fill="#56DC93" font-size="24" font-weight="600" letter-spacing="-0.2">Good times. Fair shares.</text>
-    <text x="512" y="306" fill="#93B0A0" font-size="18.5" font-weight="500">Split group expenses via link</text>
+    <text x="474" y="224" fill="#F2F8F4" font-size="60" font-weight="700" letter-spacing="-1.2">Oxtopus</text>
+    <text x="474" y="270" fill="#56DC93" font-size="24" font-weight="600" letter-spacing="-0.2">Good times. Fair shares.</text>
+    <text x="474" y="306" fill="#93B0A0" font-size="18.5" font-weight="500">Split group expenses via link</text>
   </g>
 </svg>
