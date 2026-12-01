@@ -14,10 +14,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,6 +62,7 @@ fun ExpenseDetailDialog(
     val formattedDate = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
         .format(Date(item.createdAtEpochMs))
     var showReceiptLightbox by remember(item.receiptPhotoPath) { mutableStateOf(false) }
+    var showDeleteConfirmDialog by remember(item.id) { mutableStateOf(false) }
     val receiptBitmap = rememberLocalPhotoBitmap(item.receiptPhotoPath)
 
     Dialog(
@@ -245,7 +248,7 @@ fun ExpenseDetailDialog(
                         text = "Delete",
                         icon = ShareMigoIcons.Trash,
                         isSecondary = true,
-                        onClick = onDelete,
+                        onClick = { showDeleteConfirmDialog = true },
                         modifier = Modifier.weight(1f)
                     )
                     if (!item.isSettlement) {
@@ -272,6 +275,42 @@ fun ExpenseDetailDialog(
             receiptPhotoPath = item.receiptPhotoPath,
             title = item.description,
             onDismiss = { showReceiptLightbox = false }
+        )
+    }
+
+    if (showDeleteConfirmDialog) {
+        val itemLabel = if (item.isSettlement) "settlement" else "expense"
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirmDialog = false },
+            containerColor = c.card,
+            title = {
+                Text(
+                    text = if (item.isSettlement) "Delete settlement?" else "Delete expense?",
+                    color = c.ink,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = "Delete \"${item.description}\" (${CurrencyFormatter.format(item.totalAmountCents, currency)})? This $itemLabel will be permanently removed and balances will be updated.",
+                    color = c.muted
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDeleteConfirmDialog = false
+                        onDelete()
+                    }
+                ) {
+                    Text("Delete", color = c.debt, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirmDialog = false }) {
+                    Text("Cancel", color = c.muted)
+                }
+            }
         )
     }
 }

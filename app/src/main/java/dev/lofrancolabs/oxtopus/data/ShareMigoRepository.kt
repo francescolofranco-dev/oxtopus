@@ -186,29 +186,6 @@ class ShareMigoRepository(
         dao.removeMemberFromGroup(groupId, memberId)
     }
 
-    suspend fun addNewMemberToGroup(
-        groupId: Long,
-        name: String,
-        avatarColor: GroupThemeColor
-    ) = database.withTransaction {
-        val memberId = dao.insertMember(
-            MemberEntity(
-                name = name.trim(),
-                isCurrentUser = false,
-                avatarColorKey = avatarColor.name
-            )
-        )
-        dao.insertGroupMemberCrossRef(
-            GroupMemberCrossRef(groupId = groupId, memberId = memberId)
-        )
-    }
-
-    suspend fun addExistingMemberToGroup(groupId: Long, memberId: Long) {
-        dao.insertGroupMemberCrossRef(
-            GroupMemberCrossRef(groupId = groupId, memberId = memberId)
-        )
-    }
-
     suspend fun leaveGroup(groupId: Long) {
         dao.deleteGroupById(groupId)
     }

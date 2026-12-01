@@ -341,19 +341,6 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun addNewMemberToTrip(groupId: Long, name: String, avatarColor: GroupThemeColor) {
-        if (name.isBlank()) return
-        viewModelScope.launch {
-            repository.addNewMemberToGroup(groupId, name, avatarColor)
-        }
-    }
-
-    fun addExistingMemberToTrip(groupId: Long, memberId: Long) {
-        viewModelScope.launch {
-            repository.addExistingMemberToGroup(groupId, memberId)
-        }
-    }
-
     fun leaveGroup(groupId: Long) {
         viewModelScope.launch {
             val detail = uiState.value.groupDetails[groupId] ?: return@launch

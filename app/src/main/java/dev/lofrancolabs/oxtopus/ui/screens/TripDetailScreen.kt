@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -81,7 +80,6 @@ fun TripDetailScreen(
     val c = ShareMigoTheme.colors
     val trip = detail.summary
     val currency = trip.currency
-    var showTripPhotoLightbox by remember { mutableStateOf(false) }
     var showTotalsDialog by remember { mutableStateOf(false) }
     var showMembersDialog by remember { mutableStateOf(false) }
     val tripPhotoBitmap = rememberLocalPhotoBitmap(trip.customPhotoPath)
@@ -100,13 +98,6 @@ fun TripDetailScreen(
                             Color(0xFF133323)
                         )
                     )
-                )
-                .then(
-                    if (tripPhotoBitmap != null) {
-                        Modifier.clickable { showTripPhotoLightbox = true }
-                    } else {
-                        Modifier
-                    }
                 )
         ) {
             if (tripPhotoBitmap != null) {
@@ -468,61 +459,6 @@ fun TripDetailScreen(
                 onClickMember(member)
             }
         )
-    }
-
-    if (showTripPhotoLightbox && tripPhotoBitmap != null) {
-        Dialog(
-            onDismissRequest = { showTripPhotoLightbox = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
-        ) {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-                shape = RoundedCornerShape(26.dp),
-                color = c.card
-            ) {
-                Column(
-                    modifier = Modifier.padding(20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    Text(
-                        text = trip.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = c.ink
-                    )
-                    Image(
-                        bitmap = tripPhotoBitmap,
-                        contentDescription = "${trip.name} cover photo",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(1.6f)
-                            .clip(RoundedCornerShape(20.dp))
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        ShareMigoButton(
-                            text = "Trip settings",
-                            isSecondary = true,
-                            onClick = {
-                                showTripPhotoLightbox = false
-                                onOpenTripSettings()
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-                        ShareMigoButton(
-                            text = "Close",
-                            onClick = { showTripPhotoLightbox = false },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-            }
-        }
     }
 }
 

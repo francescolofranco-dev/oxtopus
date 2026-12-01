@@ -5,8 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,15 +13,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -42,24 +36,18 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import dev.lofrancolabs.oxtopus.domain.CurrencyFormatter
 import dev.lofrancolabs.oxtopus.domain.TripActionCheck
 import dev.lofrancolabs.oxtopus.domain.TripAdminRules
 import dev.lofrancolabs.oxtopus.model.CurrencyOption
 import dev.lofrancolabs.oxtopus.model.GroupDetailUiModel
-import dev.lofrancolabs.oxtopus.model.GroupThemeColor
 import dev.lofrancolabs.oxtopus.model.Member
 import dev.lofrancolabs.oxtopus.ui.components.CategoryTile
 import dev.lofrancolabs.oxtopus.ui.components.MemberAvatar
-import dev.lofrancolabs.oxtopus.ui.components.ShareMigoButton
-import dev.lofrancolabs.oxtopus.ui.components.SoftPillBadge
 import dev.lofrancolabs.oxtopus.ui.dialogs.EditTripDetailsDialog
 import dev.lofrancolabs.oxtopus.ui.icons.ShareMigoIcons
 import dev.lofrancolabs.oxtopus.ui.theme.ShareMigoTheme
@@ -67,11 +55,8 @@ import dev.lofrancolabs.oxtopus.ui.theme.ShareMigoTheme
 @Composable
 fun TripSettingsScreen(
     detail: GroupDetailUiModel,
-    allMembers: List<Member>,
     onBack: () -> Unit,
     onSaveTripDetails: (name: String, currency: CurrencyOption, customPhotoPath: String?) -> Unit,
-    onAddNewMember: (name: String, avatarColor: GroupThemeColor) -> Unit,
-    onAddExistingMember: (Long) -> Unit,
     onInviteViaLink: () -> Unit,
     onClickMember: (Member) -> Unit,
     onToggleSimplifyDebts: (Boolean) -> Unit,
@@ -85,7 +70,6 @@ fun TripSettingsScreen(
     val currency = trip.currency
 
     var showEditDetailsDialog by remember { mutableStateOf(false) }
-    var showAddPeopleDialog by remember { mutableStateOf(false) }
     var showLearnMoreDialog by remember { mutableStateOf(false) }
     var showSwitchIdentityDialog by remember { mutableStateOf(false) }
     var showLeaveConfirmDialog by remember { mutableStateOf(false) }
@@ -104,11 +88,6 @@ fun TripSettingsScreen(
             .filterNot { it.isSettlement }
             .groupingBy { it.paidByMemberId }
             .eachCount()
-    }
-
-    val addableExistingMembers = remember(allMembers, trip.members) {
-        val currentIds = trip.members.map { it.id }.toSet()
-        allMembers.filter { it.id !in currentIds }
     }
 
     Column(
@@ -206,14 +185,6 @@ fun TripSettingsScreen(
             fontWeight = FontWeight.SemiBold,
             color = c.muted,
             modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)
-        )
-
-        SettingsActionRow(
-            icon = ShareMigoIcons.UserPlus,
-            iconTint = c.ink,
-            label = "Add people to trip",
-            labelColor = c.ink,
-            onClick = { showAddPeopleDialog = true }
         )
 
         SettingsActionRow(
@@ -432,23 +403,6 @@ fun TripSettingsScreen(
         )
     }
 
-    if (showAddPeopleDialog) {
-        AddPeopleToTripDialog(
-            tripName = trip.name,
-            existingMemberNames = trip.members.map { it.name },
-            addableExistingMembers = addableExistingMembers,
-            onDismiss = { showAddPeopleDialog = false },
-            onAddNewMember = { name, color ->
-                onAddNewMember(name, color)
-                showAddPeopleDialog = false
-            },
-            onAddExistingMember = { memberId ->
-                onAddExistingMember(memberId)
-                showAddPeopleDialog = false
-            }
-        )
-    }
-
     if (showLearnMoreDialog) {
         AlertDialog(
             onDismissRequest = { showLearnMoreDialog = false },
@@ -657,153 +611,5 @@ private fun SettingsActionRow(
             fontWeight = FontWeight.Medium,
             color = labelColor
         )
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun AddPeopleToTripDialog(
-    tripName: String,
-    existingMemberNames: List<String>,
-    addableExistingMembers: List<Member>,
-    onDismiss: () -> Unit,
-    onAddNewMember: (name: String, avatarColor: GroupThemeColor) -> Unit,
-    onAddExistingMember: (Long) -> Unit
-) {
-    val c = ShareMigoTheme.colors
-    var personName by remember { mutableStateOf("") }
-    var selectedColor by remember { mutableStateOf(GroupThemeColor.MINT) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 24.dp),
-            shape = RoundedCornerShape(24.dp),
-            color = c.card
-        ) {
-            Column(
-                modifier = Modifier
-                    .verticalScroll(rememberScrollState())
-                    .padding(20.dp)
-            ) {
-                Text(
-                    text = "Add people to $tripName",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = c.ink
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Add someone directly to split expenses with them.",
-                    fontSize = 13.sp,
-                    color = c.muted
-                )
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                OutlinedTextField(
-                    value = personName,
-                    onValueChange = {
-                        personName = it
-                        errorMessage = null
-                    },
-                    label = { Text("Person's name") },
-                    placeholder = { Text("Karina, Alex…") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Text(
-                    text = "Avatar color",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = c.muted
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    GroupThemeColor.entries.forEach { color ->
-                        val selected = color == selectedColor
-                        SoftPillBadge(
-                            text = color.label,
-                            containerColor = if (selected) c.primary else c.bg,
-                            contentColor = if (selected) c.onPrimary else c.ink,
-                            onClick = { selectedColor = color }
-                        )
-                    }
-                }
-
-                if (addableExistingMembers.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Text(
-                        text = "From your other trips",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = c.muted
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        addableExistingMembers.forEach { member ->
-                            SoftPillBadge(
-                                text = "+ ${member.name}",
-                                containerColor = c.mint,
-                                contentColor = c.primary,
-                                onClick = { onAddExistingMember(member.id) }
-                            )
-                        }
-                    }
-                }
-
-                if (errorMessage != null) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = errorMessage!!,
-                        fontSize = 12.sp,
-                        color = c.debt,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(18.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    ShareMigoButton(
-                        text = "Cancel",
-                        isSecondary = true,
-                        onClick = onDismiss,
-                        modifier = Modifier.weight(1f)
-                    )
-                    ShareMigoButton(
-                        text = "Add person",
-                        onClick = {
-                            val trimmed = personName.trim()
-                            when {
-                                trimmed.isEmpty() -> errorMessage = "Enter a name."
-                                existingMemberNames.any { it.equals(trimmed, ignoreCase = true) } -> {
-                                    errorMessage = "$trimmed is already in this trip."
-                                }
-                                else -> onAddNewMember(trimmed, selectedColor)
-                            }
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-        }
     }
 }

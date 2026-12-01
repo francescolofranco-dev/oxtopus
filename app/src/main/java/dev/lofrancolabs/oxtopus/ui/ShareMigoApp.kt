@@ -216,7 +216,6 @@ fun ShareMigoApp(
                     ) {
                         TripSettingsScreen(
                             detail = selectedDetail,
-                            allMembers = uiState.allMembers,
                             onBack = { showTripSettings = false },
                             onSaveTripDetails = { name, currency, customPhotoPath ->
                                 viewModel.saveGroup(
@@ -226,12 +225,6 @@ fun ShareMigoApp(
                                     simplifyDebts = selectedDetail.summary.simplifyDebts,
                                     customPhotoPath = customPhotoPath
                                 )
-                            },
-                            onAddNewMember = { name, color ->
-                                viewModel.addNewMemberToTrip(selectedDetail.summary.id, name, color)
-                            },
-                            onAddExistingMember = { memberId ->
-                                viewModel.addExistingMemberToTrip(selectedDetail.summary.id, memberId)
                             },
                             onInviteViaLink = {
                                 shareTripPayload = viewModel.generateSharePayload(selectedDetail.summary.id)
