@@ -468,6 +468,11 @@ fun ShareMigoApp(
                 groupDetails = uiState.groupDetails.values.toList(),
                 initialGroupId = settleInitialGroupId,
                 initialTransfer = settleInitialTransfer,
+                onInviteFriends = { groupId ->
+                    showSettleDialog = false
+                    settleInitialTransfer = null
+                    shareTripPayload = viewModel.generateSharePayload(groupId)
+                },
                 onDismiss = {
                     showSettleDialog = false
                     settleInitialTransfer = null

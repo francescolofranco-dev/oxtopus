@@ -41,6 +41,7 @@ import dev.lofrancolabs.oxtopus.model.GroupDetailUiModel
 import dev.lofrancolabs.oxtopus.model.SuggestedTransfer
 import dev.lofrancolabs.oxtopus.ui.components.ShareMigoButton
 import dev.lofrancolabs.oxtopus.ui.components.SoftPillBadge
+import dev.lofrancolabs.oxtopus.ui.icons.ShareMigoIcons
 import dev.lofrancolabs.oxtopus.ui.theme.ShareMigoTheme
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -49,6 +50,7 @@ fun SettleUpDialog(
     groupDetails: List<GroupDetailUiModel>,
     initialGroupId: Long? = null,
     initialTransfer: SuggestedTransfer? = null,
+    onInviteFriends: ((Long) -> Unit)? = null,
     onDismiss: () -> Unit,
     onConfirmSettlement: (
         groupId: Long,
@@ -67,6 +69,7 @@ fun SettleUpDialog(
     val activeDetail = groupDetails.firstOrNull { it.summary.id == selectedGroupId } ?: initialDetail
     val currency = activeDetail.summary.currency
     val members = activeDetail.summary.members
+    val isSoloTrip = members.size <= 1
     val groupSelfId = activeDetail.summary.identityMemberId
 
     val defaultTransfer = initialTransfer ?: activeDetail.suggestedTransfers.firstOrNull { it.involvesCurrentUser }
@@ -169,31 +172,8 @@ fun SettleUpDialog(
                     }
                 }
 
-                if (activeDetail.suggestedTransfers.isNotEmpty()) {
+                if (isSoloTrip) {
                     Spacer(modifier = Modifier.height(12.dp))
-                    Text("Suggested balances", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.muted)
-                    Spacer(modifier = Modifier.height(6.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        activeDetail.suggestedTransfers.forEach { transfer ->
-                            val isSelected = payerId == transfer.fromMemberId && receiverId == transfer.toMemberId
-                            SoftPillBadge(
-                                text = "${transfer.fromMemberName.substringBefore(' ')} → ${transfer.toMemberName.substringBefore(' ')} (${CurrencyFormatter.format(transfer.amountCents, currency)})",
-                                containerColor = if (isSelected) c.mint else c.bg,
-                                contentColor = if (isSelected) c.primary else c.muted,
-                                onClick = {
-                                    payerId = transfer.fromMemberId
-                                    receiverId = transfer.toMemberId
-                                    amountText = CurrencyFormatter.centsToInputString(transfer.amountCents, currency)
-                                    errorMessage = null
-                                }
-                            )
-                        }
-                    }
-                } else {
-                    Spacer(modifier = Modifier.height(10.dp))
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = c.bg,
@@ -201,162 +181,226 @@ fun SettleUpDialog(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "This trip is already settled. You can still record a custom payment below.",
+                            text = "You're the only person in this trip. Invite friends first so you can split expenses and record settlements.",
                             style = MaterialTheme.typography.bodySmall,
                             color = c.muted,
                             modifier = Modifier.padding(12.dp)
                         )
                     }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                val payerMember = members.firstOrNull { it.id == payerId }
-                ExposedDropdownMenuBox(
-                    expanded = payerMenuExpanded,
-                    onExpandedChange = { payerMenuExpanded = !payerMenuExpanded }
-                ) {
-                    OutlinedTextField(
-                        value = if (payerMember?.id == groupSelfId) "You (${payerMember.name})" else payerMember?.name.orEmpty(),
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text("Who paid") },
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = payerMenuExpanded) },
-                        modifier = Modifier
-                            .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
-                            .fillMaxWidth()
-                    )
-                    ExposedDropdownMenu(
-                        expanded = payerMenuExpanded,
-                        onDismissRequest = { payerMenuExpanded = false }
+                    Spacer(modifier = Modifier.height(18.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        members.forEach { member ->
-                            DropdownMenuItem(
-                                text = { Text(if (member.id == groupSelfId) "You (${member.name})" else member.name) },
-                                onClick = {
-                                    payerId = member.id
-                                    if (receiverId == payerId) {
-                                        receiverId = members.firstOrNull { it.id != payerId }?.id ?: payerId
+                        ShareMigoButton(
+                            text = "Close",
+                            isSecondary = true,
+                            onClick = onDismiss,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (onInviteFriends != null) {
+                            ShareMigoButton(
+                                text = "Invite friends",
+                                icon = ShareMigoIcons.Share,
+                                onClick = { onInviteFriends(activeDetail.summary.id) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                } else {
+                    if (activeDetail.suggestedTransfers.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text("Suggested balances", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.muted)
+                        Spacer(modifier = Modifier.height(6.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            activeDetail.suggestedTransfers.forEach { transfer ->
+                                val isSelected = payerId == transfer.fromMemberId && receiverId == transfer.toMemberId
+                                SoftPillBadge(
+                                    text = "${transfer.fromMemberName.substringBefore(' ')} → ${transfer.toMemberName.substringBefore(' ')} (${CurrencyFormatter.format(transfer.amountCents, currency)})",
+                                    containerColor = if (isSelected) c.mint else c.bg,
+                                    contentColor = if (isSelected) c.primary else c.muted,
+                                    onClick = {
+                                        payerId = transfer.fromMemberId
+                                        receiverId = transfer.toMemberId
+                                        amountText = CurrencyFormatter.centsToInputString(transfer.amountCents, currency)
+                                        errorMessage = null
                                     }
-                                    payerMenuExpanded = false
-                                }
+                                )
+                            }
+                        }
+                    } else {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = c.bg,
+                            border = BorderStroke(1.dp, c.line),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = if (activeDetail.summary.expenseCount == 0) {
+                                    "No expenses in this trip yet. You can still record a manual payment below."
+                                } else {
+                                    "This trip is already settled. You can still record a custom payment below."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = c.muted,
+                                modifier = Modifier.padding(12.dp)
                             )
                         }
                     }
-                }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
-                val receiverMember = members.firstOrNull { it.id == receiverId }
-                ExposedDropdownMenuBox(
-                    expanded = receiverMenuExpanded,
-                    onExpandedChange = { receiverMenuExpanded = !receiverMenuExpanded }
-                ) {
-                    OutlinedTextField(
-                        value = if (receiverMember?.id == groupSelfId) "You (${receiverMember.name})" else receiverMember?.name.orEmpty(),
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text("Paid to") },
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = receiverMenuExpanded) },
-                        modifier = Modifier
-                            .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
-                            .fillMaxWidth()
-                    )
-                    ExposedDropdownMenu(
-                        expanded = receiverMenuExpanded,
-                        onDismissRequest = { receiverMenuExpanded = false }
+                    val payerMember = members.firstOrNull { it.id == payerId }
+                    ExposedDropdownMenuBox(
+                        expanded = payerMenuExpanded,
+                        onExpandedChange = { payerMenuExpanded = !payerMenuExpanded }
                     ) {
-                        members.forEach { member ->
-                            DropdownMenuItem(
-                                text = { Text(if (member.id == groupSelfId) "You (${member.name})" else member.name) },
-                                onClick = {
-                                    receiverId = member.id
-                                    receiverMenuExpanded = false
-                                }
-                            )
+                        OutlinedTextField(
+                            value = if (payerMember?.id == groupSelfId) "You (${payerMember.name})" else payerMember?.name.orEmpty(),
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Who paid") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = payerMenuExpanded) },
+                            modifier = Modifier
+                                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
+                                .fillMaxWidth()
+                        )
+                        ExposedDropdownMenu(
+                            expanded = payerMenuExpanded,
+                            onDismissRequest = { payerMenuExpanded = false }
+                        ) {
+                            members.forEach { member ->
+                                DropdownMenuItem(
+                                    text = { Text(if (member.id == groupSelfId) "You (${member.name})" else member.name) },
+                                    onClick = {
+                                        payerId = member.id
+                                        if (receiverId == payerId) {
+                                            receiverId = members.firstOrNull { it.id != payerId }?.id ?: payerId
+                                        }
+                                        payerMenuExpanded = false
+                                    }
+                                )
+                            }
                         }
                     }
-                }
 
-                Spacer(modifier = Modifier.height(10.dp))
-
-                OutlinedTextField(
-                    value = amountText,
-                    onValueChange = {
-                        amountText = it
-                        errorMessage = null
-                    },
-                    label = { Text("Amount (${currency.symbol.trim()})") },
-                    placeholder = { Text("0.00") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                OutlinedTextField(
-                    value = notes,
-                    onValueChange = { notes = it },
-                    label = { Text("Note (optional)") },
-                    placeholder = { Text("Bank transfer, cash…") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                if (parsedAmount != null && payerMember != null && receiverMember != null && payerId != receiverId) {
                     Spacer(modifier = Modifier.height(10.dp))
-                    Text(
-                        text = "Record ${payerMember.firstName} paying ${receiverMember.firstName} ${CurrencyFormatter.format(parsedAmount, currency)}",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = c.primary
-                    )
-                }
 
-                if (errorMessage != null) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = errorMessage!!,
-                        color = c.debt,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(18.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    ShareMigoButton(
-                        text = "Cancel",
-                        isSecondary = true,
-                        onClick = onDismiss,
-                        modifier = Modifier.weight(1f)
-                    )
-                    ShareMigoButton(
-                        text = "Record settlement",
-                        onClick = {
-                            if (payerId == receiverId) {
-                                errorMessage = "Payer and recipient must be different people."
-                                return@ShareMigoButton
+                    val receiverMember = members.firstOrNull { it.id == receiverId }
+                    ExposedDropdownMenuBox(
+                        expanded = receiverMenuExpanded,
+                        onExpandedChange = { receiverMenuExpanded = !receiverMenuExpanded }
+                    ) {
+                        OutlinedTextField(
+                            value = if (receiverMember?.id == groupSelfId) "You (${receiverMember.name})" else receiverMember?.name.orEmpty(),
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Paid to") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = receiverMenuExpanded) },
+                            modifier = Modifier
+                                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
+                                .fillMaxWidth()
+                        )
+                        ExposedDropdownMenu(
+                            expanded = receiverMenuExpanded,
+                            onDismissRequest = { receiverMenuExpanded = false }
+                        ) {
+                            members.forEach { member ->
+                                DropdownMenuItem(
+                                    text = { Text(if (member.id == groupSelfId) "You (${member.name})" else member.name) },
+                                    onClick = {
+                                        receiverId = member.id
+                                        receiverMenuExpanded = false
+                                    }
+                                )
                             }
-                            if (parsedAmount == null) {
-                                errorMessage = "Enter a valid amount greater than zero."
-                                return@ShareMigoButton
-                            }
-                            onConfirmSettlement(
-                                activeDetail.summary.id,
-                                payerId,
-                                receiverId,
-                                parsedAmount,
-                                notes.trim()
-                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    OutlinedTextField(
+                        value = amountText,
+                        onValueChange = {
+                            amountText = it
+                            errorMessage = null
                         },
-                        modifier = Modifier.weight(1f)
+                        label = { Text("Amount (${currency.symbol.trim()})") },
+                        placeholder = { Text("0.00") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
                     )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    OutlinedTextField(
+                        value = notes,
+                        onValueChange = { notes = it },
+                        label = { Text("Note (optional)") },
+                        placeholder = { Text("Bank transfer, cash…") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    if (parsedAmount != null && payerMember != null && receiverMember != null && payerId != receiverId) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = "Record ${payerMember.firstName} paying ${receiverMember.firstName} ${CurrencyFormatter.format(parsedAmount, currency)}",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = c.primary
+                        )
+                    }
+
+                    if (errorMessage != null) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = errorMessage!!,
+                            color = c.debt,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(18.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        ShareMigoButton(
+                            text = "Cancel",
+                            isSecondary = true,
+                            onClick = onDismiss,
+                            modifier = Modifier.weight(1f)
+                        )
+                        ShareMigoButton(
+                            text = "Record settlement",
+                            onClick = {
+                                if (payerId == receiverId) {
+                                    errorMessage = "Payer and recipient must be different people."
+                                    return@ShareMigoButton
+                                }
+                                if (parsedAmount == null) {
+                                    errorMessage = "Enter a valid amount greater than zero."
+                                    return@ShareMigoButton
+                                }
+                                onConfirmSettlement(
+                                    activeDetail.summary.id,
+                                    payerId,
+                                    receiverId,
+                                    parsedAmount,
+                                    notes.trim()
+                                )
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
         }
