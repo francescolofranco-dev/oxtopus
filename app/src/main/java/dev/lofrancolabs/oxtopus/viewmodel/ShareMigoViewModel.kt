@@ -213,7 +213,8 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
             val isSettled = BalanceCalculator.isGroupSettled(
                 expenseCount = expenseCount,
                 suggestedTransfers = groupTransfers,
-                memberCount = gMembers.size
+                memberCount = gMembers.size,
+                isManuallySettled = g.isManuallySettled
             )
             GroupSummary(
                 id = g.id,
@@ -237,7 +238,8 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
                 youOweCents = ledger.groupYouOweCents[g.id] ?: 0L,
                 totalSpentCents = totalSpentCents,
                 youPaidCents = youPaidCents,
-                dateRangeLabel = dateRangeLabel
+                dateRangeLabel = dateRangeLabel,
+                isManuallySettled = g.isManuallySettled
             )
         }.sortedWith(
             compareByDescending<GroupSummary> { it.latestActivityEpochMs }
@@ -374,6 +376,40 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
                 amountCents = amountCents,
                 notes = notes
             )
+        }
+    }
+
+    fun settleMyPart(groupId: Long) {
+        val detail = uiState.value.groupDetails[groupId] ?: return
+        val myTransfers = detail.suggestedTransfers.filter { it.involvesCurrentUser }
+        if (myTransfers.isEmpty()) return
+        viewModelScope.launch {
+            repository.recordSettlements(
+                groupId = groupId,
+                transfers = myTransfers,
+                description = "Settled up",
+                notes = "Settled outside Oxtopus",
+                markTripSettled = false
+            )
+        }
+    }
+
+    fun settleWholeTrip(groupId: Long) {
+        val detail = uiState.value.groupDetails[groupId] ?: return
+        viewModelScope.launch {
+            repository.recordSettlements(
+                groupId = groupId,
+                transfers = detail.suggestedTransfers,
+                description = "Trip settlement",
+                notes = "All remaining payments sorted out outside Oxtopus",
+                markTripSettled = true
+            )
+        }
+    }
+
+    fun reopenTrip(groupId: Long) {
+        viewModelScope.launch {
+            repository.setTripManuallySettled(groupId, false)
         }
     }
 

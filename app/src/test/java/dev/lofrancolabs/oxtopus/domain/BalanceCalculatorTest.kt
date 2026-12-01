@@ -240,4 +240,119 @@ class BalanceCalculatorTest {
         assertEquals(2000L, ledger.groupOwedToYouCents[2L])
         assertEquals(2000L, ledger.groupYouOweCents[2L])
     }
+
+    @Test
+    fun manualTripSettlement_allowsSettlingOneMemberOrEmptyTrips_unlessTransfersRemain() {
+        assertTrue(
+            BalanceCalculator.isGroupSettled(
+                expenseCount = 1,
+                suggestedTransfers = emptyList(),
+                memberCount = 1,
+                isManuallySettled = true
+            )
+        )
+        assertTrue(
+            BalanceCalculator.isGroupSettled(
+                expenseCount = 0,
+                suggestedTransfers = emptyList(),
+                memberCount = 3,
+                isManuallySettled = true
+            )
+        )
+
+        val remainingTransfer = listOf(
+            dev.lofrancolabs.oxtopus.model.SuggestedTransfer(
+                fromMemberId = 1L,
+                fromMemberName = "Alex Morgan",
+                toMemberId = 2L,
+                toMemberName = "Sofia Silva",
+                amountCents = 2000L,
+                involvesCurrentUser = true,
+                currentUserIsPayer = true
+            )
+        )
+        assertFalse(
+            BalanceCalculator.isGroupSettled(
+                expenseCount = 1,
+                suggestedTransfers = remainingTransfer,
+                memberCount = 2,
+                isManuallySettled = true
+            )
+        )
+    }
+
+    @Test
+    fun settleMyPart_thenSettleRemaining_progressesFromPartialToSettledTrip() {
+        // Person 1 (You) owes Person 2 £20; Person 3 owes Person 4 £30
+        val expense1 = LedgerEntry(
+            id = 1L,
+            groupId = 1L,
+            paidByMemberId = 2L,
+            totalAmountCents = 4000L,
+            isSettlement = false,
+            splits = listOf(LedgerSplit(1L, 2000L), LedgerSplit(2L, 2000L))
+        )
+        val expense2 = LedgerEntry(
+            id = 2L,
+            groupId = 1L,
+            paidByMemberId = 4L,
+            totalAmountCents = 6000L,
+            isSettlement = false,
+            splits = listOf(LedgerSplit(3L, 3000L), LedgerSplit(4L, 3000L))
+        )
+
+        val mySettlement = LedgerEntry(
+            id = 3L,
+            groupId = 1L,
+            paidByMemberId = 1L,
+            totalAmountCents = 2000L,
+            isSettlement = true,
+            splits = listOf(LedgerSplit(2L, 2000L))
+        )
+        val afterMyPartNet = BalanceCalculator.computeGroupNetBalances(
+            listOf(1L, 2L, 3L, 4L),
+            listOf(expense1, expense2, mySettlement)
+        )
+        assertEquals(0L, afterMyPartNet[1L])
+        assertEquals(0L, afterMyPartNet[2L])
+        assertEquals(-3000L, afterMyPartNet[3L])
+        assertEquals(3000L, afterMyPartNet[4L])
+
+        val afterMyPartTransfers = BalanceCalculator.simplifyDebts(afterMyPartNet, members, currentUserId = 1L)
+        assertEquals(1, afterMyPartTransfers.size)
+        assertFalse(afterMyPartTransfers[0].involvesCurrentUser)
+        assertEquals(3L, afterMyPartTransfers[0].fromMemberId)
+        assertEquals(4L, afterMyPartTransfers[0].toMemberId)
+        assertEquals(3000L, afterMyPartTransfers[0].amountCents)
+        assertFalse(
+            BalanceCalculator.isGroupSettled(
+                expenseCount = 3,
+                suggestedTransfers = afterMyPartTransfers,
+                memberCount = 4
+            )
+        )
+
+        val remainingSettlement = LedgerEntry(
+            id = 4L,
+            groupId = 1L,
+            paidByMemberId = 3L,
+            totalAmountCents = 3000L,
+            isSettlement = true,
+            splits = listOf(LedgerSplit(4L, 3000L))
+        )
+        val afterAllNet = BalanceCalculator.computeGroupNetBalances(
+            listOf(1L, 2L, 3L, 4L),
+            listOf(expense1, expense2, mySettlement, remainingSettlement)
+        )
+        val afterAllTransfers = BalanceCalculator.simplifyDebts(afterAllNet, members, currentUserId = 1L)
+        assertTrue(afterAllTransfers.isEmpty())
+        assertTrue(
+            BalanceCalculator.isGroupSettled(
+                expenseCount = 4,
+                suggestedTransfers = afterAllTransfers,
+                memberCount = 4,
+                isManuallySettled = true
+            )
+        )
+    }
 }

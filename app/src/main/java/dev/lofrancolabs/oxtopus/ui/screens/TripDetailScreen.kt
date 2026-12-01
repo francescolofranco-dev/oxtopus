@@ -22,11 +22,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -67,22 +69,32 @@ import dev.lofrancolabs.oxtopus.ui.components.rememberLocalPhotoBitmap
 import dev.lofrancolabs.oxtopus.ui.icons.ShareMigoIcons
 import dev.lofrancolabs.oxtopus.ui.theme.ShareMigoTheme
 
-internal enum class TripSettlementState {
-    SOLO_TRIP,
-    NO_EXPENSES,
-    HAS_TRANSFERS,
-    ALL_SETTLED
-}
+internal data class TripSettlementOptions(
+    val isTripSettled: Boolean,
+    val myTransfers: List<SuggestedTransfer>,
+    val otherTransfers: List<SuggestedTransfer>,
+    val canSettleMyPart: Boolean,
+    val canSettleWholeTrip: Boolean,
+    val canReopenTrip: Boolean
+)
 
-internal fun resolveTripSettlementState(
-    memberCount: Int,
-    expenseCount: Int,
-    transferCount: Int
-): TripSettlementState = when {
-    memberCount <= 1 -> TripSettlementState.SOLO_TRIP
-    transferCount > 0 -> TripSettlementState.HAS_TRANSFERS
-    expenseCount == 0 -> TripSettlementState.NO_EXPENSES
-    else -> TripSettlementState.ALL_SETTLED
+internal fun computeTripSettlementOptions(detail: GroupDetailUiModel): TripSettlementOptions {
+    val isTripSettled = detail.summary.isSettled
+    val myTransfers = detail.suggestedTransfers.filter { it.involvesCurrentUser }
+    val otherTransfers = detail.suggestedTransfers.filterNot { it.involvesCurrentUser }
+    val canSettleMyPart = !isTripSettled && myTransfers.isNotEmpty()
+    val canSettleWholeTrip = !isTripSettled
+    val canReopenTrip = isTripSettled &&
+        detail.summary.isManuallySettled &&
+        (detail.summary.members.size <= 1 || detail.summary.expenseCount == 0)
+    return TripSettlementOptions(
+        isTripSettled = isTripSettled,
+        myTransfers = myTransfers,
+        otherTransfers = otherTransfers,
+        canSettleMyPart = canSettleMyPart,
+        canSettleWholeTrip = canSettleWholeTrip,
+        canReopenTrip = canReopenTrip
+    )
 }
 
 internal fun formatTransferHeadline(
@@ -105,6 +117,9 @@ fun TripDetailScreen(
     onShareTrip: () -> Unit,
     onOpenTripSettings: () -> Unit,
     onSettleTransfer: (SuggestedTransfer?) -> Unit,
+    onSettleMyPart: () -> Unit,
+    onSettleWholeTrip: () -> Unit,
+    onReopenTrip: () -> Unit,
     onClickActivity: (ActivityItemUiModel) -> Unit,
     onClickMember: (Member) -> Unit,
     modifier: Modifier = Modifier
@@ -239,6 +254,23 @@ fun TripDetailScreen(
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             when {
+                trip.isSettled -> {
+                    Text(
+                        text = "This trip is settled",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = c.primary,
+                        modifier = Modifier.clickable { showSettlementsDialog = true }
+                    )
+                    if (trip.totalSpentCents > 0L) {
+                        Text(
+                            text = "Total trip spend ${CurrencyFormatter.format(trip.totalSpentCents, currency)} · All payments sorted out",
+                            fontSize = 13.sp,
+                            color = c.muted
+                        )
+                    }
+                }
+
                 trip.members.size <= 1 -> {
                     if (trip.totalSpentCents > 0L) {
                         Text(
@@ -395,12 +427,12 @@ fun TripDetailScreen(
         ) {
             ActionPillChip(
                 label = "Settle up",
-                filled = detail.suggestedTransfers.isNotEmpty(),
+                filled = !trip.isSettled,
                 onClick = { showSettlementsDialog = true }
             )
             ActionPillChip(
                 label = "Invite friends",
-                filled = detail.suggestedTransfers.isEmpty() && trip.members.size <= 1,
+                filled = false,
                 onClick = onShareTrip
             )
             ActionPillChip(
@@ -466,17 +498,21 @@ fun TripDetailScreen(
         TripSettlementsDialog(
             detail = detail,
             onDismiss = { showSettlementsDialog = false },
-            onInviteFriends = {
-                showSettlementsDialog = false
-                onShareTrip()
-            },
-            onAddExpense = {
-                showSettlementsDialog = false
-                onAddExpense()
-            },
             onSettleTransfer = { transfer ->
                 showSettlementsDialog = false
                 onSettleTransfer(transfer)
+            },
+            onSettleMyPart = {
+                showSettlementsDialog = false
+                onSettleMyPart()
+            },
+            onSettleWholeTrip = {
+                showSettlementsDialog = false
+                onSettleWholeTrip()
+            },
+            onReopenTrip = {
+                showSettlementsDialog = false
+                onReopenTrip()
             },
             onClickSettlementActivity = { item ->
                 showSettlementsDialog = false
@@ -976,19 +1012,16 @@ private fun TripMembersDialog(
 private fun TripSettlementsDialog(
     detail: GroupDetailUiModel,
     onDismiss: () -> Unit,
-    onInviteFriends: () -> Unit,
-    onAddExpense: () -> Unit,
     onSettleTransfer: (SuggestedTransfer?) -> Unit,
+    onSettleMyPart: () -> Unit,
+    onSettleWholeTrip: () -> Unit,
+    onReopenTrip: () -> Unit,
     onClickSettlementActivity: (ActivityItemUiModel) -> Unit
 ) {
     val c = ShareMigoTheme.colors
     val trip = detail.summary
     val currency = trip.currency
-    val settlementState = resolveTripSettlementState(
-        memberCount = trip.members.size,
-        expenseCount = trip.expenseCount,
-        transferCount = detail.suggestedTransfers.size
-    )
+    val options = remember(detail) { computeTripSettlementOptions(detail) }
     val recordedSettlements = remember(detail.activities) {
         detail.activities.filter { it.isSettlement }
     }
@@ -996,15 +1029,18 @@ private fun TripSettlementsDialog(
         trip.members.associateBy { it.id }
     }
 
-    val subtitle = when (settlementState) {
-        TripSettlementState.SOLO_TRIP -> "Solo trip · Invite friends to split and settle"
-        TripSettlementState.HAS_TRANSFERS -> if (trip.simplifyDebts) {
+    var showSettleMyPartConfirm by remember { mutableStateOf(false) }
+    var showSettleWholeTripConfirm by remember { mutableStateOf(false) }
+
+    val subtitle = when {
+        options.isTripSettled -> "All balances in ${trip.name} are settled"
+        detail.suggestedTransfers.isNotEmpty() -> if (trip.simplifyDebts) {
             "Simplified debts · Fewest payments needed"
         } else {
             "Direct pairwise balances"
         }
-        TripSettlementState.NO_EXPENSES -> "${trip.members.size} people · No expenses yet"
-        TripSettlementState.ALL_SETTLED -> "All balances in ${trip.name} are even"
+        trip.members.size <= 1 -> "1 person in trip · Ready to settle anytime"
+        else -> "${trip.members.size} people · No open payments"
     }
 
     Dialog(
@@ -1037,85 +1073,131 @@ private fun TripSettlementsDialog(
                     )
                 }
 
-                when (settlementState) {
-                    TripSettlementState.SOLO_TRIP -> {
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = c.bg,
-                            border = BorderStroke(1.dp, c.line),
-                            modifier = Modifier.fillMaxWidth()
+                if (options.isTripSettled) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = c.bg,
+                        border = BorderStroke(1.dp, c.line),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                CategoryTile(
-                                    iconKey = IconKey.USERS,
-                                    colorTheme = GroupThemeColor.MINT,
-                                    size = 40.dp,
-                                    cornerRadius = 12.dp,
-                                    iconSize = 20.dp
-                                )
-                                Text(
-                                    text = "You're the only one in this trip",
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = c.ink
-                                )
-                                Text(
-                                    text = "Invite friends with your trip link to split expenses. Once others join, Oxtopus will calculate who owes whom so you can settle up here.",
-                                    fontSize = 13.sp,
-                                    lineHeight = 18.sp,
-                                    color = c.muted
-                                )
-                                if (trip.totalSpentCents > 0L) {
-                                    HorizontalDivider(color = c.line)
-                                    Text(
-                                        text = "Tracked trip spend so far: ${CurrencyFormatter.format(trip.totalSpentCents, currency)}",
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = c.primary
-                                    )
+                            CategoryTile(
+                                iconKey = IconKey.CHECK,
+                                colorTheme = GroupThemeColor.MINT,
+                                size = 40.dp,
+                                cornerRadius = 12.dp,
+                                iconSize = 20.dp
+                            )
+                            Text(
+                                text = "Trip settled",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = c.ink
+                            )
+                            Text(
+                                text = "All payments in ${trip.name} have been sorted out outside Oxtopus.",
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp,
+                                color = c.muted
+                            )
+                        }
+                    }
+                } else {
+                    // Option 1: Settle your own part
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = c.bg,
+                        border = BorderStroke(1.dp, c.line),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = "Settle your part",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = c.ink
+                            )
+                            val myPartDesc = when {
+                                options.myTransfers.size == 1 -> {
+                                    val t = options.myTransfers.first()
+                                    "${formatTransferHeadline(t, trip.identityMemberId)} ${CurrencyFormatter.format(t.amountCents, currency)} · Records a settlement entry so your balance becomes zero."
+                                }
+                                options.myTransfers.size > 1 -> {
+                                    "${options.myTransfers.size} open payments involving you · Records settlement entries so your balance becomes zero."
+                                }
+                                options.otherTransfers.isNotEmpty() -> {
+                                    "Your balance is already ${CurrencyFormatter.format(0L, currency)}. Other group members still have open balances."
+                                }
+                                else -> {
+                                    "Your balance is already ${CurrencyFormatter.format(0L, currency)}. Nothing left for you to pay or collect."
                                 }
                             }
+                            Text(
+                                text = myPartDesc,
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp,
+                                color = c.muted
+                            )
+                            ShareMigoButton(
+                                text = if (options.canSettleMyPart) "Settle my part" else "Your part is settled",
+                                enabled = options.canSettleMyPart,
+                                isSecondary = !options.canSettleMyPart,
+                                onClick = { showSettleMyPartConfirm = true },
+                                modifier = Modifier.fillMaxWidth()
+                            )
                         }
                     }
 
-                    TripSettlementState.NO_EXPENSES -> {
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = c.bg,
-                            border = BorderStroke(1.dp, c.line),
-                            modifier = Modifier.fillMaxWidth()
+                    // Option 2: Settle whole trip (always available)
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = c.bg,
+                        border = BorderStroke(1.dp, c.line),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                CategoryTile(
-                                    iconKey = IconKey.RECEIPT,
-                                    colorTheme = GroupThemeColor.MINT,
-                                    size = 40.dp,
-                                    cornerRadius = 12.dp,
-                                    iconSize = 20.dp
-                                )
-                                Text(
-                                    text = "Nothing to settle yet",
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = c.ink
-                                )
-                                Text(
-                                    text = "Add a shared expense in this trip and Oxtopus will calculate who owes whom.",
-                                    fontSize = 13.sp,
-                                    lineHeight = 18.sp,
-                                    color = c.muted
-                                )
+                            Text(
+                                text = "Settle whole trip",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = c.ink
+                            )
+                            val wholeTripDesc = if (detail.suggestedTransfers.isNotEmpty()) {
+                                "Marks all ${detail.suggestedTransfers.size} remaining ${if (detail.suggestedTransfers.size == 1) "payment" else "payments"} as sorted out outside this app and settles the trip."
+                            } else {
+                                "Marks this trip as settled once all payments have been sorted out outside this app."
                             }
+                            Text(
+                                text = wholeTripDesc,
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp,
+                                color = c.muted
+                            )
+                            ShareMigoButton(
+                                text = "Settle whole trip",
+                                isSecondary = options.canSettleMyPart,
+                                onClick = { showSettleWholeTripConfirm = true },
+                                modifier = Modifier.fillMaxWidth()
+                            )
                         }
                     }
 
-                    TripSettlementState.HAS_TRANSFERS -> {
+                    if (detail.suggestedTransfers.isNotEmpty()) {
+                        Text(
+                            text = "Open payments (${detail.suggestedTransfers.size})",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = c.muted
+                        )
                         Surface(
                             shape = RoundedCornerShape(16.dp),
                             color = c.bg,
@@ -1187,43 +1269,9 @@ private fun TripSettlementsDialog(
                             }
                         }
                     }
-
-                    TripSettlementState.ALL_SETTLED -> {
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = c.bg,
-                            border = BorderStroke(1.dp, c.line),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                CategoryTile(
-                                    iconKey = IconKey.CHECK,
-                                    colorTheme = GroupThemeColor.MINT,
-                                    size = 40.dp,
-                                    cornerRadius = 12.dp,
-                                    iconSize = 20.dp
-                                )
-                                Text(
-                                    text = "Everyone is settled up",
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = c.ink
-                                )
-                                Text(
-                                    text = "No repayments are needed in ${trip.name}.",
-                                    fontSize = 13.sp,
-                                    lineHeight = 18.sp,
-                                    color = c.muted
-                                )
-                            }
-                        }
-                    }
                 }
 
-                if (settlementState != TripSettlementState.SOLO_TRIP && recordedSettlements.isNotEmpty()) {
+                if (recordedSettlements.isNotEmpty()) {
                     Text(
                         text = "Recorded settlements (${recordedSettlements.size})",
                         fontSize = 13.sp,
@@ -1286,36 +1334,21 @@ private fun TripSettlementsDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    when (settlementState) {
-                        TripSettlementState.SOLO_TRIP -> {
+                    when {
+                        options.isTripSettled && options.canReopenTrip -> {
+                            ShareMigoButton(
+                                text = "Reopen trip",
+                                isSecondary = true,
+                                onClick = onReopenTrip,
+                                modifier = Modifier.weight(1f)
+                            )
                             ShareMigoButton(
                                 text = "Close",
-                                isSecondary = true,
                                 onClick = onDismiss,
                                 modifier = Modifier.weight(1f)
                             )
-                            ShareMigoButton(
-                                text = "Invite friends",
-                                icon = ShareMigoIcons.Share,
-                                onClick = onInviteFriends,
-                                modifier = Modifier.weight(1f)
-                            )
                         }
-                        TripSettlementState.NO_EXPENSES -> {
-                            ShareMigoButton(
-                                text = "Close",
-                                isSecondary = true,
-                                onClick = onDismiss,
-                                modifier = Modifier.weight(1f)
-                            )
-                            ShareMigoButton(
-                                text = "Add expense",
-                                icon = ShareMigoIcons.Plus,
-                                onClick = onAddExpense,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        TripSettlementState.HAS_TRANSFERS -> {
+                        options.isTripSettled && trip.members.size > 1 -> {
                             ShareMigoButton(
                                 text = "Custom payment",
                                 isSecondary = true,
@@ -1328,22 +1361,124 @@ private fun TripSettlementsDialog(
                                 modifier = Modifier.weight(1f)
                             )
                         }
-                        TripSettlementState.ALL_SETTLED -> {
+                        options.isTripSettled -> {
                             ShareMigoButton(
-                                text = "Record payment",
+                                text = "Close",
+                                onClick = onDismiss,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        trip.members.size > 1 -> {
+                            ShareMigoButton(
+                                text = "Custom payment",
                                 isSecondary = true,
                                 onClick = { onSettleTransfer(null) },
                                 modifier = Modifier.weight(1f)
                             )
                             ShareMigoButton(
                                 text = "Close",
+                                isSecondary = true,
                                 onClick = onDismiss,
                                 modifier = Modifier.weight(1f)
+                            )
+                        }
+                        else -> {
+                            ShareMigoButton(
+                                text = "Close",
+                                isSecondary = true,
+                                onClick = onDismiss,
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
                     }
                 }
             }
         }
+    }
+
+    if (showSettleMyPartConfirm) {
+        val summaryLines = options.myTransfers.joinToString("\n") { t ->
+            "• ${formatTransferHeadline(t, trip.identityMemberId)}: ${CurrencyFormatter.format(t.amountCents, currency)}"
+        }
+        val extraNote = if (options.otherTransfers.isNotEmpty()) {
+            "\n\nOther members' remaining balances will stay open until they settle their part or the whole trip is settled."
+        } else {
+            ""
+        }
+        AlertDialog(
+            onDismissRequest = { showSettleMyPartConfirm = false },
+            containerColor = c.card,
+            title = {
+                Text(
+                    text = "Settle your part?",
+                    color = c.ink,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = "This confirms that your remaining payment(s) have been sorted out outside this app. Settlement entries will be added to the trip expenses so your balance becomes zero:\n\n$summaryLines$extraNote",
+                    color = c.muted
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showSettleMyPartConfirm = false
+                        onSettleMyPart()
+                    }
+                ) {
+                    Text("Settle my part", color = c.primary, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSettleMyPartConfirm = false }) {
+                    Text("Cancel", color = c.muted)
+                }
+            }
+        )
+    }
+
+    if (showSettleWholeTripConfirm) {
+        val remainingText = if (detail.suggestedTransfers.isNotEmpty()) {
+            val lines = detail.suggestedTransfers.joinToString("\n") { t ->
+                "• ${formatTransferHeadline(t, trip.identityMemberId)}: ${CurrencyFormatter.format(t.amountCents, currency)}"
+            }
+            "\n\nSettlement entries will be added to the trip expenses so everyone's balance becomes zero:\n\n$lines"
+        } else {
+            ""
+        }
+        AlertDialog(
+            onDismissRequest = { showSettleWholeTripConfirm = false },
+            containerColor = c.card,
+            title = {
+                Text(
+                    text = "Settle whole trip?",
+                    color = c.ink,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = "Settling this trip means all remaining payments have been sorted out outside this app and the trip is ready to be settled.$remainingText",
+                    color = c.muted
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showSettleWholeTripConfirm = false
+                        onSettleWholeTrip()
+                    }
+                ) {
+                    Text("Settle trip", color = c.primary, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSettleWholeTripConfirm = false }) {
+                    Text("Cancel", color = c.muted)
+                }
+            }
+        )
     }
 }

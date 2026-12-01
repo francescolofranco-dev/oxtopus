@@ -8,6 +8,7 @@ import dev.lofrancolabs.oxtopus.model.CurrencyOption
 import dev.lofrancolabs.oxtopus.model.GroupThemeColor
 import dev.lofrancolabs.oxtopus.model.IconKey
 import dev.lofrancolabs.oxtopus.model.SplitType
+import dev.lofrancolabs.oxtopus.model.SuggestedTransfer
 import dev.lofrancolabs.oxtopus.model.ThemeMode
 import dev.lofrancolabs.oxtopus.model.UserPreferences
 import kotlinx.coroutines.flow.Flow
@@ -53,7 +54,8 @@ class ShareMigoRepository(
             identityMemberId = existing?.identityMemberId ?: currentUser?.id,
             currencyCode = currency.code,
             simplifyDebts = simplifyDebts,
-            customPhotoPath = customPhotoPath
+            customPhotoPath = customPhotoPath,
+            isManuallySettled = existing?.isManuallySettled ?: false
         )
         return dao.saveGroupWithMembers(entity, finalMembers)
     }
@@ -134,7 +136,8 @@ class ShareMigoRepository(
             identityMemberId = groupIdentityId,
             currencyCode = resolvedCurrency,
             simplifyDebts = payload.simplifyDebts,
-            customPhotoPath = existingGroup?.customPhotoPath
+            customPhotoPath = existingGroup?.customPhotoPath,
+            isManuallySettled = existingGroup?.isManuallySettled ?: false
         )
 
         val allGroupMemberIds = buildList {
@@ -208,7 +211,7 @@ class ShareMigoRepository(
         notes: String = "",
         receiptPhotoPath: String? = null,
         createdAtEpochMs: Long? = null
-    ): Long {
+    ): Long = database.withTransaction {
         val existing = expenseId?.let { dao.getExpenseById(it) }
         val entity = ExpenseEntity(
             id = expenseId ?: 0L,
@@ -224,7 +227,11 @@ class ShareMigoRepository(
             syncKey = existing?.syncKey ?: InviteLinkCodec.generateCompactSyncKey(),
             receiptPhotoPath = receiptPhotoPath
         )
-        return dao.saveExpenseWithSplits(entity, splitsByMember)
+        val savedId = dao.saveExpenseWithSplits(entity, splitsByMember)
+        if (expenseId == null) {
+            dao.updateGroupManuallySettled(groupId, false)
+        }
+        savedId
     }
 
     suspend fun recordSettlement(
@@ -248,8 +255,45 @@ class ShareMigoRepository(
         return dao.saveExpenseWithSplits(entity, mapOf(receiverMemberId to amountCents))
     }
 
-    suspend fun deleteExpense(expenseId: Long) {
+    suspend fun recordSettlements(
+        groupId: Long,
+        transfers: List<SuggestedTransfer>,
+        description: String = "Settled up",
+        notes: String = "Settled outside Oxtopus",
+        markTripSettled: Boolean = false
+    ) = database.withTransaction {
+        val baseTime = System.currentTimeMillis()
+        transfers.forEachIndexed { index, transfer ->
+            if (transfer.amountCents > 0L && transfer.fromMemberId != transfer.toMemberId) {
+                val entity = ExpenseEntity(
+                    groupId = groupId,
+                    description = description,
+                    totalAmountCents = transfer.amountCents,
+                    paidByMemberId = transfer.fromMemberId,
+                    splitType = SplitType.EXACT.name,
+                    categoryIconKey = IconKey.CHECK.name,
+                    isSettlement = true,
+                    createdAtEpochMs = baseTime + index,
+                    notes = notes.trim()
+                )
+                dao.saveExpenseWithSplits(entity, mapOf(transfer.toMemberId to transfer.amountCents))
+            }
+        }
+        if (markTripSettled) {
+            dao.updateGroupManuallySettled(groupId, true)
+        }
+    }
+
+    suspend fun setTripManuallySettled(groupId: Long, settled: Boolean) {
+        dao.updateGroupManuallySettled(groupId, settled)
+    }
+
+    suspend fun deleteExpense(expenseId: Long) = database.withTransaction {
+        val existing = dao.getExpenseById(expenseId)
         dao.deleteExpenseById(expenseId)
+        if (existing?.isSettlement == true) {
+            dao.updateGroupManuallySettled(existing.groupId, false)
+        }
     }
 
     suspend fun updatePreferences(preferences: UserPreferences) {

@@ -280,6 +280,15 @@ fun ShareMigoApp(
                                 settleInitialTransfer = transfer
                                 showSettleDialog = true
                             },
+                            onSettleMyPart = {
+                                viewModel.settleMyPart(selectedDetail.summary.id)
+                            },
+                            onSettleWholeTrip = {
+                                viewModel.settleWholeTrip(selectedDetail.summary.id)
+                            },
+                            onReopenTrip = {
+                                viewModel.reopenTrip(selectedDetail.summary.id)
+                            },
                             onClickActivity = { selectedActivityDetail = it },
                             onClickMember = { member ->
                                 viewingProfileTarget = member to selectedDetail.summary.id

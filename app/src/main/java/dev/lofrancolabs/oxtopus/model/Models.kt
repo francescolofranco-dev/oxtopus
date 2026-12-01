@@ -190,7 +190,8 @@ data class GroupSummary(
     val youOweCents: Long = 0L,
     val totalSpentCents: Long = 0L,
     val youPaidCents: Long = 0L,
-    val dateRangeLabel: String = ""
+    val dateRangeLabel: String = "",
+    val isManuallySettled: Boolean = false
 )
 
 data class GroupDetailUiModel(

@@ -181,7 +181,7 @@ fun SettleUpDialog(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "You're the only person in this trip. Invite friends first so you can split expenses and record settlements.",
+                            text = "Add another person to record a person-to-person payment, or use Settle whole trip from the trip screen.",
                             style = MaterialTheme.typography.bodySmall,
                             color = c.muted,
                             modifier = Modifier.padding(12.dp)

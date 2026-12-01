@@ -29,7 +29,8 @@ data class ExpenseGroupEntity(
     val identityMemberId: Long? = null,
     val currencyCode: String = "EUR",
     val simplifyDebts: Boolean = true,
-    val customPhotoPath: String? = null
+    val customPhotoPath: String? = null,
+    val isManuallySettled: Boolean = false
 )
 
 @Entity(
