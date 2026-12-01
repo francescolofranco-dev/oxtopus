@@ -20,7 +20,9 @@ This backend is designed to stay inside Firebase and Resend free tiers for small
 - **Resend**: Free tier includes 3,000 emails/month (100 emails/day).
 
 > [!IMPORTANT]
-> Deploying **Cloud Functions v2** and **Cloud Storage** requires the Firebase **Blaze** (pay-as-you-go) plan even when usage stays within the free monthly quotas. Set a low Google Cloud Budget Alert (e.g. €1–€5) in Google Cloud Billing before deploying to production.
+> Deploying **Cloud Functions v2** and **Cloud Storage** requires the Firebase **Blaze** (pay-as-you-go) plan even when usage stays within the free monthly quotas:
+> 1. In **Google Cloud Console → Billing → Budgets & alerts**, create a **$1 / €1** monthly budget with alerts at **50%**, **90%**, and **100%**.
+> 2. After deploying Cloud Functions, run `firebase functions:artifacts:setpolicy --location us-central1` so Artifact Registry auto-deletes container images older than 1 day and stays within the 0.5 GB free tier.
 
 ---
 
@@ -87,6 +89,12 @@ From the repository root:
 
 ```zsh
 firebase deploy --only firestore:rules,firestore:indexes,storage,functions
+```
+
+Right after your first Functions deployment, configure the Artifact Registry cleanup policy so old build container images older than 1 day are automatically deleted (keeping storage inside the 0.5 GB free tier):
+
+```zsh
+firebase functions:artifacts:setpolicy --location us-central1
 ```
 
 ---
