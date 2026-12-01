@@ -10,8 +10,10 @@ import androidx.core.content.FileProvider
 import dev.lofrancolabs.oxtopus.domain.CropGeometry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.security.MessageDigest
 import java.util.UUID
 import kotlin.math.max
 import kotlin.math.min
@@ -239,6 +241,61 @@ object PhotoStorageHelper {
         } catch (_: Exception) {
             // Ignore cleanup errors for local photo cache files
         }
+    }
+
+    suspend fun compressFileToMaxBytes(
+        sourcePath: String,
+        maxBytes: Int
+    ): ByteArray? = withContext(Dispatchers.IO) {
+        try {
+            val file = File(sourcePath)
+            if (!file.exists()) return@withContext null
+            val rawBytes = file.readBytes()
+            if (rawBytes.size <= maxBytes) return@withContext rawBytes
+
+            val bitmap = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size)
+                ?: return@withContext null
+            try {
+                var current = bitmap
+                val qualities = intArrayOf(85, 70, 55, 40)
+                for (scaleStep in 0..2) {
+                    if (scaleStep > 0) {
+                        val nextW = (current.width * 0.72f).roundToInt().coerceAtLeast(160)
+                        val nextH = (current.height * 0.72f).roundToInt().coerceAtLeast(160)
+                        val scaled = Bitmap.createScaledBitmap(current, nextW, nextH, true)
+                        if (current !== bitmap && current !== scaled) {
+                            current.recycle()
+                        }
+                        current = scaled
+                    }
+                    for (quality in qualities) {
+                        val out = ByteArrayOutputStream()
+                        if (current.compress(Bitmap.CompressFormat.JPEG, quality, out)) {
+                            val bytes = out.toByteArray()
+                            if (bytes.size <= maxBytes) {
+                                return@withContext bytes
+                            }
+                        }
+                    }
+                }
+                null
+            } finally {
+                if (!bitmap.isRecycled) {
+                    bitmap.recycle()
+                }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun cachedCloudPhotoFile(context: Context, storagePath: String): File {
+        val dir = File(context.filesDir, PHOTOS_DIR).apply { mkdirs() }
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(storagePath.toByteArray(Charsets.UTF_8))
+            .take(12)
+            .joinToString("") { "%02x".format(it) }
+        return File(dir, "cloud_$digest.jpg")
     }
 
     private fun exifMatrix(orientation: Int): Matrix = Matrix().apply {

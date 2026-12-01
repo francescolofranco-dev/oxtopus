@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import dev.lofrancolabs.oxtopus.data.PhotoStorageHelper
 import dev.lofrancolabs.oxtopus.data.ShareMigoDatabase
 import dev.lofrancolabs.oxtopus.data.ShareMigoRepository
+import dev.lofrancolabs.oxtopus.data.cloud.FirebaseBackendClient
+import dev.lofrancolabs.oxtopus.data.cloud.TripSyncCoordinator
 import dev.lofrancolabs.oxtopus.domain.BalanceCalculator
 import dev.lofrancolabs.oxtopus.domain.LedgerEntry
 import dev.lofrancolabs.oxtopus.domain.LedgerSplit
@@ -37,13 +39,22 @@ import kotlinx.coroutines.launch
 class ShareMigoViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository: ShareMigoRepository
+    private val syncCoordinator: TripSyncCoordinator
 
     init {
         val db = ShareMigoDatabase.getInstance(application)
         val dao = db.shareMigoDao()
         repository = ShareMigoRepository(db, dao)
+        syncCoordinator = TripSyncCoordinator(
+            context = application.applicationContext,
+            database = db,
+            dao = dao,
+            backend = FirebaseBackendClient(application.applicationContext),
+            scope = viewModelScope
+        )
         viewModelScope.launch {
             repository.ensureSeeded()
+            syncCoordinator.start()
         }
     }
 
@@ -51,8 +62,9 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
         repository.membersFlow,
         repository.groupsWithMembersFlow,
         repository.expensesWithSplitsFlow,
-        repository.preferencesFlow
-    ) { memberEntities, groupRelations, expenseRelations, prefEntity ->
+        repository.preferencesFlow,
+        syncCoordinator.isConnected
+    ) { memberEntities, groupRelations, expenseRelations, prefEntity, isCloudConnected ->
         if (memberEntities.isEmpty()) {
             return@combine ShareMigoUiState(isLoaded = false)
         }
@@ -87,7 +99,11 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
                     it.name.equals(entity.avatarColorKey, ignoreCase = true)
                 } ?: GroupThemeColor.SAND,
                 syncKey = entity.syncKey,
-                avatarPhotoPath = if (entity.isCurrentUser || isClaimedSelf) preferences.avatarPhotoPath else null
+                avatarPhotoPath = if (entity.isCurrentUser || isClaimedSelf) {
+                    preferences.avatarPhotoPath ?: entity.avatarPhotoPath
+                } else {
+                    entity.avatarPhotoPath
+                }
             )
         }
         val membersById = members.associateBy { it.id }
@@ -257,6 +273,7 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
 
         ShareMigoUiState(
             isLoaded = true,
+            isCloudSyncConnected = isCloudConnected,
             preferences = preferences,
             currentUser = currentUser,
             allMembers = members,
@@ -283,7 +300,7 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
         createdAtEpochMs: Long? = null
     ) {
         viewModelScope.launch {
-            repository.saveExpense(
+            val savedId = repository.saveExpense(
                 expenseId = expenseId,
                 groupId = groupId,
                 description = description,
@@ -296,14 +313,27 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
                 receiptPhotoPath = receiptPhotoPath,
                 createdAtEpochMs = createdAtEpochMs
             )
+            syncCoordinator.onExpenseSaved(groupId, savedId)
         }
     }
 
     fun deleteExpense(expenseId: Long) {
         viewModelScope.launch {
-            val receiptPath = repository.getExpenseReceiptPath(expenseId)
+            val existingExpense = repository.getExpenseById(expenseId)
+            val group = existingExpense?.let { repository.getGroupById(it.groupId) }
+            val payerSyncKey = existingExpense?.let { repository.getMemberById(it.paidByMemberId)?.syncKey }.orEmpty()
+            val receiptPath = existingExpense?.receiptPhotoPath
             repository.deleteExpense(expenseId)
             PhotoStorageHelper.deletePhotoIfInternal(getApplication(), receiptPath)
+            if (existingExpense != null && group != null && payerSyncKey.isNotEmpty()) {
+                val actorName = uiState.value.preferences.userName.ifBlank { "Someone" }
+                syncCoordinator.onExpenseDeleted(
+                    shareToken = group.shareToken,
+                    deletedExpense = existingExpense,
+                    paidByMemberSyncKey = payerSyncKey,
+                    actorName = actorName
+                )
+            }
         }
     }
 
@@ -323,6 +353,7 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
                 simplifyDebts = simplifyDebts,
                 customPhotoPath = customPhotoPath
             )
+            syncCoordinator.onGroupSaved(savedId)
             onSaved?.invoke(savedId)
         }
     }
@@ -331,16 +362,25 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             val memberCount = uiState.value.groupDetails[groupId]?.summary?.members?.size ?: 0
             if (memberCount <= 1) {
+                val shareToken = repository.getGroupById(groupId)?.shareToken
                 val paths = repository.getGroupCleanupPhotoPaths(groupId)
                 repository.deleteGroup(groupId)
                 paths.forEach { PhotoStorageHelper.deletePhotoIfInternal(getApplication(), it) }
+                if (!shareToken.isNullOrBlank()) {
+                    syncCoordinator.onGroupDeleted(shareToken)
+                }
             }
         }
     }
 
     fun removeMemberFromTrip(groupId: Long, memberId: Long) {
         viewModelScope.launch {
+            val shareToken = repository.getGroupById(groupId)?.shareToken
+            val memberSyncKey = repository.getMemberById(memberId)?.syncKey
             repository.removeMemberFromGroup(groupId, memberId)
+            if (!shareToken.isNullOrBlank() && !memberSyncKey.isNullOrBlank()) {
+                syncCoordinator.onMemberRemoved(shareToken, memberSyncKey)
+            }
         }
     }
 
@@ -348,9 +388,11 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             val detail = uiState.value.groupDetails[groupId] ?: return@launch
             if (TripAdminRules.checkCanLeaveTrip(detail) is TripActionCheck.Allowed) {
+                val shareToken = detail.summary.shareToken
                 val paths = repository.getGroupCleanupPhotoPaths(groupId)
                 repository.leaveGroup(groupId)
                 paths.forEach { PhotoStorageHelper.deletePhotoIfInternal(getApplication(), it) }
+                syncCoordinator.onGroupLeft(shareToken)
             }
         }
     }
@@ -358,6 +400,7 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
     fun toggleTripSimplifyDebts(groupId: Long, enabled: Boolean) {
         viewModelScope.launch {
             repository.toggleTripSimplifyDebts(groupId, enabled)
+            syncCoordinator.onGroupSaved(groupId)
         }
     }
 
@@ -369,13 +412,14 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
         notes: String = ""
     ) {
         viewModelScope.launch {
-            repository.recordSettlement(
+            val savedId = repository.recordSettlement(
                 groupId = groupId,
                 payerMemberId = payerMemberId,
                 receiverMemberId = receiverMemberId,
                 amountCents = amountCents,
                 notes = notes
             )
+            syncCoordinator.onExpenseSaved(groupId, savedId)
         }
     }
 
@@ -384,37 +428,50 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
         val myTransfers = detail.suggestedTransfers.filter { it.involvesCurrentUser }
         if (myTransfers.isEmpty()) return
         viewModelScope.launch {
-            repository.recordSettlements(
+            val savedIds = repository.recordSettlements(
                 groupId = groupId,
                 transfers = myTransfers,
                 description = "Settled up",
                 notes = "Settled outside Oxtopus",
                 markTripSettled = false
             )
+            savedIds.forEach { syncCoordinator.onExpenseSaved(groupId, it) }
         }
     }
 
     fun settleWholeTrip(groupId: Long) {
         val detail = uiState.value.groupDetails[groupId] ?: return
         viewModelScope.launch {
-            repository.recordSettlements(
+            val savedIds = repository.recordSettlements(
                 groupId = groupId,
                 transfers = detail.suggestedTransfers,
                 description = "Trip settlement",
                 notes = "All remaining payments sorted out outside Oxtopus",
                 markTripSettled = true
             )
+            savedIds.forEach { syncCoordinator.onExpenseSaved(groupId, it) }
+            syncCoordinator.onTripSettlementChanged(groupId)
         }
     }
 
     fun reopenTrip(groupId: Long) {
         viewModelScope.launch {
             repository.setTripManuallySettled(groupId, false)
+            syncCoordinator.onTripSettlementChanged(groupId)
         }
     }
 
     fun updateUserName(name: String) {
         updatePreferences(uiState.value.preferences.copy(userName = name))
+    }
+
+    fun updateUserProfile(name: String, email: String) {
+        updatePreferences(
+            uiState.value.preferences.copy(
+                userName = name,
+                userEmail = email.trim()
+            )
+        )
     }
 
     fun updateAvatarPhoto(photoPath: String?) {
@@ -433,9 +490,22 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
         updatePreferences(uiState.value.preferences.copy(defaultSplitType = splitType))
     }
 
+    fun updatePushNotificationsEnabled(enabled: Boolean) {
+        updatePreferences(uiState.value.preferences.copy(pushNotificationsEnabled = enabled))
+    }
+
+    fun updateEmailNotificationsEnabled(enabled: Boolean) {
+        updatePreferences(uiState.value.preferences.copy(emailNotificationsEnabled = enabled))
+    }
+
+    fun findGroupIdByShareToken(shareToken: String): Long? {
+        return uiState.value.groups.firstOrNull { it.shareToken == shareToken }?.id
+    }
+
     private fun updatePreferences(preferences: UserPreferences) {
         viewModelScope.launch {
             repository.updatePreferences(preferences)
+            syncCoordinator.onUserProfileUpdated(preferences)
         }
     }
 
@@ -503,6 +573,13 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             val groupId = repository.importOrMergeSharedTrip(
                 payload = payload,
+                claimedMemberSyncKey = claimedMemberSyncKey,
+                newMemberName = newMemberName,
+                newMemberColor = newMemberColor
+            )
+            syncCoordinator.onJoinedViaLink(
+                groupId = groupId,
+                shareToken = payload.shareToken,
                 claimedMemberSyncKey = claimedMemberSyncKey,
                 newMemberName = newMemberName,
                 newMemberColor = newMemberColor

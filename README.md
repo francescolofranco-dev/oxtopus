@@ -8,7 +8,11 @@ Native Android group & trip expense splitter built with Kotlin, Jetpack Compose,
 - **4 Split Modes**: Split **Equally** (with participant checkboxes), **Exact** amounts, **Percentages (`%`)**, or **Share weights (`x`)** using integer-cent precision.
 - **Automatic Debt Simplification**: Minimizes group repayments to the fewest transfers (with an option in Profile to switch to direct pairwise balances).
 - **Full & Partial Settlements**: Record settlements between any group members and edit or delete expenses at any time.
-- **Multi-Currency & Offline-First**: Supports `EUR`, `USD`, `GBP`, `CHF`, and `JPY`, Light & Dark forest-mint themes, and stores all data locally in Room SQLite with automatic cloud backups disabled.
+- **Multi-Currency & Offline-First**: Supports `EUR`, `USD`, `GBP`, `CHF`, and `JPY`, Light & Dark forest-mint themes, and stores all data locally in Room SQLite with optional real-time Firebase sync, photo sync, FCM push notifications, and Resend email alerts.
+
+## Backend (Firebase + Resend)
+
+The `functions/`, `firestore.rules`, `storage.rules`, and `firebase.json` files implement the zero-login Firebase backend (Anonymous Auth, Cloud Firestore real-time sync, Cloud Storage for receipts/covers/avatars, Cloud Functions v2, FCM push notifications, and Resend email alerts). See [docs/BACKEND_SETUP.md](docs/BACKEND_SETUP.md) for configuration and deployment steps.
 
 ## Build & Verify
 

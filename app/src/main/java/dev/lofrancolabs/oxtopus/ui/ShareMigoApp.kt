@@ -72,6 +72,8 @@ import dev.lofrancolabs.oxtopus.viewmodel.ShareMigoViewModel
 fun ShareMigoApp(
     incomingInviteUri: String? = null,
     onConsumeInviteUri: () -> Unit = {},
+    incomingTripShareToken: String? = null,
+    onConsumeTripShareToken: () -> Unit = {},
     viewModel: ShareMigoViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -168,6 +170,20 @@ fun ShareMigoApp(
                 }
                 showJoinTripDialog = true
                 onConsumeInviteUri()
+            }
+        }
+
+        LaunchedEffect(incomingTripShareToken, uiState.isLoaded) {
+            val token = incomingTripShareToken
+            if (!token.isNullOrBlank() && uiState.isLoaded) {
+                val targetGroupId = viewModel.findGroupIdByShareToken(token)
+                if (targetGroupId != null) {
+                    showEditTripScreen = false
+                    showTripSettings = false
+                    currentTab = MainTab.HOME
+                    selectedTripId = targetGroupId
+                }
+                onConsumeTripShareToken()
             }
         }
 
@@ -380,6 +396,8 @@ fun ShareMigoApp(
                                 onUpdateTheme = viewModel::updateThemeMode,
                                 onUpdateDefaultSplit = viewModel::updateDefaultSplitType,
                                 onToggleSimplifyDebts = viewModel::updateSimplifyDebts,
+                                onTogglePushNotifications = viewModel::updatePushNotificationsEnabled,
+                                onToggleEmailNotifications = viewModel::updateEmailNotificationsEnabled,
                                 onOpenSelfProfile = { viewingProfileTarget = currentUser to null }
                             )
                         }

@@ -43,6 +43,29 @@ interface ShareMigoDao {
     @Query("SELECT * FROM members WHERE syncKey = :syncKey LIMIT 1")
     suspend fun getMemberBySyncKey(syncKey: String): MemberEntity?
 
+    @Query("SELECT * FROM members WHERE id = :memberId LIMIT 1")
+    suspend fun getMemberById(memberId: Long): MemberEntity?
+
+    @Transaction
+    @Query("SELECT * FROM expense_groups ORDER BY createdAtEpochMs DESC, id DESC")
+    suspend fun getAllGroupsWithMembers(): List<GroupWithMembersRelation>
+
+    @Transaction
+    @Query("SELECT * FROM expenses WHERE groupId = :groupId ORDER BY createdAtEpochMs DESC, id DESC")
+    suspend fun getExpensesWithSplitsForGroup(groupId: Long): List<ExpenseWithSplitsRelation>
+
+    @Query("UPDATE members SET avatarPhotoPath = :localPath, avatarStoragePath = :storagePath WHERE id = :memberId")
+    suspend fun updateMemberAvatarPaths(memberId: Long, localPath: String?, storagePath: String?)
+
+    @Query("UPDATE expense_groups SET customPhotoPath = :localPath, coverPhotoStoragePath = :storagePath WHERE id = :groupId")
+    suspend fun updateGroupCoverPaths(groupId: Long, localPath: String?, storagePath: String?)
+
+    @Query("UPDATE expenses SET receiptPhotoPath = :localPath, receiptPhotoStoragePath = :storagePath WHERE id = :expenseId")
+    suspend fun updateExpenseReceiptPaths(expenseId: Long, localPath: String?, storagePath: String?)
+
+    @Query("UPDATE user_preferences SET avatarStoragePath = :storagePath WHERE id = 1")
+    suspend fun updateUserAvatarStoragePath(storagePath: String?)
+
     @Query("SELECT * FROM expense_groups WHERE id = :groupId LIMIT 1")
     suspend fun getGroupById(groupId: Long): ExpenseGroupEntity?
 

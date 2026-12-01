@@ -1,0 +1,44 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isImage() {
+      return request.resource != null &&
+        request.resource.contentType.matches('image/(jpeg|webp|png)');
+    }
+
+    function isTripMember(shareToken) {
+      return isSignedIn() &&
+        request.auth.uid in firestore.get(/databases/(default)/documents/trips/$(shareToken)).data.memberUids;
+    }
+
+    match /trips/{shareToken}/cover/{fileId} {
+      allow read: if isTripMember(shareToken);
+      allow write: if isTripMember(shareToken) &&
+        isImage() &&
+        request.resource.size <= 1 * 1024 * 1024;
+      allow delete: if isTripMember(shareToken);
+    }
+
+    match /trips/{shareToken}/receipts/{expenseSyncKey}/{fileId} {
+      allow read: if isTripMember(shareToken);
+      allow write: if isTripMember(shareToken) &&
+        isImage() &&
+        request.resource.size <= 2 * 1024 * 1024;
+      allow delete: if isTripMember(shareToken);
+    }
+
+    match /users/{uid}/avatar/{fileId} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() &&
+        request.auth.uid == uid &&
+        isImage() &&
+        request.resource.size <= 512 * 1024;
+      allow delete: if isSignedIn() && request.auth.uid == uid;
+    }
+  }
+}

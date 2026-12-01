@@ -7,6 +7,15 @@ plugins {
     alias(libs.plugins.triplet.play)
 }
 
+val hasGoogleServicesConfig = listOf(
+    file("google-services.json"),
+    file("src/debug/google-services.json"),
+    file("src/release/google-services.json")
+).any { it.exists() }
+if (hasGoogleServicesConfig) {
+    apply(plugin = libs.plugins.google.services.get().pluginId)
+}
+
 val keystoreProperties = Properties().apply {
     val source = rootProject.file("keystore.properties")
     if (source.exists()) source.inputStream().use(::load)
@@ -110,6 +119,13 @@ dependencies {
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     implementation(libs.android.installreferrer)
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.auth)
+    implementation(libs.firebase.firestore)
+    implementation(libs.firebase.functions)
+    implementation(libs.firebase.messaging)
+    implementation(libs.firebase.storage)
+    implementation(libs.kotlinx.coroutines.play.services)
     ksp(libs.androidx.room.compiler)
 
     debugImplementation(libs.androidx.compose.ui.tooling)

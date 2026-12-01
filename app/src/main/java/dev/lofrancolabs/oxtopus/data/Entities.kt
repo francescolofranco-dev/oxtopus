@@ -15,7 +15,9 @@ data class MemberEntity(
     val name: String,
     val isCurrentUser: Boolean = false,
     val avatarColorKey: String = "SAND",
-    val syncKey: String = InviteLinkCodec.generateCompactSyncKey()
+    val syncKey: String = InviteLinkCodec.generateCompactSyncKey(),
+    val avatarPhotoPath: String? = null,
+    val avatarStoragePath: String? = null
 )
 
 @Entity(tableName = "expense_groups")
@@ -30,7 +32,9 @@ data class ExpenseGroupEntity(
     val currencyCode: String = "EUR",
     val simplifyDebts: Boolean = true,
     val customPhotoPath: String? = null,
-    val isManuallySettled: Boolean = false
+    val coverPhotoStoragePath: String? = null,
+    val isManuallySettled: Boolean = false,
+    val updatedAtEpochMs: Long = createdAtEpochMs
 )
 
 @Entity(
@@ -87,7 +91,9 @@ data class ExpenseEntity(
     val createdAtEpochMs: Long = System.currentTimeMillis(),
     val notes: String = "",
     val syncKey: String = InviteLinkCodec.generateCompactSyncKey(),
-    val receiptPhotoPath: String? = null
+    val receiptPhotoPath: String? = null,
+    val receiptPhotoStoragePath: String? = null,
+    val updatedAtEpochMs: Long = createdAtEpochMs
 )
 
 @Entity(
@@ -124,7 +130,10 @@ data class UserPreferencesEntity(
     val themeMode: String = "LIGHT",
     val simplifyDebts: Boolean = true,
     val avatarPhotoPath: String? = null,
-    val defaultSplitType: String = "EQUAL"
+    val avatarStoragePath: String? = null,
+    val defaultSplitType: String = "EQUAL",
+    val pushNotificationsEnabled: Boolean = true,
+    val emailNotificationsEnabled: Boolean = true
 )
 
 data class GroupWithMembersRelation(

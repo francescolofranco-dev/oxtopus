@@ -1,0 +1,84 @@
+import { describe, expect, it, vi } from "vitest";
+import { sendTripEmails } from "../src/notifications/emailService";
+import { buildPushContent, sendTripPushNotifications } from "../src/notifications/pushService";
+import { TripNotificationPayload } from "../src/types";
+
+const basePayload: TripNotificationPayload = {
+  eventType: "expense_added",
+  shareToken: "trip-abc1234567",
+  tripName: "Rome Weekend",
+  currencyCode: "EUR",
+  actorUid: "u1",
+  actorName: "Francesco",
+  paidByName: "Francesco",
+  memberUids: ["u1", "u2"],
+  expenseSyncKey: "exp-1",
+  expenseDescription: "Gelato",
+  amountCents: 1200,
+};
+
+describe("pushService & emailService", () => {
+  it("builds push notification content and prunes invalid FCM tokens", async () => {
+    const content = buildPushContent(basePayload);
+    expect(content.title).toBe("Rome Weekend · New expense");
+    expect(content.body).toBe('Francesco added "Gelato" (€12.00)');
+    expect(content.data.shareToken).toBe("trip-abc1234567");
+
+    const updateMock = vi.fn().mockResolvedValue(undefined);
+    const dbMock = {
+      collection: () => ({
+        doc: () => ({
+          update: updateMock,
+        }),
+      }),
+    } as unknown as FirebaseFirestore.Firestore;
+
+    const messagingMock = {
+      sendEachForMulticast: vi.fn().mockResolvedValue({
+        successCount: 1,
+        failureCount: 1,
+        responses: [
+          { success: true },
+          { success: false, error: { code: "messaging/registration-token-not-registered" } },
+        ],
+      }),
+    };
+
+    const res = await sendTripPushNotifications(
+      dbMock,
+      basePayload,
+      [
+        { uid: "u2", token: "good-token" },
+        { uid: "u2", token: "dead-token" },
+      ],
+      messagingMock
+    );
+
+    expect(res).toEqual({ sent: 1, prunedTokens: 1 });
+    expect(updateMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("skips Resend gracefully when apiKey is missing and sends when provided", async () => {
+    const skipped = await sendTripEmails(
+      basePayload,
+      [{ uid: "u2", email: "elena@example.com", displayName: "Elena" }],
+      { apiKey: "", fromEmail: "Oxtopus <notifications@lofrancolabs.dev>", appBaseUrl: "https://lofrancolabs.dev" }
+    );
+    expect(skipped).toEqual({ sent: 0, failed: 0 });
+
+    const sendMock = vi.fn().mockResolvedValue({ data: { id: "em_1" }, error: null });
+    const sent = await sendTripEmails(
+      basePayload,
+      [{ uid: "u2", email: "elena@example.com", displayName: "Elena" }],
+      { apiKey: "re_test_123", fromEmail: "Oxtopus <notifications@lofrancolabs.dev>", appBaseUrl: "https://lofrancolabs.dev" },
+      { emails: { send: sendMock } }
+    );
+    expect(sent).toEqual({ sent: 1, failed: 0 });
+    expect(sendMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        from: "Oxtopus <notifications@lofrancolabs.dev>",
+        to: ["elena@example.com"],
+      })
+    );
+  });
+});

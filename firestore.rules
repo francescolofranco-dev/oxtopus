@@ -1,0 +1,65 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isTripMember(shareToken) {
+      return isSignedIn() &&
+        request.auth.uid in get(/databases/$(database)/documents/trips/$(shareToken)).data.memberUids;
+    }
+
+    match /users/{uid} {
+      allow read: if isSignedIn() && request.auth.uid == uid;
+      allow create, update: if isSignedIn()
+        && request.auth.uid == uid
+        && (!('fcmTokens' in request.resource.data) || (
+          request.resource.data.fcmTokens is list &&
+          request.resource.data.fcmTokens.size() <= 20
+        ))
+        && (!('email' in request.resource.data) || (
+          request.resource.data.email is string &&
+          request.resource.data.email.size() <= 254
+        ))
+        && (!('displayName' in request.resource.data) || (
+          request.resource.data.displayName is string &&
+          request.resource.data.displayName.size() <= 100
+        ));
+      allow delete: if isSignedIn() && request.auth.uid == uid;
+    }
+
+    match /trips/{shareToken} {
+      allow list: if false;
+      allow get: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+      allow create: if isSignedIn()
+        && shareToken.size() >= 10
+        && request.resource.data.shareToken == shareToken
+        && request.resource.data.memberUids is list
+        && request.resource.data.memberUids.size() == 1
+        && request.auth.uid in request.resource.data.memberUids;
+      allow update: if isSignedIn()
+        && request.auth.uid in resource.data.memberUids
+        && request.resource.data.shareToken == shareToken
+        && request.resource.data.memberUids is list
+        && request.resource.data.memberUids.size() >= 1;
+      allow delete: if isSignedIn()
+        && request.auth.uid in resource.data.memberUids
+        && resource.data.memberUids.size() <= 1;
+
+      match /members/{syncKey} {
+        allow read, create, update, delete: if isTripMember(shareToken);
+      }
+
+      match /expenses/{syncKey} {
+        allow read: if isTripMember(shareToken);
+        allow create, update: if isTripMember(shareToken)
+          && request.resource.data.totalAmountCents is int
+          && request.resource.data.totalAmountCents >= 0
+          && request.resource.data.splits is list;
+        allow delete: if isTripMember(shareToken);
+      }
+    }
+  }
+}

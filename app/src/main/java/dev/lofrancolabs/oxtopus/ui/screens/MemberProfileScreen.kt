@@ -606,7 +606,7 @@ fun MemberProfileScreen(
                         }
 
                         Text(
-                            text = "Optional · Used for future expense and settlement email alerts.",
+                            text = "Optional · Used for expense, settlement, and trip email alerts.",
                             fontSize = 12.sp,
                             color = c.muted,
                             modifier = Modifier.padding(horizontal = 4.dp)

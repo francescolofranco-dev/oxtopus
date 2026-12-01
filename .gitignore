@@ -13,3 +13,15 @@ keystore.properties
 artifacts/
 notes.txt
 all-notes.txt
+app/google-services.json
+app/src/*/google-services.json
+.firebaserc
+.firebase/
+firebase-debug.log*
+firestore-debug.log*
+ui-debug.log*
+functions/node_modules/
+functions/lib/
+functions/.env
+functions/.env.*
+!functions/.env.example

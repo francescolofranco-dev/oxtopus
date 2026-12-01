@@ -127,7 +127,9 @@ data class UserPreferences(
     val avatarPhotoPath: String? = null,
     val themeMode: ThemeMode = ThemeMode.LIGHT,
     val simplifyDebts: Boolean = true,
-    val defaultSplitType: SplitType = SplitType.EQUAL
+    val defaultSplitType: SplitType = SplitType.EQUAL,
+    val pushNotificationsEnabled: Boolean = true,
+    val emailNotificationsEnabled: Boolean = true
 )
 
 data class SuggestedTransfer(
@@ -204,6 +206,7 @@ data class GroupDetailUiModel(
 
 data class ShareMigoUiState(
     val isLoaded: Boolean = false,
+    val isCloudSyncConnected: Boolean = false,
     val preferences: UserPreferences = UserPreferences(),
     val currentUser: Member? = null,
     val allMembers: List<Member> = emptyList(),

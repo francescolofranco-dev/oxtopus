@@ -1,7 +1,11 @@
 package dev.lofrancolabs.oxtopus.ui.screens
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
+import androidx.core.content.ContextCompat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -64,6 +68,8 @@ fun ProfileScreen(
     onUpdateTheme: (ThemeMode) -> Unit,
     onUpdateDefaultSplit: (SplitType) -> Unit,
     onToggleSimplifyDebts: (Boolean) -> Unit,
+    onTogglePushNotifications: (Boolean) -> Unit,
+    onToggleEmailNotifications: (Boolean) -> Unit,
     onOpenSelfProfile: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -84,6 +90,12 @@ fun ProfileScreen(
         if (uri != null) {
             pendingCropUri = uri
         }
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        onTogglePushNotifications(granted)
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
@@ -212,7 +224,7 @@ fun ProfileScreen(
             CardRowDivider()
             PreferenceRow(
                 title = "Privacy policy",
-                subtitle = "Offline-first · lofrancolabs.dev/privacy.html",
+                subtitle = "lofrancolabs.dev/privacy.html",
                 trailingText = "Open",
                 onClick = {
                     val intent = Intent(
@@ -224,9 +236,99 @@ fun ProfileScreen(
             )
         }
 
+        SectionHeader(title = "Notifications")
+
+        CardListContainer {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Push notifications",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        color = c.ink
+                    )
+                    Text(
+                        text = "Real-time alerts when someone adds an expense, settles up, or joins",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.muted
+                    )
+                }
+                Switch(
+                    checked = prefs.pushNotificationsEnabled,
+                    onCheckedChange = { enabled ->
+                        if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            val granted = ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.POST_NOTIFICATIONS
+                            ) == PackageManager.PERMISSION_GRANTED
+                            if (granted) {
+                                onTogglePushNotifications(true)
+                            } else {
+                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                        } else {
+                            onTogglePushNotifications(enabled)
+                        }
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = c.onPrimary,
+                        checkedTrackColor = c.primary,
+                        uncheckedThumbColor = c.muted,
+                        uncheckedTrackColor = c.bg
+                    )
+                )
+            }
+            CardRowDivider()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Email alerts",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        color = c.ink
+                    )
+                    Text(
+                        text = if (prefs.userEmail.isBlank()) {
+                            "Add an optional email in Profile to receive email alerts"
+                        } else {
+                            "Sending trip activity emails to ${prefs.userEmail}"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.muted
+                    )
+                }
+                Switch(
+                    checked = prefs.emailNotificationsEnabled,
+                    onCheckedChange = onToggleEmailNotifications,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = c.onPrimary,
+                        checkedTrackColor = c.primary,
+                        uncheckedThumbColor = c.muted,
+                        uncheckedTrackColor = c.bg
+                    )
+                )
+            }
+        }
+
         Spacer(modifier = Modifier.height(20.dp))
         Text(
-            text = "Oxtopus v${BuildConfig.VERSION_NAME} · Offline-first & link-shared",
+            text = if (uiState.isCloudSyncConnected) {
+                "Oxtopus v${BuildConfig.VERSION_NAME} · Cloud sync active"
+            } else {
+                "Oxtopus v${BuildConfig.VERSION_NAME} · Offline-first · Connect Firebase for live sync"
+            },
             style = MaterialTheme.typography.labelSmall,
             color = c.muted,
             modifier = Modifier.align(Alignment.CenterHorizontally)

@@ -44,18 +44,22 @@ class ShareMigoRepository(
 
         val trimmedName = name.trim()
         val resolvedIcon = TripIconResolver.resolveFromName(trimmedName)
+        val coverPhotoChanged = existing?.customPhotoPath != customPhotoPath
+        val now = System.currentTimeMillis()
         val entity = ExpenseGroupEntity(
             id = groupId ?: 0L,
             name = trimmedName,
             iconKey = resolvedIcon.name,
             colorKey = GroupThemeColor.MINT.name,
-            createdAtEpochMs = existing?.createdAtEpochMs ?: System.currentTimeMillis(),
+            createdAtEpochMs = existing?.createdAtEpochMs ?: now,
             shareToken = existing?.shareToken ?: InviteLinkCodec.generateSecureShareToken(),
             identityMemberId = existing?.identityMemberId ?: currentUser?.id,
             currencyCode = currency.code,
             simplifyDebts = simplifyDebts,
             customPhotoPath = customPhotoPath,
-            isManuallySettled = existing?.isManuallySettled ?: false
+            coverPhotoStoragePath = if (coverPhotoChanged) null else existing?.coverPhotoStoragePath,
+            isManuallySettled = existing?.isManuallySettled ?: false,
+            updatedAtEpochMs = now
         )
         return dao.saveGroupWithMembers(entity, finalMembers)
     }
@@ -182,6 +186,18 @@ class ShareMigoRepository(
     suspend fun getExpenseReceiptPath(expenseId: Long): String? =
         dao.getExpenseById(expenseId)?.receiptPhotoPath
 
+    suspend fun getGroupById(groupId: Long): ExpenseGroupEntity? =
+        dao.getGroupById(groupId)
+
+    suspend fun getGroupByShareToken(shareToken: String): ExpenseGroupEntity? =
+        dao.getGroupByShareToken(shareToken)
+
+    suspend fun getMemberById(memberId: Long): MemberEntity? =
+        dao.getMemberById(memberId)
+
+    suspend fun getExpenseById(expenseId: Long): ExpenseEntity? =
+        dao.getExpenseById(expenseId)
+
     suspend fun getGroupCleanupPhotoPaths(groupId: Long): List<String> =
         listOfNotNull(dao.getGroupById(groupId)?.customPhotoPath) + dao.getReceiptPathsForGroup(groupId)
 
@@ -213,6 +229,8 @@ class ShareMigoRepository(
         createdAtEpochMs: Long? = null
     ): Long = database.withTransaction {
         val existing = expenseId?.let { dao.getExpenseById(it) }
+        val receiptChanged = existing?.receiptPhotoPath != receiptPhotoPath
+        val now = System.currentTimeMillis()
         val entity = ExpenseEntity(
             id = expenseId ?: 0L,
             groupId = groupId,
@@ -222,10 +240,12 @@ class ShareMigoRepository(
             splitType = splitType.name,
             categoryIconKey = categoryIconKey.name,
             isSettlement = false,
-            createdAtEpochMs = createdAtEpochMs ?: existing?.createdAtEpochMs ?: System.currentTimeMillis(),
+            createdAtEpochMs = createdAtEpochMs ?: existing?.createdAtEpochMs ?: now,
             notes = notes.trim(),
             syncKey = existing?.syncKey ?: InviteLinkCodec.generateCompactSyncKey(),
-            receiptPhotoPath = receiptPhotoPath
+            receiptPhotoPath = receiptPhotoPath,
+            receiptPhotoStoragePath = if (receiptChanged) null else existing?.receiptPhotoStoragePath,
+            updatedAtEpochMs = now
         )
         val savedId = dao.saveExpenseWithSplits(entity, splitsByMember)
         if (expenseId == null) {
@@ -261,8 +281,9 @@ class ShareMigoRepository(
         description: String = "Settled up",
         notes: String = "Settled outside Oxtopus",
         markTripSettled: Boolean = false
-    ) = database.withTransaction {
+    ): List<Long> = database.withTransaction {
         val baseTime = System.currentTimeMillis()
+        val insertedIds = mutableListOf<Long>()
         transfers.forEachIndexed { index, transfer ->
             if (transfer.amountCents > 0L && transfer.fromMemberId != transfer.toMemberId) {
                 val entity = ExpenseEntity(
@@ -276,12 +297,13 @@ class ShareMigoRepository(
                     createdAtEpochMs = baseTime + index,
                     notes = notes.trim()
                 )
-                dao.saveExpenseWithSplits(entity, mapOf(transfer.toMemberId to transfer.amountCents))
+                insertedIds += dao.saveExpenseWithSplits(entity, mapOf(transfer.toMemberId to transfer.amountCents))
             }
         }
         if (markTripSettled) {
             dao.updateGroupManuallySettled(groupId, true)
         }
+        insertedIds
     }
 
     suspend fun setTripManuallySettled(groupId: Long, settled: Boolean) {
@@ -312,7 +334,10 @@ class ShareMigoRepository(
                 themeMode = preferences.themeMode.name,
                 simplifyDebts = preferences.simplifyDebts,
                 avatarPhotoPath = preferences.avatarPhotoPath,
-                defaultSplitType = preferences.defaultSplitType.name
+                avatarStoragePath = if (existingPrefs?.avatarPhotoPath != preferences.avatarPhotoPath) null else existingPrefs?.avatarStoragePath,
+                defaultSplitType = preferences.defaultSplitType.name,
+                pushNotificationsEnabled = preferences.pushNotificationsEnabled,
+                emailNotificationsEnabled = preferences.emailNotificationsEnabled
             )
         )
     }
@@ -326,7 +351,9 @@ class ShareMigoRepository(
                 avatarPhotoPath = entity.avatarPhotoPath,
                 themeMode = ThemeMode.fromName(entity.themeMode),
                 simplifyDebts = entity.simplifyDebts,
-                defaultSplitType = SplitType.fromName(entity.defaultSplitType)
+                defaultSplitType = SplitType.fromName(entity.defaultSplitType),
+                pushNotificationsEnabled = entity.pushNotificationsEnabled,
+                emailNotificationsEnabled = entity.emailNotificationsEnabled
             )
         }
     }

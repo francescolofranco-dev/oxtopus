@@ -16,7 +16,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ExpenseSplitEntity::class,
         UserPreferencesEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 abstract class ShareMigoDatabase : RoomDatabase() {
@@ -65,6 +65,22 @@ abstract class ShareMigoDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE members ADD COLUMN avatarPhotoPath TEXT DEFAULT NULL")
+                db.execSQL("ALTER TABLE members ADD COLUMN avatarStoragePath TEXT DEFAULT NULL")
+                db.execSQL("ALTER TABLE expense_groups ADD COLUMN coverPhotoStoragePath TEXT DEFAULT NULL")
+                db.execSQL("ALTER TABLE expense_groups ADD COLUMN updatedAtEpochMs INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("UPDATE expense_groups SET updatedAtEpochMs = createdAtEpochMs")
+                db.execSQL("ALTER TABLE expenses ADD COLUMN receiptPhotoStoragePath TEXT DEFAULT NULL")
+                db.execSQL("ALTER TABLE expenses ADD COLUMN updatedAtEpochMs INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("UPDATE expenses SET updatedAtEpochMs = createdAtEpochMs")
+                db.execSQL("ALTER TABLE user_preferences ADD COLUMN avatarStoragePath TEXT DEFAULT NULL")
+                db.execSQL("ALTER TABLE user_preferences ADD COLUMN pushNotificationsEnabled INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE user_preferences ADD COLUMN emailNotificationsEnabled INTEGER NOT NULL DEFAULT 1")
+            }
+        }
+
         fun getInstance(context: Context): ShareMigoDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -72,7 +88,14 @@ abstract class ShareMigoDatabase : RoomDatabase() {
                     ShareMigoDatabase::class.java,
                     "oxtopus.db"
                 )
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                    .addMigrations(
+                        MIGRATION_2_3,
+                        MIGRATION_3_4,
+                        MIGRATION_4_5,
+                        MIGRATION_5_6,
+                        MIGRATION_6_7,
+                        MIGRATION_7_8
+                    )
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }
