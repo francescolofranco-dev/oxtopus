@@ -1,31 +1,42 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="500" viewBox="0 0 1024 500">
-  <rect width="1024" height="500" fill="#F5F8F6"/>
-  <circle cx="840" cy="250" r="290" fill="#E8F4EC"/>
-  <rect x="618" y="44" width="350" height="412" rx="40" fill="#22754A"/>
-  <g transform="translate(685 112) scale(2.0)" style="--eye-bg:#22754A" color="#E2F3E8">
-    
-  <path fill="currentColor" d="M35 48.5a19 19 0 0 1 38 0c0 8.5-6.5 13.5-19 13.5S35 57 35 48.5Z"/>
-  <rect x="44.8" y="43.5" width="4.6" height="8.2" rx="2.3" fill="var(--eye-bg, #22754A)"/>
-  <rect x="58.6" y="43.5" width="4.6" height="8.2" rx="2.3" fill="var(--eye-bg, #22754A)"/>
-  <g fill="none" stroke="currentColor" stroke-width="6.0" stroke-linecap="round">
-    <path d="M40 57.5 C32 59.5 27 65.5 29.5 72 C31 75.8 36 75.5 37.5 72"/>
-    <path d="M48.5 60.5 C47.5 68 46.5 74.5 44.5 78.5"/>
-    <path d="M59.5 60.5 C60.5 68 61.5 74.5 63.5 78.5"/>
-    <path d="M68 57.5 C76 59.5 81 65.5 78.5 72 C77 75.8 72 75.5 70.5 72"/>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0C1712"/>
+      <stop offset="100%" stop-color="#13261C"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.35" cy="0.5" r="0.48">
+      <stop offset="0%" stop-color="#2EA065" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#2EA065" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="icon-clip">
+      <rect x="252" y="144" width="212" height="212" rx="46"/>
+    </clipPath>
+    <filter id="icon-shadow" x="-15%" y="-15%" width="140%" height="145%">
+      <feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#000000" flood-opacity="0.48"/>
+    </filter>
+  </defs>
+  <rect width="1024" height="500" fill="url(#bg)"/>
+  <rect width="1024" height="500" fill="url(#glow)"/>
+  <g filter="url(#icon-shadow)">
+    <g clip-path="url(#icon-clip)">
+      <rect x="252" y="144" width="212" height="212" fill="#22754A"/>
+      <g transform="translate(252 144) scale(2.789474) translate(-16 -16)">
+    <path fill="#E2F3E8" d="M35 48.5a19 19 0 0 1 38 0c0 8.5-6.5 13.5-19 13.5S35 57 35 48.5Z"/>
+    <rect x="44.8" y="43.5" width="4.6" height="8.2" rx="2.3" fill="#22754A"/>
+    <rect x="58.6" y="43.5" width="4.6" height="8.2" rx="2.3" fill="#22754A"/>
+    <g fill="none" stroke="#E2F3E8" stroke-width="6.0" stroke-linecap="round">
+      <path d="M40 57.5 C32 59.5 27 65.5 29.5 72 C31 75.8 36 75.5 37.5 72"/>
+      <path d="M48.5 60.5 C47.5 68 46.5 74.5 44.5 78.5"/>
+      <path d="M59.5 60.5 C60.5 68 61.5 74.5 63.5 78.5"/>
+      <path d="M68 57.5 C76 59.5 81 65.5 78.5 72 C77 75.8 72 75.5 70.5 72"/>
+    </g>
+      </g>
+    </g>
+    <rect x="252.75" y="144.75" width="210.5" height="210.5" rx="45.25" fill="none" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="1.5"/>
   </g>
-
-  </g>
-  <rect x="76" y="76" width="232" height="34" rx="17" fill="#E2F3E8" stroke="#D6EADC" stroke-width="1.5"/>
-  <text x="100" y="98" fill="#22754A" font-family="Plus Jakarta Sans, Helvetica Neue, Arial, sans-serif" font-size="13" font-weight="800" letter-spacing="1.5">NO LOGIN REQUIRED</text>
-  <text x="76" y="196" fill="#18392B" font-family="Plus Jakarta Sans, Helvetica Neue, Arial, sans-serif" font-size="82" font-weight="800" letter-spacing="-2.8">Oxtopus</text>
-  <text x="76" y="254" fill="#22754A" font-family="Plus Jakarta Sans, Helvetica Neue, Arial, sans-serif" font-size="32" font-weight="700" letter-spacing="-0.8">Good times. Fair shares.</text>
-  <text x="76" y="318" fill="#5A7065" font-family="Plus Jakarta Sans, Helvetica Neue, Arial, sans-serif" font-size="21" font-weight="500">Split trips, dinners &amp; group bills via a single link.</text>
-  <g font-family="Plus Jakarta Sans, Helvetica Neue, Arial, sans-serif" font-size="15" font-weight="700" fill="#18392B">
-    <rect x="76" y="362" width="166" height="38" rx="19" fill="#FFFFFF" stroke="#DCE8E0" stroke-width="1.5"/>
-    <text x="159" y="386" text-anchor="middle">4 Split Modes</text>
-    <rect x="254" y="362" width="192" height="38" rx="19" fill="#FFFFFF" stroke="#DCE8E0" stroke-width="1.5"/>
-    <text x="350" y="386" text-anchor="middle">Smart Settlements</text>
-    <rect x="458" y="362" width="132" height="38" rx="19" fill="#FFFFFF" stroke="#DCE8E0" stroke-width="1.5"/>
-    <text x="524" y="386" text-anchor="middle">Offline-First</text>
+  <g font-family="Avenir Next, Helvetica Neue, Arial, sans-serif">
+    <text x="512" y="224" fill="#F2F8F4" font-size="60" font-weight="700" letter-spacing="-1.2">Oxtopus</text>
+    <text x="512" y="270" fill="#56DC93" font-size="24" font-weight="600" letter-spacing="-0.2">Good times. Fair shares.</text>
+    <text x="512" y="306" fill="#93B0A0" font-size="18.5" font-weight="500">Split group expenses via link</text>
   </g>
 </svg>
