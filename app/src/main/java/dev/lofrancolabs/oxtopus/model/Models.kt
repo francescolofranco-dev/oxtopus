@@ -140,7 +140,8 @@ data class ActivityItemUiModel(
     val notes: String,
     val shares: List<MemberShareDetail>,
     val syncKey: String = "",
-    val currency: CurrencyOption = CurrencyOption.EUR
+    val currency: CurrencyOption = CurrencyOption.EUR,
+    val receiptPhotoPath: String? = null
 )
 
 data class GroupSummary(
@@ -160,7 +161,9 @@ data class GroupSummary(
     val simplifyDebts: Boolean = true,
     val customPhotoPath: String? = null,
     val owedToYouCents: Long = 0L,
-    val youOweCents: Long = 0L
+    val youOweCents: Long = 0L,
+    val totalSpentCents: Long = 0L,
+    val youPaidCents: Long = 0L
 )
 
 data class GroupDetailUiModel(

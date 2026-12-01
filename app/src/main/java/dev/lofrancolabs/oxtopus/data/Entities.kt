@@ -81,11 +81,12 @@ data class ExpenseEntity(
     val totalAmountCents: Long,
     val paidByMemberId: Long,
     val splitType: String,
-    val categoryIconKey: String,
+    val categoryIconKey: String = "RECEIPT",
     val isSettlement: Boolean = false,
     val createdAtEpochMs: Long = System.currentTimeMillis(),
     val notes: String = "",
-    val syncKey: String = InviteLinkCodec.generateCompactSyncKey()
+    val syncKey: String = InviteLinkCodec.generateCompactSyncKey(),
+    val receiptPhotoPath: String? = null
 )
 
 @Entity(

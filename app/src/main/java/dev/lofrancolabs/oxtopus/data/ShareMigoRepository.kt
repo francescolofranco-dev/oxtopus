@@ -167,13 +167,20 @@ class ShareMigoRepository(
                 isSettlement = sharedExpense.isSettlement,
                 createdAtEpochMs = sharedExpense.createdAtEpochMs,
                 notes = sharedExpense.notes,
-                syncKey = sharedExpense.syncKey
+                syncKey = sharedExpense.syncKey,
+                receiptPhotoPath = existingExpense?.receiptPhotoPath
             )
             dao.saveExpenseWithSplits(expenseEntity, splitsMap)
         }
 
         localGroupId
     }
+
+    suspend fun getExpenseReceiptPath(expenseId: Long): String? =
+        dao.getExpenseById(expenseId)?.receiptPhotoPath
+
+    suspend fun getGroupCleanupPhotoPaths(groupId: Long): List<String> =
+        listOfNotNull(dao.getGroupById(groupId)?.customPhotoPath) + dao.getReceiptPathsForGroup(groupId)
 
     suspend fun removeMemberFromGroup(groupId: Long, memberId: Long) {
         dao.removeMemberFromGroup(groupId, memberId)
@@ -192,9 +199,10 @@ class ShareMigoRepository(
         totalAmountCents: Long,
         paidByMemberId: Long,
         splitType: SplitType,
-        categoryIconKey: IconKey,
+        categoryIconKey: IconKey = IconKey.RECEIPT,
         splitsByMember: Map<Long, Long>,
         notes: String = "",
+        receiptPhotoPath: String? = null,
         createdAtEpochMs: Long? = null
     ): Long {
         val existing = expenseId?.let { dao.getExpenseById(it) }
@@ -209,7 +217,8 @@ class ShareMigoRepository(
             isSettlement = false,
             createdAtEpochMs = createdAtEpochMs ?: existing?.createdAtEpochMs ?: System.currentTimeMillis(),
             notes = notes.trim(),
-            syncKey = existing?.syncKey ?: InviteLinkCodec.generateCompactSyncKey()
+            syncKey = existing?.syncKey ?: InviteLinkCodec.generateCompactSyncKey(),
+            receiptPhotoPath = receiptPhotoPath
         )
         return dao.saveExpenseWithSplits(entity, splitsByMember)
     }

@@ -58,6 +58,9 @@ interface ShareMigoDao {
     @Query("SELECT memberId FROM group_members WHERE groupId = :groupId")
     suspend fun getMemberIdsForGroup(groupId: Long): List<Long>
 
+    @Query("SELECT receiptPhotoPath FROM expenses WHERE groupId = :groupId AND receiptPhotoPath IS NOT NULL")
+    suspend fun getReceiptPathsForGroup(groupId: Long): List<String>
+
     @Query("SELECT * FROM expenses WHERE id = :expenseId LIMIT 1")
     suspend fun getExpenseById(expenseId: Long): ExpenseEntity?
 

@@ -75,4 +75,44 @@ object CropGeometry {
             height = side
         )
     }
+
+    fun fitInsideStageScale(
+        bitmapWidth: Int,
+        bitmapHeight: Int,
+        stageWidthPx: Float,
+        stageHeightPx: Float
+    ): Float {
+        if (bitmapWidth <= 0 || bitmapHeight <= 0 || stageWidthPx <= 0f || stageHeightPx <= 0f) {
+            return 1f
+        }
+        return min(stageWidthPx / bitmapWidth.toFloat(), stageHeightPx / bitmapHeight.toFloat())
+    }
+
+    fun computeNormalizedCropRect(
+        bitmapWidth: Int,
+        bitmapHeight: Int,
+        leftNorm: Float,
+        topNorm: Float,
+        rightNorm: Float,
+        bottomNorm: Float
+    ): CropRectPx {
+        if (bitmapWidth <= 0 || bitmapHeight <= 0) return CropRectPx(0, 0, 1, 1)
+
+        val l = min(leftNorm, rightNorm).coerceIn(0f, 1f)
+        val r = max(leftNorm, rightNorm).coerceIn(0f, 1f)
+        val t = min(topNorm, bottomNorm).coerceIn(0f, 1f)
+        val b = max(topNorm, bottomNorm).coerceIn(0f, 1f)
+
+        val leftPx = (l * bitmapWidth).roundToInt().coerceIn(0, bitmapWidth - 1)
+        val topPx = (t * bitmapHeight).roundToInt().coerceIn(0, bitmapHeight - 1)
+        val rightPx = (r * bitmapWidth).roundToInt().coerceIn(leftPx + 1, bitmapWidth)
+        val bottomPx = (b * bitmapHeight).roundToInt().coerceIn(topPx + 1, bitmapHeight)
+
+        return CropRectPx(
+            left = leftPx,
+            top = topPx,
+            width = (rightPx - leftPx).coerceAtLeast(1),
+            height = (bottomPx - topPx).coerceAtLeast(1)
+        )
+    }
 }

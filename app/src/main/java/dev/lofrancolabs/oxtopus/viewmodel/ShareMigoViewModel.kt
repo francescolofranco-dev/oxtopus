@@ -3,6 +3,7 @@ package dev.lofrancolabs.oxtopus.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import dev.lofrancolabs.oxtopus.data.PhotoStorageHelper
 import dev.lofrancolabs.oxtopus.data.ShareMigoDatabase
 import dev.lofrancolabs.oxtopus.data.ShareMigoRepository
 import dev.lofrancolabs.oxtopus.domain.BalanceCalculator
@@ -172,13 +173,14 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
                 splitType = SplitType.entries.firstOrNull {
                     it.name.equals(expense.splitType, ignoreCase = true)
                 } ?: SplitType.EQUAL,
-                categoryIcon = IconKey.fromName(expense.categoryIconKey, IconKey.RECEIPT),
+                categoryIcon = if (expense.isSettlement) IconKey.CHECK else IconKey.RECEIPT,
                 isSettlement = expense.isSettlement,
                 createdAtEpochMs = expense.createdAtEpochMs,
                 notes = expense.notes,
                 shares = shares,
                 syncKey = expense.syncKey,
-                currency = tripCurrency
+                currency = tripCurrency,
+                receiptPhotoPath = expense.receiptPhotoPath
             )
         }
 
@@ -190,6 +192,11 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
             val identityId = identityMemberIdByGroup[g.id] ?: currentUser.id
             val identityName = membersById[identityId]?.name ?: currentUser.name
             val groupActivities = activitiesByGroup[g.id].orEmpty()
+            val nonSettlementActivities = groupActivities.filterNot { it.isSettlement }
+            val totalSpentCents = nonSettlementActivities.sumOf { it.totalAmountCents }
+            val youPaidCents = nonSettlementActivities
+                .filter { it.paidByMemberId == identityId }
+                .sumOf { it.totalAmountCents }
             val expenseCount = groupActivities.size
             val groupTransfers = ledger.groupSuggestedTransfers[g.id].orEmpty()
             val latestActivityEpochMs = maxOf(
@@ -220,7 +227,9 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
                 simplifyDebts = g.simplifyDebts,
                 customPhotoPath = g.customPhotoPath,
                 owedToYouCents = ledger.groupOwedToYouCents[g.id] ?: 0L,
-                youOweCents = ledger.groupYouOweCents[g.id] ?: 0L
+                youOweCents = ledger.groupYouOweCents[g.id] ?: 0L,
+                totalSpentCents = totalSpentCents,
+                youPaidCents = youPaidCents
             )
         }.sortedWith(
             compareByDescending<GroupSummary> { it.latestActivityEpochMs }
@@ -257,9 +266,9 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
         totalAmountCents: Long,
         paidByMemberId: Long,
         splitType: SplitType,
-        categoryIcon: IconKey,
         splitsByMember: Map<Long, Long>,
         notes: String = "",
+        receiptPhotoPath: String? = null,
         createdAtEpochMs: Long? = null
     ) {
         viewModelScope.launch {
@@ -270,9 +279,10 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
                 totalAmountCents = totalAmountCents,
                 paidByMemberId = paidByMemberId,
                 splitType = splitType,
-                categoryIconKey = categoryIcon,
+                categoryIconKey = IconKey.RECEIPT,
                 splitsByMember = splitsByMember,
                 notes = notes,
+                receiptPhotoPath = receiptPhotoPath,
                 createdAtEpochMs = createdAtEpochMs
             )
         }
@@ -280,7 +290,9 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun deleteExpense(expenseId: Long) {
         viewModelScope.launch {
+            val receiptPath = repository.getExpenseReceiptPath(expenseId)
             repository.deleteExpense(expenseId)
+            PhotoStorageHelper.deletePhotoIfInternal(getApplication(), receiptPath)
         }
     }
 
@@ -306,7 +318,12 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun deleteGroup(groupId: Long) {
         viewModelScope.launch {
-            repository.deleteGroup(groupId)
+            val memberCount = uiState.value.groupDetails[groupId]?.summary?.members?.size ?: 0
+            if (memberCount <= 1) {
+                val paths = repository.getGroupCleanupPhotoPaths(groupId)
+                repository.deleteGroup(groupId)
+                paths.forEach { PhotoStorageHelper.deletePhotoIfInternal(getApplication(), it) }
+            }
         }
     }
 

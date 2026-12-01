@@ -1,6 +1,7 @@
 package dev.lofrancolabs.oxtopus.ui.dialogs
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -8,15 +9,24 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -26,10 +36,12 @@ import dev.lofrancolabs.oxtopus.domain.CurrencyFormatter
 import dev.lofrancolabs.oxtopus.model.ActivityItemUiModel
 import dev.lofrancolabs.oxtopus.model.CurrencyOption
 import dev.lofrancolabs.oxtopus.model.GroupThemeColor
+import dev.lofrancolabs.oxtopus.model.IconKey
 import dev.lofrancolabs.oxtopus.model.Member
 import dev.lofrancolabs.oxtopus.ui.components.CategoryTile
 import dev.lofrancolabs.oxtopus.ui.components.MemberAvatar
 import dev.lofrancolabs.oxtopus.ui.components.ShareMigoButton
+import dev.lofrancolabs.oxtopus.ui.components.rememberLocalPhotoBitmap
 import dev.lofrancolabs.oxtopus.ui.icons.ShareMigoIcons
 import dev.lofrancolabs.oxtopus.ui.theme.ShareMigoTheme
 import java.text.DateFormat
@@ -47,6 +59,8 @@ fun ExpenseDetailDialog(
     val c = ShareMigoTheme.colors
     val formattedDate = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
         .format(Date(item.createdAtEpochMs))
+    var showReceiptLightbox by remember(item.receiptPhotoPath) { mutableStateOf(false) }
+    val receiptBitmap = rememberLocalPhotoBitmap(item.receiptPhotoPath)
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -59,14 +73,19 @@ fun ExpenseDetailDialog(
             shape = RoundedCornerShape(26.dp),
             color = c.card
         ) {
-            Column(modifier = Modifier.padding(22.dp)) {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(22.dp)
+            ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     CategoryTile(
-                        iconKey = item.categoryIcon,
+                        iconKey = if (item.isSettlement) IconKey.CHECK else IconKey.RECEIPT,
                         colorTheme = GroupThemeColor.MINT,
+                        customPhotoPath = if (item.isSettlement) null else item.receiptPhotoPath,
                         size = 46.dp
                     )
                     Column(modifier = Modifier.weight(1f)) {
@@ -121,6 +140,49 @@ fun ExpenseDetailDialog(
                         style = MaterialTheme.typography.bodySmall,
                         color = c.muted
                     )
+                }
+
+                if (!item.isSettlement && !item.receiptPhotoPath.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Text(
+                        text = "Receipt",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = c.muted
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = c.bg,
+                        border = BorderStroke(1.dp, c.line),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable { showReceiptLightbox = true }
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (receiptBitmap != null) {
+                                Image(
+                                    bitmap = receiptBitmap,
+                                    contentDescription = "${item.description} receipt",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(max = 190.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                )
+                            }
+                            Text(
+                                text = "Tap to inspect & zoom receipt",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = c.primary
+                            )
+                        }
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
@@ -203,5 +265,13 @@ fun ExpenseDetailDialog(
                 }
             }
         }
+    }
+
+    if (showReceiptLightbox && !item.receiptPhotoPath.isNullOrBlank()) {
+        ReceiptLightboxDialog(
+            receiptPhotoPath = item.receiptPhotoPath,
+            title = item.description,
+            onDismiss = { showReceiptLightbox = false }
+        )
     }
 }

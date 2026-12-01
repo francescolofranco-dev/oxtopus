@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
+import androidx.core.content.FileProvider
 import dev.lofrancolabs.oxtopus.domain.CropGeometry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -117,6 +118,57 @@ object PhotoStorageHelper {
             return scaled
         }
         return cropped
+    }
+
+    fun createRectangularCroppedBitmap(
+        rotatedBitmap: Bitmap,
+        leftNorm: Float,
+        topNorm: Float,
+        rightNorm: Float,
+        bottomNorm: Float,
+        maxDimensionPx: Int = 1800
+    ): Bitmap {
+        val rect = CropGeometry.computeNormalizedCropRect(
+            bitmapWidth = rotatedBitmap.width,
+            bitmapHeight = rotatedBitmap.height,
+            leftNorm = leftNorm,
+            topNorm = topNorm,
+            rightNorm = rightNorm,
+            bottomNorm = bottomNorm
+        )
+        val cropped = Bitmap.createBitmap(
+            rotatedBitmap,
+            rect.left,
+            rect.top,
+            rect.width,
+            rect.height
+        )
+        val maxSide = max(cropped.width, cropped.height)
+        if (maxSide > maxDimensionPx) {
+            val ratio = maxDimensionPx.toFloat() / maxSide.toFloat()
+            val targetW = (cropped.width * ratio).roundToInt().coerceAtLeast(1)
+            val targetH = (cropped.height * ratio).roundToInt().coerceAtLeast(1)
+            val scaled = Bitmap.createScaledBitmap(cropped, targetW, targetH, true)
+            if (scaled !== cropped) {
+                cropped.recycle()
+            }
+            return scaled
+        }
+        return cropped
+    }
+
+    fun createTempCameraUri(context: Context): Uri? {
+        return try {
+            val dir = File(context.cacheDir, "camera_receipts").apply { mkdirs() }
+            val file = File.createTempFile("receipt_cam_", ".jpg", dir)
+            FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                file
+            )
+        } catch (_: Exception) {
+            null
+        }
     }
 
     suspend fun saveBitmapToInternalStorage(

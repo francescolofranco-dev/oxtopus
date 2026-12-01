@@ -387,8 +387,9 @@ fun ActivityRowItem(
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         CategoryTile(
-            iconKey = item.categoryIcon,
-            colorTheme = if (item.isSettlement) GroupThemeColor.MINT else GroupThemeColor.MINT,
+            iconKey = if (item.isSettlement) IconKey.CHECK else IconKey.RECEIPT,
+            colorTheme = GroupThemeColor.MINT,
+            customPhotoPath = if (item.isSettlement) null else item.receiptPhotoPath,
             size = 40.dp,
             cornerRadius = 13.dp,
             iconSize = 20.dp
@@ -402,8 +403,14 @@ fun ActivityRowItem(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            val subtitle = buildString {
+                append("${item.groupName} · ${item.paidByLabel}")
+                if (!item.isSettlement && !item.receiptPhotoPath.isNullOrBlank()) {
+                    append(" · Receipt")
+                }
+            }
             Text(
-                text = "${item.groupName} · ${item.paidByLabel}",
+                text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = c.muted,
                 maxLines = 1,

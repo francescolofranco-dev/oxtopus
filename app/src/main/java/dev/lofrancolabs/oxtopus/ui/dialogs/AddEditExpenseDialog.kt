@@ -1,8 +1,15 @@
 package dev.lofrancolabs.oxtopus.ui.dialogs
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -38,6 +45,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -45,34 +55,26 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import dev.lofrancolabs.oxtopus.data.PhotoStorageHelper
 import dev.lofrancolabs.oxtopus.domain.CurrencyFormatter
 import dev.lofrancolabs.oxtopus.domain.SplitCalculationResult
 import dev.lofrancolabs.oxtopus.domain.SplitCalculator
 import dev.lofrancolabs.oxtopus.model.ActivityItemUiModel
-import dev.lofrancolabs.oxtopus.model.CurrencyOption
 import dev.lofrancolabs.oxtopus.model.GroupSummary
-import dev.lofrancolabs.oxtopus.model.IconKey
 import dev.lofrancolabs.oxtopus.model.SplitType
 import dev.lofrancolabs.oxtopus.ui.components.ShareMigoButton
+import dev.lofrancolabs.oxtopus.ui.components.SoftPillBadge
+import dev.lofrancolabs.oxtopus.ui.components.rememberLocalPhotoBitmap
 import dev.lofrancolabs.oxtopus.ui.icons.ShareMigoIcons
 import dev.lofrancolabs.oxtopus.ui.theme.ShareMigoTheme
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.util.Locale
 
-private val expenseCategoryIcons = listOf(
-    IconKey.RECEIPT to "Receipt",
-    IconKey.COFFEE to "Coffee",
-    IconKey.PLANE to "Trip",
-    IconKey.HOME to "Home",
-    IconKey.USERS to "Shared"
-)
-
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AddEditExpenseDialog(
-    groups: List<GroupSummary>,
-    initialGroupId: Long?,
+    trip: GroupSummary,
     editingExpense: ActivityItemUiModel? = null,
     onDismiss: () -> Unit,
     onSave: (
@@ -82,90 +84,147 @@ fun AddEditExpenseDialog(
         totalAmountCents: Long,
         paidByMemberId: Long,
         splitType: SplitType,
-        categoryIcon: IconKey,
         splitsByMember: Map<Long, Long>,
         notes: String,
+        receiptPhotoPath: String?,
         createdAtEpochMs: Long?
     ) -> Unit
 ) {
     val c = ShareMigoTheme.colors
-    val initialGroup = groups.firstOrNull { it.id == (editingExpense?.groupId ?: initialGroupId) }
-        ?: groups.first()
+    val context = LocalContext.current
+    val currency = trip.currency
+    val groupSelfId = trip.identityMemberId
 
-    var selectedGroupId by remember { mutableStateOf(initialGroup.id) }
-    val selectedGroup = groups.firstOrNull { it.id == selectedGroupId } ?: initialGroup
-    val currency = selectedGroup.currency
-    val groupSelfId = selectedGroup.identityMemberId
+    val initialReceiptPath = remember(editingExpense?.id) { editingExpense?.receiptPhotoPath }
 
     var description by remember { mutableStateOf(editingExpense?.description ?: "") }
     var amountText by remember {
         mutableStateOf(
-            editingExpense?.let { CurrencyFormatter.centsToInputString(it.totalAmountCents, initialGroup.currency) } ?: ""
+            editingExpense?.let { CurrencyFormatter.centsToInputString(it.totalAmountCents, currency) } ?: ""
         )
     }
     var notes by remember { mutableStateOf(editingExpense?.notes ?: "") }
+    var receiptPhotoPath by remember(editingExpense?.id) { mutableStateOf(editingExpense?.receiptPhotoPath) }
+    var pendingReceiptUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+    var showReceiptLightbox by remember { mutableStateOf(false) }
 
     var paidByMemberId by remember {
         mutableStateOf(editingExpense?.paidByMemberId ?: groupSelfId)
     }
-    if (selectedGroup.members.none { it.id == paidByMemberId }) {
-        paidByMemberId = selectedGroup.members.firstOrNull { it.id == groupSelfId }?.id
-            ?: selectedGroup.members.first().id
+    if (trip.members.none { it.id == paidByMemberId }) {
+        paidByMemberId = trip.members.firstOrNull { it.id == groupSelfId }?.id
+            ?: trip.members.first().id
     }
 
     var splitType by remember { mutableStateOf(editingExpense?.splitType ?: SplitType.EQUAL) }
-    var categoryIcon by remember { mutableStateOf(editingExpense?.categoryIcon ?: IconKey.RECEIPT) }
 
-    val equalIncluded = remember(selectedGroupId, editingExpense) {
+    val equalIncluded = remember(trip.id, editingExpense) {
         mutableStateMapOf<Long, Boolean>().apply {
             val existingIds = editingExpense?.shares?.map { it.member.id }?.toSet()
-            selectedGroup.members.forEach { member ->
+            trip.members.forEach { member ->
                 this[member.id] = existingIds?.contains(member.id) ?: true
             }
         }
     }
 
-    val exactInputs = remember(selectedGroupId, editingExpense) {
+    val exactInputs = remember(trip.id, editingExpense) {
         mutableStateMapOf<Long, String>().apply {
             val existingMap = editingExpense?.shares?.associate { it.member.id to it.owedAmountCents }.orEmpty()
-            selectedGroup.members.forEach { member ->
+            trip.members.forEach { member ->
                 val cents = existingMap[member.id] ?: 0L
                 this[member.id] = if (cents > 0L) CurrencyFormatter.centsToInputString(cents, currency) else ""
             }
         }
     }
 
-    val percentInputs = remember(selectedGroupId, editingExpense) {
+    val percentInputs = remember(trip.id, editingExpense) {
         mutableStateMapOf<Long, String>().apply {
-            val n = selectedGroup.members.size.coerceAtLeast(1)
-            val basePct = 100.0 / n
-            selectedGroup.members.forEachIndexed { idx, member ->
-                val pct = if (idx == 0) 100.0 - basePct * (n - 1) else basePct
-                this[member.id] = String.format(Locale.US, "%.2f", pct).trimEnd('0').trimEnd('.')
+            val existingTotal = editingExpense?.totalAmountCents ?: 0L
+            if (editingExpense?.splitType == SplitType.PERCENT && existingTotal > 0L) {
+                val existingMap = editingExpense.shares.associate { it.member.id to it.owedAmountCents }
+                trip.members.forEach { member ->
+                    val pct = (existingMap[member.id] ?: 0L) * 100.0 / existingTotal.toDouble()
+                    this[member.id] = String.format(Locale.US, "%.2f", pct).trimEnd('0').trimEnd('.')
+                }
+            } else {
+                val n = trip.members.size.coerceAtLeast(1)
+                val basePct = 100.0 / n
+                trip.members.forEachIndexed { idx, member ->
+                    val pct = if (idx == 0) 100.0 - basePct * (n - 1) else basePct
+                    this[member.id] = String.format(Locale.US, "%.2f", pct).trimEnd('0').trimEnd('.')
+                }
             }
         }
     }
 
-    val shareInputs = remember(selectedGroupId) {
+    val shareInputs = remember(trip.id) {
         mutableStateMapOf<Long, String>().apply {
-            selectedGroup.members.forEach { member -> this[member.id] = "1" }
+            trip.members.forEach { member -> this[member.id] = "1" }
         }
     }
 
-    var groupMenuExpanded by remember { mutableStateOf(false) }
     var payerMenuExpanded by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    val receiptGalleryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            pendingReceiptUri = uri
+            errorMessage = null
+        }
+    }
+
+    val receiptCameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success ->
+        val capturedUri = pendingCameraUri
+        pendingCameraUri = null
+        if (success && capturedUri != null) {
+            pendingReceiptUri = capturedUri
+            errorMessage = null
+        }
+    }
+
+    val launchCamera = {
+        val tempUri = PhotoStorageHelper.createTempCameraUri(context)
+        if (tempUri == null) {
+            errorMessage = "Camera unavailable on this device."
+        } else {
+            pendingCameraUri = tempUri
+            try {
+                receiptCameraLauncher.launch(tempUri)
+            } catch (_: Exception) {
+                pendingCameraUri = null
+                errorMessage = "Camera unavailable on this device."
+            }
+        }
+    }
+
+    val launchGallery = {
+        receiptGalleryLauncher.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+        )
+    }
+
+    val dismissWithoutSaving = {
+        if (receiptPhotoPath != initialReceiptPath) {
+            PhotoStorageHelper.deletePhotoIfInternal(context, receiptPhotoPath)
+        }
+        onDismiss()
+    }
 
     val parsedTotalCents = CurrencyFormatter.parseInputToCents(amountText, currency)
 
     val livePreviewResult = parsedTotalCents?.let { totalCents ->
         when (splitType) {
             SplitType.EQUAL -> {
-                val ids = selectedGroup.members.filter { equalIncluded[it.id] == true }.map { it.id }
+                val ids = trip.members.filter { equalIncluded[it.id] == true }.map { it.id }
                 SplitCalculator.calculateEqualSplits(totalCents, ids, paidByMemberId)
             }
             SplitType.EXACT -> {
-                val map = selectedGroup.members.associate { member ->
+                val map = trip.members.associate { member ->
                     val raw = exactInputs[member.id].orEmpty()
                     val cents = CurrencyFormatter.parseInputToCents(raw, currency) ?: 0L
                     member.id to cents
@@ -173,7 +232,7 @@ fun AddEditExpenseDialog(
                 SplitCalculator.validateAndBuildExactSplits(totalCents, map)
             }
             SplitType.PERCENT -> {
-                val map = selectedGroup.members.associate { member ->
+                val map = trip.members.associate { member ->
                     val raw = percentInputs[member.id].orEmpty().trim().replace(',', '.')
                     val bp = raw.toBigDecimalOrNull()
                         ?.multiply(BigDecimal(100))
@@ -184,7 +243,7 @@ fun AddEditExpenseDialog(
                 SplitCalculator.validateAndBuildPercentSplits(totalCents, map)
             }
             SplitType.SHARES -> {
-                val map = selectedGroup.members.associate { member ->
+                val map = trip.members.associate { member ->
                     val shares = shareInputs[member.id].orEmpty().trim().toIntOrNull() ?: 0
                     member.id to shares
                 }
@@ -194,7 +253,7 @@ fun AddEditExpenseDialog(
     }
 
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = dismissWithoutSaving,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
@@ -216,7 +275,7 @@ fun AddEditExpenseDialog(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Split fairly between trip members.",
+                    text = "In ${trip.name} · ${currency.code}",
                     style = MaterialTheme.typography.bodySmall,
                     color = c.muted
                 )
@@ -253,40 +312,114 @@ fun AddEditExpenseDialog(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Category icons
-                Text("Category", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.muted)
+                // Receipt attachment (optional)
+                Text("Receipt (optional)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.muted)
                 Spacer(modifier = Modifier.height(6.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                val receiptBitmap = rememberLocalPhotoBitmap(receiptPhotoPath)
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = c.bg,
+                    border = BorderStroke(1.dp, c.line),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    expenseCategoryIcons.forEach { (iconKey, label) ->
-                        val selected = categoryIcon == iconKey
-                        Surface(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { categoryIcon = iconKey },
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (selected) c.mint else c.bg,
-                            border = BorderStroke(1.dp, if (selected) c.primary else c.line)
+                    if (receiptPhotoPath == null) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            Text(
+                                text = "Attach a receipt photo for easy checking later.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = c.muted
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(
-                                    imageVector = ShareMigoIcons.forKey(iconKey),
-                                    contentDescription = label,
-                                    tint = if (selected) c.primary else c.muted,
-                                    modifier = Modifier.size(16.dp)
+                                ReceiptSourcePill(
+                                    icon = ShareMigoIcons.Receipt,
+                                    label = "Upload receipt",
+                                    highlighted = true,
+                                    onClick = launchGallery
                                 )
+                                ReceiptSourcePill(
+                                    icon = ShareMigoIcons.Camera,
+                                    label = "Take photo",
+                                    highlighted = false,
+                                    onClick = launchCamera
+                                )
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 56.dp, height = 68.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(c.mint)
+                                    .clickable { showReceiptLightbox = true },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (receiptBitmap != null) {
+                                    Image(
+                                        bitmap = receiptBitmap,
+                                        contentDescription = "Receipt thumbnail",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.matchParentSize()
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = ShareMigoIcons.Receipt,
+                                        contentDescription = null,
+                                        tint = c.primary,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
                                 Text(
-                                    text = label,
-                                    fontSize = 12.sp,
+                                    text = "Receipt attached · Tap to view",
+                                    fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = if (selected) c.primary else c.muted
+                                    color = c.ink,
+                                    modifier = Modifier.clickable { showReceiptLightbox = true }
                                 )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    SoftPillBadge(
+                                        text = "Change",
+                                        containerColor = c.mint,
+                                        contentColor = c.primary,
+                                        onClick = launchGallery
+                                    )
+                                    SoftPillBadge(
+                                        text = "Camera",
+                                        containerColor = c.card,
+                                        contentColor = c.primary,
+                                        onClick = launchCamera
+                                    )
+                                    SoftPillBadge(
+                                        text = "Remove",
+                                        containerColor = c.card,
+                                        contentColor = c.debt,
+                                        onClick = {
+                                            val oldPath = receiptPhotoPath
+                                            receiptPhotoPath = null
+                                            if (oldPath != initialReceiptPath) {
+                                                PhotoStorageHelper.deletePhotoIfInternal(context, oldPath)
+                                            }
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
@@ -294,41 +427,8 @@ fun AddEditExpenseDialog(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Group dropdown
-                ExposedDropdownMenuBox(
-                    expanded = groupMenuExpanded,
-                    onExpandedChange = { groupMenuExpanded = !groupMenuExpanded }
-                ) {
-                    OutlinedTextField(
-                        value = selectedGroup.name,
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text("Trip") },
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = groupMenuExpanded) },
-                        modifier = Modifier
-                            .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
-                            .fillMaxWidth()
-                    )
-                    ExposedDropdownMenu(
-                        expanded = groupMenuExpanded,
-                        onDismissRequest = { groupMenuExpanded = false }
-                    ) {
-                        groups.forEach { group ->
-                            DropdownMenuItem(
-                                text = { Text(group.name) },
-                                onClick = {
-                                    selectedGroupId = group.id
-                                    groupMenuExpanded = false
-                                }
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
                 // Paid by dropdown
-                val payerMember = selectedGroup.members.firstOrNull { it.id == paidByMemberId }
+                val payerMember = trip.members.firstOrNull { it.id == paidByMemberId }
                 ExposedDropdownMenuBox(
                     expanded = payerMenuExpanded,
                     onExpandedChange = { payerMenuExpanded = !payerMenuExpanded }
@@ -347,7 +447,7 @@ fun AddEditExpenseDialog(
                         expanded = payerMenuExpanded,
                         onDismissRequest = { payerMenuExpanded = false }
                     ) {
-                        selectedGroup.members.forEach { member ->
+                        trip.members.forEach { member ->
                             DropdownMenuItem(
                                 text = {
                                     Text(if (member.id == groupSelfId) "You (${member.name})" else member.name)
@@ -384,7 +484,7 @@ fun AddEditExpenseDialog(
                             color = if (selected) c.mint else c.bg,
                             border = BorderStroke(1.dp, if (selected) c.primary else c.line)
                         ) {
-                            androidx.compose.foundation.layout.Box(
+                            Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -415,7 +515,7 @@ fun AddEditExpenseDialog(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         val previewSplits = (livePreviewResult as? SplitCalculationResult.Success)?.splits
-                        selectedGroup.members.forEach { member ->
+                        trip.members.forEach { member ->
                             val memberName = if (member.id == groupSelfId) "You (${member.firstName})" else member.name
                             when (splitType) {
                                 SplitType.EQUAL -> {
@@ -571,7 +671,7 @@ fun AddEditExpenseDialog(
                     ShareMigoButton(
                         text = "Cancel",
                         isSecondary = true,
-                        onClick = onDismiss,
+                        onClick = dismissWithoutSaving,
                         modifier = Modifier.weight(1f)
                     )
                     ShareMigoButton(
@@ -587,16 +687,19 @@ fun AddEditExpenseDialog(
                             }
                             when (val res = livePreviewResult) {
                                 is SplitCalculationResult.Success -> {
+                                    if (initialReceiptPath != null && initialReceiptPath != receiptPhotoPath) {
+                                        PhotoStorageHelper.deletePhotoIfInternal(context, initialReceiptPath)
+                                    }
                                     onSave(
                                         editingExpense?.id,
-                                        selectedGroup.id,
+                                        trip.id,
                                         description.trim(),
                                         parsedTotalCents,
                                         paidByMemberId,
                                         splitType,
-                                        categoryIcon,
                                         res.splits,
                                         notes.trim(),
+                                        receiptPhotoPath,
                                         editingExpense?.createdAtEpochMs
                                     )
                                 }
@@ -608,6 +711,67 @@ fun AddEditExpenseDialog(
                     )
                 }
             }
+        }
+    }
+
+    pendingReceiptUri?.let { uri ->
+        ReceiptPhotoAdjustDialog(
+            sourceUri = uri,
+            title = description.trim().ifEmpty { trip.name },
+            onDismiss = { pendingReceiptUri = null },
+            onReceiptSaved = { savedPath ->
+                val oldPath = receiptPhotoPath
+                receiptPhotoPath = savedPath
+                if (oldPath != initialReceiptPath) {
+                    PhotoStorageHelper.deletePhotoIfInternal(context, oldPath)
+                }
+                pendingReceiptUri = null
+            }
+        )
+    }
+
+    if (showReceiptLightbox && receiptPhotoPath != null) {
+        ReceiptLightboxDialog(
+            receiptPhotoPath = receiptPhotoPath!!,
+            title = description.trim().ifEmpty { "Receipt" },
+            onDismiss = { showReceiptLightbox = false }
+        )
+    }
+}
+
+@Composable
+private fun ReceiptSourcePill(
+    icon: ImageVector,
+    label: String,
+    highlighted: Boolean,
+    onClick: () -> Unit
+) {
+    val c = ShareMigoTheme.colors
+    Surface(
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(12.dp),
+        color = if (highlighted) c.mint else c.card,
+        border = BorderStroke(1.dp, if (highlighted) c.mintBorder else c.line)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = c.primary,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = label,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = c.primary
+            )
         }
     }
 }

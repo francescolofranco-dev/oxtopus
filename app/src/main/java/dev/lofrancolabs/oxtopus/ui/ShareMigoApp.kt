@@ -216,6 +216,7 @@ fun ShareMigoApp(
                                     uiState = uiState,
                                     onOpenTrip = { tripId -> selectedTripId = tripId },
                                     onAddExpenseInTrip = { tripId ->
+                                        selectedTripId = tripId
                                         editingExpense = null
                                         expenseInitialGroupId = tripId
                                         showExpenseDialog = true
@@ -248,16 +249,17 @@ fun ShareMigoApp(
             }
         }
 
-        if (showExpenseDialog && uiState.groups.isNotEmpty()) {
+        val targetExpenseTrip = (editingExpense?.groupId ?: expenseInitialGroupId ?: selectedTripId)
+            ?.let { uiState.groupDetails[it]?.summary }
+        if (showExpenseDialog && targetExpenseTrip != null) {
             AddEditExpenseDialog(
-                groups = uiState.groups,
-                initialGroupId = expenseInitialGroupId,
+                trip = targetExpenseTrip,
                 editingExpense = editingExpense,
                 onDismiss = {
                     showExpenseDialog = false
                     editingExpense = null
                 },
-                onSave = { id, groupId, desc, totalCents, payerId, splitType, icon, splits, notes, createdAt ->
+                onSave = { id, groupId, desc, totalCents, payerId, splitType, splits, notes, receiptPhotoPath, createdAt ->
                     viewModel.saveExpense(
                         expenseId = id,
                         groupId = groupId,
@@ -265,9 +267,9 @@ fun ShareMigoApp(
                         totalAmountCents = totalCents,
                         paidByMemberId = payerId,
                         splitType = splitType,
-                        categoryIcon = icon,
                         splitsByMember = splits,
                         notes = notes,
+                        receiptPhotoPath = receiptPhotoPath,
                         createdAtEpochMs = createdAt
                     )
                     showExpenseDialog = false
@@ -389,23 +391,27 @@ fun ShareMigoApp(
         }
 
         selectedActivityDetail?.let { detail ->
+            val liveDetail = uiState.groupDetails[detail.groupId]
+                ?.activities
+                ?.firstOrNull { it.id == detail.id }
+                ?: detail
             ExpenseDetailDialog(
-                item = detail,
-                currency = detail.currency,
+                item = liveDetail,
+                currency = liveDetail.currency,
                 onDismiss = { selectedActivityDetail = null },
                 onEdit = {
                     selectedActivityDetail = null
-                    editingExpense = detail
-                    expenseInitialGroupId = detail.groupId
+                    editingExpense = liveDetail
+                    expenseInitialGroupId = liveDetail.groupId
                     showExpenseDialog = true
                 },
                 onDelete = {
-                    viewModel.deleteExpense(detail.id)
+                    viewModel.deleteExpense(liveDetail.id)
                     selectedActivityDetail = null
                 },
                 onClickMember = { member ->
                     selectedActivityDetail = null
-                    viewingProfileTarget = member to detail.groupId
+                    viewingProfileTarget = member to liveDetail.groupId
                 }
             )
         }

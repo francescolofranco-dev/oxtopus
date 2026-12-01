@@ -165,48 +165,80 @@ fun TripDetailScreen(
                     color = c.mint,
                     border = BorderStroke(1.dp, c.mintBorder)
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(IntrinsicSize.Min)
-                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "You are owed",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = c.muted
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = CurrencyFormatter.format(trip.owedToYouCents, currency),
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 18.sp,
-                                color = c.primary
-                            )
-                        }
-                        Box(
+                        val isSoloTrip = trip.members.size <= 1
+                        Row(
                             modifier = Modifier
-                                .fillMaxHeight()
-                                .width(1.dp)
-                                .background(c.mintDivider)
-                        )
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(start = 16.dp)
+                                .fillMaxWidth()
+                                .height(IntrinsicSize.Min)
                         ) {
-                            Text(
-                                text = "You owe",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = c.muted
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (isSoloTrip) "Total spent" else "You are owed",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = c.muted
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = CurrencyFormatter.format(
+                                        if (isSoloTrip) trip.totalSpentCents else trip.owedToYouCents,
+                                        currency
+                                    ),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 18.sp,
+                                    color = c.primary
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .width(1.dp)
+                                    .background(c.mintDivider)
                             )
-                            Spacer(modifier = Modifier.height(2.dp))
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(start = 16.dp)
+                            ) {
+                                Text(
+                                    text = if (isSoloTrip) "You paid" else "You owe",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = c.muted
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = CurrencyFormatter.format(
+                                        if (isSoloTrip) trip.youPaidCents else trip.youOweCents,
+                                        currency
+                                    ),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 18.sp,
+                                    color = if (isSoloTrip) c.ink else c.debt
+                                )
+                            }
+                        }
+
+                        if (trip.totalSpentCents > 0L) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(1.dp)
+                                    .background(c.mintDivider)
+                            )
                             Text(
-                                text = CurrencyFormatter.format(trip.youOweCents, currency),
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 18.sp,
-                                color = c.debt
+                                text = if (isSoloTrip) {
+                                    "Solo trip so far — owed/owe balances appear once others join and share expenses."
+                                } else {
+                                    "Total spent: ${CurrencyFormatter.format(trip.totalSpentCents, currency)} · You paid: ${CurrencyFormatter.format(trip.youPaidCents, currency)}"
+                                },
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = c.muted
                             )
                         }
                     }

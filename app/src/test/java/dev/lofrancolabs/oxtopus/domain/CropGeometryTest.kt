@@ -62,4 +62,56 @@ class CropGeometryTest {
         assertEquals(rect.width, rect.height)
         assertEquals(400, rect.width)
     }
+
+    @Test
+    fun fitInsideStageScale_fitsFullPortraitReceiptInsideStage() {
+        val scale = CropGeometry.fitInsideStageScale(
+            bitmapWidth = 1000,
+            bitmapHeight = 2000,
+            stageWidthPx = 800f,
+            stageHeightPx = 1000f
+        )
+        assertEquals(0.5f, scale, 0.0001f)
+    }
+
+    @Test
+    fun computeNormalizedCropRect_fullBoundsReturnsFullBitmap() {
+        val rect = CropGeometry.computeNormalizedCropRect(
+            bitmapWidth = 1080,
+            bitmapHeight = 1920,
+            leftNorm = 0f,
+            topNorm = 0f,
+            rightNorm = 1f,
+            bottomNorm = 1f
+        )
+        assertEquals(CropRectPx(left = 0, top = 0, width = 1080, height = 1920), rect)
+    }
+
+    @Test
+    fun computeNormalizedCropRect_trimmedMarginsAndInvertedInputsClampSafely() {
+        val trimmed = CropGeometry.computeNormalizedCropRect(
+            bitmapWidth = 1000,
+            bitmapHeight = 2000,
+            leftNorm = 0.1f,
+            topNorm = 0.25f,
+            rightNorm = 0.9f,
+            bottomNorm = 0.75f
+        )
+        assertEquals(CropRectPx(left = 100, top = 500, width = 800, height = 1000), trimmed)
+
+        val clamped = CropGeometry.computeNormalizedCropRect(
+            bitmapWidth = 1000,
+            bitmapHeight = 1000,
+            leftNorm = 1.4f,
+            topNorm = -0.2f,
+            rightNorm = 0.5f,
+            bottomNorm = 1.5f
+        )
+        assertTrue(clamped.left in 0 until 1000)
+        assertTrue(clamped.top in 0 until 1000)
+        assertTrue(clamped.width >= 1)
+        assertTrue(clamped.height >= 1)
+        assertTrue(clamped.left + clamped.width <= 1000)
+        assertTrue(clamped.top + clamped.height <= 1000)
+    }
 }
