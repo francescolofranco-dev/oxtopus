@@ -176,7 +176,7 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
                 splitType = SplitType.entries.firstOrNull {
                     it.name.equals(expense.splitType, ignoreCase = true)
                 } ?: SplitType.EQUAL,
-                categoryIcon = if (expense.isSettlement) IconKey.CHECK else IconKey.RECEIPT,
+                categoryIcon = if (expense.isSettlement) IconKey.CHECK else IconKey.fromName(expense.categoryIconKey, IconKey.RECEIPT),
                 isSettlement = expense.isSettlement,
                 createdAtEpochMs = expense.createdAtEpochMs,
                 notes = expense.notes,
@@ -274,6 +274,7 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
         totalAmountCents: Long,
         paidByMemberId: Long,
         splitType: SplitType,
+        categoryIconKey: IconKey = IconKey.RECEIPT,
         splitsByMember: Map<Long, Long>,
         notes: String = "",
         receiptPhotoPath: String? = null,
@@ -287,7 +288,7 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
                 totalAmountCents = totalAmountCents,
                 paidByMemberId = paidByMemberId,
                 splitType = splitType,
-                categoryIconKey = IconKey.RECEIPT,
+                categoryIconKey = categoryIconKey,
                 splitsByMember = splitsByMember,
                 notes = notes,
                 receiptPhotoPath = receiptPhotoPath,

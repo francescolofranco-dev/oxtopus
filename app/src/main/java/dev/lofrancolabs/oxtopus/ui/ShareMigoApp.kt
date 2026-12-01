@@ -50,7 +50,6 @@ import dev.lofrancolabs.oxtopus.model.Member
 import dev.lofrancolabs.oxtopus.model.SuggestedTransfer
 import dev.lofrancolabs.oxtopus.ui.components.BottomNavBar
 import dev.lofrancolabs.oxtopus.ui.components.TopBrandBar
-import dev.lofrancolabs.oxtopus.ui.dialogs.AddEditExpenseDialog
 import dev.lofrancolabs.oxtopus.ui.dialogs.CreateEditGroupDialog
 import dev.lofrancolabs.oxtopus.ui.dialogs.ExpenseDetailDialog
 import dev.lofrancolabs.oxtopus.ui.dialogs.JoinTripLinkDialog
@@ -60,6 +59,7 @@ import dev.lofrancolabs.oxtopus.ui.dialogs.PhotoCropShape
 import dev.lofrancolabs.oxtopus.ui.dialogs.SettleUpDialog
 import dev.lofrancolabs.oxtopus.ui.dialogs.ShareGroupLinkDialog
 import dev.lofrancolabs.oxtopus.ui.icons.ShareMigoIcons
+import dev.lofrancolabs.oxtopus.ui.screens.AddEditExpenseScreen
 import dev.lofrancolabs.oxtopus.ui.screens.HomeScreen
 import dev.lofrancolabs.oxtopus.ui.screens.ProfileScreen
 import dev.lofrancolabs.oxtopus.ui.screens.TripDetailScreen
@@ -78,7 +78,12 @@ fun ShareMigoApp(
     var selectedTripId by remember { mutableStateOf<Long?>(null) }
     var showTripSettings by remember { mutableStateOf(false) }
 
+    var showExpenseScreen by remember { mutableStateOf(false) }
+    var expenseInitialGroupId by remember { mutableStateOf<Long?>(null) }
+    var editingExpense by remember { mutableStateOf<ActivityItemUiModel?>(null) }
+
     val isDarkHeroScreen = uiState.isLoaded &&
+        !showExpenseScreen &&
         currentTab == MainTab.HOME &&
         selectedTripId != null &&
         !showTripSettings &&
@@ -106,10 +111,6 @@ fun ShareMigoApp(
         val currentUser = uiState.currentUser!!
 
         // Dialog state
-        var showExpenseDialog by remember { mutableStateOf(false) }
-        var expenseInitialGroupId by remember { mutableStateOf<Long?>(null) }
-        var editingExpense by remember { mutableStateOf<ActivityItemUiModel?>(null) }
-
         var showGroupDialog by remember { mutableStateOf(false) }
 
         var showSettleDialog by remember { mutableStateOf(false) }
@@ -134,7 +135,9 @@ fun ShareMigoApp(
             }
         }
 
-        BackHandler(enabled = showTripSettings || selectedTripId != null || currentTab != MainTab.HOME) {
+        BackHandler(
+            enabled = !showExpenseScreen && (showTripSettings || selectedTripId != null || currentTab != MainTab.HOME)
+        ) {
             when {
                 currentTab == MainTab.HOME && showTripSettings -> showTripSettings = false
                 currentTab == MainTab.HOME && selectedTripId != null -> selectedTripId = null
@@ -179,6 +182,7 @@ fun ShareMigoApp(
             }
         }
 
+        Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             containerColor = c.bg,
             bottomBar = {
@@ -263,7 +267,7 @@ fun ShareMigoApp(
                             onAddExpense = {
                                 editingExpense = null
                                 expenseInitialGroupId = selectedDetail.summary.id
-                                showExpenseDialog = true
+                                showExpenseScreen = true
                             },
                             onShareTrip = {
                                 shareTripPayload = viewModel.generateSharePayload(selectedDetail.summary.id)
@@ -291,7 +295,7 @@ fun ShareMigoApp(
                             .clickable {
                                 editingExpense = null
                                 expenseInitialGroupId = selectedDetail.summary.id
-                                showExpenseDialog = true
+                                showExpenseScreen = true
                             },
                         shape = RoundedCornerShape(28.dp),
                         color = c.primary,
@@ -344,7 +348,7 @@ fun ShareMigoApp(
                                     selectedTripId = tripId
                                     editingExpense = null
                                     expenseInitialGroupId = tripId
-                                    showExpenseDialog = true
+                                    showExpenseScreen = true
                                 },
                                 onShareTrip = { tripId ->
                                     shareTripPayload = viewModel.generateSharePayload(tripId)
@@ -409,16 +413,16 @@ fun ShareMigoApp(
 
         val targetExpenseTrip = (editingExpense?.groupId ?: expenseInitialGroupId ?: selectedTripId)
             ?.let { uiState.groupDetails[it]?.summary }
-        if (showExpenseDialog && targetExpenseTrip != null) {
-            AddEditExpenseDialog(
+        if (showExpenseScreen && targetExpenseTrip != null) {
+            AddEditExpenseScreen(
                 trip = targetExpenseTrip,
                 editingExpense = editingExpense,
                 defaultSplitType = uiState.preferences.defaultSplitType,
                 onDismiss = {
-                    showExpenseDialog = false
+                    showExpenseScreen = false
                     editingExpense = null
                 },
-                onSave = { id, groupId, desc, totalCents, payerId, splitType, splits, notes, receiptPhotoPath, createdAt ->
+                onSave = { id, groupId, desc, totalCents, payerId, splitType, categoryIconKey, splits, notes, receiptPhotoPath, createdAt ->
                     viewModel.saveExpense(
                         expenseId = id,
                         groupId = groupId,
@@ -426,15 +430,17 @@ fun ShareMigoApp(
                         totalAmountCents = totalCents,
                         paidByMemberId = payerId,
                         splitType = splitType,
+                        categoryIconKey = categoryIconKey,
                         splitsByMember = splits,
                         notes = notes,
                         receiptPhotoPath = receiptPhotoPath,
                         createdAtEpochMs = createdAt
                     )
-                    showExpenseDialog = false
+                    showExpenseScreen = false
                     editingExpense = null
                 }
             )
+        }
         }
 
         if (showGroupDialog) {
@@ -533,7 +539,7 @@ fun ShareMigoApp(
                     selectedActivityDetail = null
                     editingExpense = liveDetail
                     expenseInitialGroupId = liveDetail.groupId
-                    showExpenseDialog = true
+                    showExpenseScreen = true
                 },
                 onDelete = {
                     viewModel.deleteExpense(liveDetail.id)
