@@ -3,6 +3,7 @@ package dev.lofrancolabs.oxtopus.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,17 +11,24 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,23 +36,32 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.lofrancolabs.oxtopus.domain.CurrencyFormatter
 import dev.lofrancolabs.oxtopus.model.GroupSummary
+import dev.lofrancolabs.oxtopus.model.Member
 import dev.lofrancolabs.oxtopus.model.ShareMigoUiState
-import dev.lofrancolabs.oxtopus.ui.components.ArchivedTripsDropdown
 import dev.lofrancolabs.oxtopus.ui.components.CardListContainer
-import dev.lofrancolabs.oxtopus.ui.components.CategoryTile
-import dev.lofrancolabs.oxtopus.ui.components.GroupHorizontalCard
-import dev.lofrancolabs.oxtopus.ui.components.ScreenHeader
-import dev.lofrancolabs.oxtopus.ui.components.SectionHeader
 import dev.lofrancolabs.oxtopus.ui.components.ShareMigoButton
 import dev.lofrancolabs.oxtopus.ui.components.SoftPillBadge
 import dev.lofrancolabs.oxtopus.ui.components.rememberLocalPhotoBitmap
+import dev.lofrancolabs.oxtopus.ui.components.themeTileColors
 import dev.lofrancolabs.oxtopus.ui.icons.ShareMigoIcons
 import dev.lofrancolabs.oxtopus.ui.theme.ShareMigoTheme
+
+private enum class HomeTripFilter {
+    OPEN,
+    SETTLED
+}
+
+internal fun formatTripEntryLabel(expenseCount: Int): String = when {
+    expenseCount <= 0 -> "Open"
+    expenseCount == 1 -> "1 entry"
+    else -> "$expenseCount entries"
+}
 
 @Composable
 fun HomeScreen(
@@ -59,111 +76,269 @@ fun HomeScreen(
     val c = ShareMigoTheme.colors
     val activeTrips = uiState.activeGroups
     val settledTrips = uiState.settledGroups
-    val showingSettledFallback = activeTrips.isEmpty() && settledTrips.isNotEmpty()
-
-    Column(modifier = modifier.fillMaxWidth()) {
-        ScreenHeader(
-            eyebrow = "Your trips",
-            title = if (showingSettledFallback) "Settled trips" else "Open trips",
-            subtitle = if (showingSettledFallback) {
-                "No open trips right now — view past trips or start a new one."
+    val hasAnyTrips = uiState.groups.isNotEmpty()
+    var selectedFilter by rememberSaveable {
+        mutableStateOf(
+            if (activeTrips.isEmpty() && settledTrips.isNotEmpty()) {
+                HomeTripFilter.SETTLED
             } else {
-                "Split trip expenses via link — no account needed."
+                HomeTripFilter.OPEN
             }
         )
+    }
 
-        Spacer(modifier = Modifier.height(20.dp))
+    Column(modifier = modifier.fillMaxWidth()) {
+        TripFilterSegmentedControl(
+            openCount = activeTrips.size,
+            settledCount = settledTrips.size,
+            selected = selectedFilter,
+            onSelect = { selectedFilter = it }
+        )
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            ShareMigoButton(
-                text = "New trip",
-                icon = ShareMigoIcons.Plus,
-                onClick = onNewTrip,
-                modifier = Modifier.weight(1f)
-            )
-            ShareMigoButton(
-                text = "Join via link",
-                icon = ShareMigoIcons.Link,
-                isSecondary = true,
-                onClick = onJoinByLink,
-                modifier = Modifier.weight(1f)
-            )
-        }
+        Spacer(modifier = Modifier.height(14.dp))
 
-        when {
-            activeTrips.isNotEmpty() -> {
-                SectionHeader(title = "Open trips")
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    activeTrips.forEach { trip ->
-                        OpenTripCard(
-                            trip = trip,
-                            onClick = { onOpenTrip(trip.id) },
-                            onAddExpense = { onAddExpenseInTrip(trip.id) },
-                            onInviteLink = { onShareTrip(trip.id) }
-                        )
-                    }
-                }
-
-                if (settledTrips.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(18.dp))
-                    ArchivedTripsDropdown(
-                        settledGroups = settledTrips,
-                        onOpenGroup = onOpenTrip
-                    )
-                }
-            }
-
-            settledTrips.isNotEmpty() -> {
-                SectionHeader(title = "Past settled trips")
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    settledTrips.forEach { trip ->
-                        GroupHorizontalCard(
-                            name = trip.name,
-                            memberCount = trip.members.size,
-                            balanceCents = trip.currentUserBalanceCents,
-                            iconKey = trip.icon,
-                            colorTheme = trip.colorTheme,
-                            currency = trip.currency,
-                            expenseCount = trip.expenseCount,
-                            isSettled = trip.isSettled,
-                            customPhotoPath = trip.customPhotoPath,
-                            onClick = { onOpenTrip(trip.id) }
-                        )
-                    }
-                }
-            }
-
-            else -> {
-                Spacer(modifier = Modifier.height(22.dp))
-                CardListContainer {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(24.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+        if (!hasAnyTrips) {
+            CardListContainer {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (selectedFilter == HomeTripFilter.OPEN) {
+                        Box(
+                            modifier = Modifier
+                                .size(52.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(c.mint),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = ShareMigoIcons.Plane,
+                                contentDescription = null,
+                                tint = c.primary,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
                         Text(
-                            text = "No trips yet",
+                            text = "Split trip expenses via link",
                             style = MaterialTheme.typography.titleMedium,
-                            color = c.ink
+                            color = c.ink,
+                            textAlign = TextAlign.Center
                         )
                         Text(
-                            text = "Create a trip, send your unique invite link to friends, and split shared expenses together without creating an account.",
+                            text = "Create a trip, share your invite link with friends, and track shared expenses together — no account needed.",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = c.muted
+                            color = c.muted,
+                            textAlign = TextAlign.Center
+                        )
+                    } else {
+                        Text(
+                            text = "No settled trips yet",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = c.ink,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            text = "Once all balances in a trip are settled up, it will appear here.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = c.muted,
+                            textAlign = TextAlign.Center
                         )
                     }
                 }
             }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                ShareMigoButton(
+                    text = "New trip",
+                    icon = ShareMigoIcons.Plus,
+                    onClick = onNewTrip,
+                    modifier = Modifier.weight(1f)
+                )
+                ShareMigoButton(
+                    text = "Join via link",
+                    icon = ShareMigoIcons.Link,
+                    isSecondary = true,
+                    onClick = onJoinByLink,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        } else {
+            when (selectedFilter) {
+                HomeTripFilter.OPEN -> {
+                    if (activeTrips.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            activeTrips.forEach { trip ->
+                                SleekTripCard(
+                                    trip = trip,
+                                    onClick = { onOpenTrip(trip.id) },
+                                    onAddExpense = { onAddExpenseInTrip(trip.id) },
+                                    onInviteLink = { onShareTrip(trip.id) }
+                                )
+                            }
+                        }
+                    } else {
+                        CardListContainer {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(22.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "No open trips",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = c.ink
+                                )
+                                Text(
+                                    text = "All your trips are settled. Tap New trip below to start another.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = c.muted
+                                )
+                            }
+                        }
+                    }
+                }
+
+                HomeTripFilter.SETTLED -> {
+                    if (settledTrips.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            settledTrips.forEach { trip ->
+                                SettledTripCard(
+                                    trip = trip,
+                                    onClick = { onOpenTrip(trip.id) }
+                                )
+                            }
+                        }
+                    } else {
+                        CardListContainer {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(22.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "No settled trips yet",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = c.ink
+                                )
+                                Text(
+                                    text = "Once all balances in a trip are settled up, it will appear here.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = c.muted
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .clickable(onClick = onJoinByLink),
+                    shape = RoundedCornerShape(50),
+                    color = c.card,
+                    border = BorderStroke(1.dp, c.line)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        Icon(
+                            imageVector = ShareMigoIcons.Link,
+                            contentDescription = null,
+                            tint = c.primary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = "Join a trip via link",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = c.primary
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(84.dp))
         }
     }
 }
 
 @Composable
-private fun OpenTripCard(
+private fun TripFilterSegmentedControl(
+    openCount: Int,
+    settledCount: Int,
+    selected: HomeTripFilter,
+    onSelect: (HomeTripFilter) -> Unit
+) {
+    val c = ShareMigoTheme.colors
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = c.card,
+        border = BorderStroke(1.dp, c.line)
+    ) {
+        Row(
+            modifier = Modifier.padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FilterPillButton(
+                label = "Open ($openCount)",
+                selected = selected == HomeTripFilter.OPEN,
+                onClick = { onSelect(HomeTripFilter.OPEN) }
+            )
+            FilterPillButton(
+                label = "Settled ($settledCount)",
+                selected = selected == HomeTripFilter.SETTLED,
+                onClick = { onSelect(HomeTripFilter.SETTLED) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun FilterPillButton(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val c = ShareMigoTheme.colors
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(if (selected) c.primary else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 15.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            color = if (selected) c.onPrimary else c.muted
+        )
+    }
+}
+
+@Composable
+private fun SleekTripCard(
     trip: GroupSummary,
     onClick: () -> Unit,
     onAddExpense: () -> Unit,
@@ -172,220 +347,413 @@ private fun OpenTripCard(
     val c = ShareMigoTheme.colors
     val currency = trip.currency
     val coverBitmap = rememberLocalPhotoBitmap(trip.customPhotoPath)
+    val isSoloTrip = trip.members.size <= 1
+    val netCents = trip.owedToYouCents - trip.youOweCents
+
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
+            .clip(RoundedCornerShape(22.dp))
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(22.dp),
         color = c.card,
         border = BorderStroke(1.dp, c.line)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            if (coverBitmap != null) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(108.dp)
-                ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(114.dp)
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(
+                                Color(0xFF102A1E),
+                                Color(0xFF1F5F3D),
+                                Color(0xFF133323)
+                            )
+                        )
+                    )
+            ) {
+                if (coverBitmap != null) {
                     Image(
                         bitmap = coverBitmap,
                         contentDescription = "${trip.name} cover",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
-                    Box(
+                } else {
+                    Icon(
+                        imageVector = ShareMigoIcons.Plane,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.14f),
                         modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color.Black.copy(alpha = 0.14f),
-                                        Color.Black.copy(alpha = 0.72f)
-                                    )
+                            .align(Alignment.TopEnd)
+                            .padding(top = 12.dp, end = 16.dp)
+                            .size(56.dp)
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Black.copy(alpha = 0.16f),
+                                    Color.Black.copy(alpha = 0.74f)
                                 )
                             )
-                    )
-                    Row(
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = trip.name,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${trip.members.size} ${if (trip.members.size == 1) "person" else "people"} · ${currency.code}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.85f)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Box(
+                        )
+                )
+
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (trip.dateRangeLabel.isNotBlank()) {
+                        Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(50))
-                                .background(Color.Black.copy(alpha = 0.45f))
-                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                                .background(Color.Black.copy(alpha = 0.42f))
+                                .padding(horizontal = 9.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
+                            Icon(
+                                imageVector = ShareMigoIcons.Calendar,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(12.dp)
+                            )
                             Text(
-                                text = if (trip.expenseCount == 0) "Open" else "${trip.expenseCount} entries",
+                                text = trip.dateRangeLabel,
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Medium,
                                 color = Color.White
                             )
                         }
-                    }
-                }
-            }
-
-            Column(modifier = Modifier.padding(18.dp)) {
-                if (coverBitmap == null) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        CategoryTile(
-                            iconKey = trip.icon,
-                            colorTheme = trip.colorTheme,
-                            customPhotoPath = null,
-                            size = 46.dp
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = trip.name,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = c.ink,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${trip.members.size} ${if (trip.members.size == 1) "person" else "people"} · ${currency.code}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = c.muted
-                            )
-                        }
-                        SoftPillBadge(
-                            text = if (trip.expenseCount == 0) "Open" else "${trip.expenseCount} entries",
-                            containerColor = c.mint,
-                            contentColor = c.primary
-                        )
+                    } else {
+                        Spacer(modifier = Modifier.width(1.dp))
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
-                }
-
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                color = c.mint,
-                border = BorderStroke(1.dp, c.mintBorder)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    val isSoloTrip = trip.members.size <= 1
-                    Row(
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(IntrinsicSize.Min)
+                            .clip(RoundedCornerShape(50))
+                            .background(Color.Black.copy(alpha = 0.42f))
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (isSoloTrip) "Total spent" else "You are owed",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = c.muted
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = CurrencyFormatter.format(
-                                    if (isSoloTrip) trip.totalSpentCents else trip.owedToYouCents,
-                                    currency
-                                ),
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 18.sp,
-                                letterSpacing = (-0.4).sp,
-                                color = c.primary
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxHeight()
-                                .width(1.dp)
-                                .background(c.mintDivider)
+                        Text(
+                            text = formatTripEntryLabel(trip.expenseCount),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White
                         )
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(start = 16.dp)
-                        ) {
-                            Text(
-                                text = if (isSoloTrip) "You paid" else "You owe",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = c.muted
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = CurrencyFormatter.format(
-                                    if (isSoloTrip) trip.youPaidCents else trip.youOweCents,
-                                    currency
-                                ),
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 18.sp,
-                                letterSpacing = (-0.4).sp,
-                                color = if (isSoloTrip) c.ink else c.debt
-                            )
-                        }
                     }
+                }
 
-                    if (!isSoloTrip && trip.totalSpentCents > 0L) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(1.dp)
-                                .background(c.mintDivider)
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = trip.name,
+                            fontSize = 18.sp,
+                            lineHeight = 22.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Total spent: ${CurrencyFormatter.format(trip.totalSpentCents, currency)} · You paid: ${CurrencyFormatter.format(trip.youPaidCents, currency)}",
+                            text = "${trip.members.size} ${if (trip.members.size == 1) "person" else "people"} · ${currency.code}",
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = c.muted
+                            color = Color.White.copy(alpha = 0.85f)
                         )
                     }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    MemberAvatarStack(members = trip.members)
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    val (balanceLabel, balanceValue, balanceColor) = when {
+                        isSoloTrip -> Triple(
+                            "Total spent",
+                            CurrencyFormatter.format(trip.totalSpentCents, currency),
+                            c.ink
+                        )
+                        netCents > 0L -> Triple(
+                            "You are owed",
+                            CurrencyFormatter.format(netCents, currency),
+                            c.primary
+                        )
+                        netCents < 0L -> Triple(
+                            "You owe",
+                            CurrencyFormatter.format(-netCents, currency),
+                            c.debt
+                        )
+                        trip.expenseCount == 0 -> Triple(
+                            "Balance",
+                            "No expenses yet",
+                            c.muted
+                        )
+                        else -> Triple(
+                            "Your balance",
+                            "Settled up",
+                            c.primary
+                        )
+                    }
+                    Text(
+                        text = balanceLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.muted
+                    )
+                    Text(
+                        text = balanceValue,
+                        fontSize = if (netCents == 0L && !isSoloTrip && trip.expenseCount == 0) 15.sp else 17.sp,
+                        fontWeight = if (netCents == 0L && !isSoloTrip) FontWeight.Bold else FontWeight.ExtraBold,
+                        letterSpacing = (-0.4).sp,
+                        color = balanceColor
+                    )
+                }
+
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        text = if (isSoloTrip) "You paid" else "Trip total",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.muted
+                    )
+                    Text(
+                        text = CurrencyFormatter.format(
+                            if (isSoloTrip) trip.youPaidCents else trip.totalSpentCents,
+                            currency
+                        ),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = c.ink
+                    )
+                }
+            }
+
+            HorizontalDivider(thickness = 1.dp, color = c.line)
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                ShareMigoButton(
-                    text = "Add expense",
-                    icon = ShareMigoIcons.Plus,
-                    onClick = onAddExpense,
-                    modifier = Modifier.weight(1f)
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable(onClick = onAddExpense)
+                        .padding(vertical = 12.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = ShareMigoIcons.Plus,
+                        contentDescription = null,
+                        tint = c.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Add expense",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = c.primary
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(20.dp)
+                        .background(c.line)
                 )
-                ShareMigoButton(
-                    text = "Invite link",
-                    icon = ShareMigoIcons.Share,
-                    isSecondary = true,
-                    onClick = onInviteLink,
-                    modifier = Modifier.weight(1f)
+
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable(onClick = onInviteLink)
+                        .padding(vertical = 12.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = ShareMigoIcons.Share,
+                        contentDescription = null,
+                        tint = c.muted,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Invite link",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = c.muted
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MemberAvatarStack(members: List<Member>) {
+    val visible = members.take(4)
+    val overflow = members.size - visible.size
+    Row(
+        horizontalArrangement = Arrangement.spacedBy((-7).dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        visible.forEach { member ->
+            val (bg, fg) = themeTileColors(member.avatarColorKey)
+            val photoBitmap = rememberLocalPhotoBitmap(member.avatarPhotoPath)
+            Box(
+                modifier = Modifier
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(bg)
+                    .border(1.5.dp, Color.White.copy(alpha = 0.88f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                if (photoBitmap != null) {
+                    Image(
+                        bitmap = photoBitmap,
+                        contentDescription = member.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Text(
+                        text = member.initials,
+                        color = fg,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+        if (overflow > 0) {
+            Box(
+                modifier = Modifier
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.55f))
+                    .border(1.5.dp, Color.White.copy(alpha = 0.88f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "+$overflow",
+                    color = Color.White,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun SettledTripCard(
+    trip: GroupSummary,
+    onClick: () -> Unit
+) {
+    val c = ShareMigoTheme.colors
+    val coverBitmap = rememberLocalPhotoBitmap(trip.customPhotoPath)
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(18.dp),
+        color = c.card,
+        border = BorderStroke(1.dp, c.line)
+    ) {
+        Row(
+            modifier = Modifier.padding(13.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(
+                                Color(0xFF102A1E),
+                                Color(0xFF1F5F3D)
+                            )
+                        )
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                if (coverBitmap != null) {
+                    Image(
+                        bitmap = coverBitmap,
+                        contentDescription = "${trip.name} cover",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Icon(
+                        imageVector = ShareMigoIcons.Plane,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.9f),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = trip.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = c.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val meta = buildString {
+                    append("${trip.members.size} ${if (trip.members.size == 1) "person" else "people"}")
+                    if (trip.dateRangeLabel.isNotBlank()) {
+                        append(" · ${trip.dateRangeLabel}")
+                    }
+                    append(" · ${CurrencyFormatter.format(trip.totalSpentCents, trip.currency)}")
+                }
+                Text(
+                    text = meta,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            SoftPillBadge(
+                text = "Settled",
+                containerColor = c.mint,
+                contentColor = c.primary
+            )
         }
     }
 }

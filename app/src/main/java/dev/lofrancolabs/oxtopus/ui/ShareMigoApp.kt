@@ -74,8 +74,20 @@ fun ShareMigoApp(
     viewModel: ShareMigoViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    var currentTab by remember { mutableStateOf(MainTab.HOME) }
+    var selectedTripId by remember { mutableStateOf<Long?>(null) }
+    var showTripSettings by remember { mutableStateOf(false) }
 
-    ShareMigoTheme(themeMode = uiState.preferences.themeMode) {
+    val isDarkHeroScreen = uiState.isLoaded &&
+        currentTab == MainTab.HOME &&
+        selectedTripId != null &&
+        !showTripSettings &&
+        uiState.groupDetails[selectedTripId] != null
+
+    ShareMigoTheme(
+        themeMode = uiState.preferences.themeMode,
+        forceLightStatusBarIcons = isDarkHeroScreen
+    ) {
         val c = ShareMigoTheme.colors
 
         if (!uiState.isLoaded || uiState.currentUser == null) {
@@ -92,8 +104,6 @@ fun ShareMigoApp(
 
         val context = LocalContext.current
         val currentUser = uiState.currentUser!!
-        var currentTab by remember { mutableStateOf(MainTab.HOME) }
-        var selectedTripId by remember { mutableStateOf<Long?>(null) }
 
         // Dialog state
         var showExpenseDialog by remember { mutableStateOf(false) }
@@ -101,7 +111,6 @@ fun ShareMigoApp(
         var editingExpense by remember { mutableStateOf<ActivityItemUiModel?>(null) }
 
         var showGroupDialog by remember { mutableStateOf(false) }
-        var showTripSettings by remember { mutableStateOf(false) }
 
         var showSettleDialog by remember { mutableStateOf(false) }
         var settleInitialGroupId by remember { mutableStateOf<Long?>(null) }
@@ -366,6 +375,39 @@ fun ShareMigoApp(
                                 onToggleSimplifyDebts = viewModel::updateSimplifyDebts,
                                 onOpenSelfProfile = { viewingProfileTarget = currentUser to null }
                             )
+                        }
+                    }
+
+                    if (currentTab == MainTab.HOME && uiState.groups.isNotEmpty()) {
+                        Surface(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(end = 20.dp, bottom = 18.dp)
+                                .clip(RoundedCornerShape(28.dp))
+                                .clickable { showGroupDialog = true },
+                            shape = RoundedCornerShape(28.dp),
+                            color = c.primary,
+                            contentColor = c.onPrimary,
+                            shadowElevation = 6.dp
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = ShareMigoIcons.Plus,
+                                    contentDescription = null,
+                                    tint = c.onPrimary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = "New trip",
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = c.onPrimary
+                                )
+                            }
                         }
                     }
                 }

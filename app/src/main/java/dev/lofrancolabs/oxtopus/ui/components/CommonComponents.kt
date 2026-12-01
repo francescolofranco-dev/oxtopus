@@ -110,7 +110,7 @@ fun TopBrandBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(bottom = 24.dp),
+            .padding(bottom = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
@@ -120,8 +120,8 @@ fun TopBrandBar(
         ) {
             Box(
                 modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(15.dp))
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(13.dp))
                     .background(c.primary),
                 contentAlignment = Alignment.Center
             ) {
@@ -129,7 +129,7 @@ fun TopBrandBar(
                     imageVector = ShareMigoIcons.Octopus,
                     contentDescription = "Oxtopus",
                     tint = c.mint,
-                    modifier = Modifier.size(38.dp)
+                    modifier = Modifier.size(34.dp)
                 )
             }
             Text(
@@ -142,7 +142,7 @@ fun TopBrandBar(
 
         Box(
             modifier = Modifier
-                .size(44.dp)
+                .size(40.dp)
                 .clip(CircleShape)
                 .background(c.avatarBg)
                 .clickable(onClick = onAvatarClick),
