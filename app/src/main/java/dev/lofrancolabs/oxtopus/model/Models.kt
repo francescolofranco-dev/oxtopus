@@ -1,10 +1,35 @@
 package dev.lofrancolabs.oxtopus.model
 
-enum class SplitType(val label: String) {
-    EQUAL("Equally"),
-    EXACT("Exact"),
-    PERCENT("%"),
-    SHARES("Shares")
+enum class SplitType(
+    val label: String,
+    val defaultSummary: String,
+    val defaultDescription: String
+) {
+    EQUAL(
+        label = "Equally",
+        defaultSummary = "Paid by you and split equally",
+        defaultDescription = "Split evenly among all trip members"
+    ),
+    EXACT(
+        label = "Exact",
+        defaultSummary = "Paid by you and split by exact amounts",
+        defaultDescription = "Enter an exact amount for each person"
+    ),
+    PERCENT(
+        label = "%",
+        defaultSummary = "Paid by you and split by percentage",
+        defaultDescription = "Split by percentage share for each person"
+    ),
+    SHARES(
+        label = "Shares",
+        defaultSummary = "Paid by you and split by shares",
+        defaultDescription = "Split using relative share weights"
+    );
+
+    companion object {
+        fun fromName(name: String): SplitType =
+            entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: EQUAL
+    }
 }
 
 enum class GroupThemeColor(val label: String) {
@@ -100,7 +125,8 @@ data class UserPreferences(
     val userName: String = "You",
     val avatarPhotoPath: String? = null,
     val themeMode: ThemeMode = ThemeMode.LIGHT,
-    val simplifyDebts: Boolean = true
+    val simplifyDebts: Boolean = true,
+    val defaultSplitType: SplitType = SplitType.EQUAL
 )
 
 data class SuggestedTransfer(

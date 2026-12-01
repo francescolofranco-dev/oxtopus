@@ -72,7 +72,7 @@ fun TripDetailScreen(
     onBack: () -> Unit,
     onAddExpense: () -> Unit,
     onShareTrip: () -> Unit,
-    onOpenTripOptions: () -> Unit,
+    onOpenTripSettings: () -> Unit,
     onSettleTransfer: (SuggestedTransfer) -> Unit,
     onClickActivity: (ActivityItemUiModel) -> Unit,
     onClickMember: (Member) -> Unit,
@@ -159,8 +159,8 @@ fun TripDetailScreen(
                 )
                 HeroCircleIconButton(
                     icon = ShareMigoIcons.Settings,
-                    contentDescription = "Trip options",
-                    onClick = onOpenTripOptions
+                    contentDescription = "Trip settings",
+                    onClick = onOpenTripSettings
                 )
             }
 
@@ -506,11 +506,11 @@ fun TripDetailScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         ShareMigoButton(
-                            text = "Trip options",
+                            text = "Trip settings",
                             isSecondary = true,
                             onClick = {
                                 showTripPhotoLightbox = false
-                                onOpenTripOptions()
+                                onOpenTripSettings()
                             },
                             modifier = Modifier.weight(1f)
                         )

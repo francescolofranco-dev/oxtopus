@@ -31,7 +31,8 @@ object SeedData {
             currencyCode = existingPrefs?.currencyCode ?: "EUR",
             themeMode = existingPrefs?.themeMode ?: "LIGHT",
             simplifyDebts = existingPrefs?.simplifyDebts ?: true,
-            avatarPhotoPath = existingPrefs?.avatarPhotoPath
+            avatarPhotoPath = existingPrefs?.avatarPhotoPath,
+            defaultSplitType = existingPrefs?.defaultSplitType ?: dev.lofrancolabs.oxtopus.model.SplitType.EQUAL.name
         )
         val currentUser = MemberEntity(
             name = preferences.userName,

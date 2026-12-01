@@ -24,7 +24,10 @@ class ShareMigoIconsTest {
             ShareMigoIcons.ChevronDown,
             ShareMigoIcons.ChevronUp,
             ShareMigoIcons.Search,
-            ShareMigoIcons.UserPlus
+            ShareMigoIcons.UserPlus,
+            ShareMigoIcons.SimplifyDebts,
+            ShareMigoIcons.LogOut,
+            ShareMigoIcons.Equals
         )
 
         allVectors.forEach { vector ->

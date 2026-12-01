@@ -186,6 +186,33 @@ class ShareMigoRepository(
         dao.removeMemberFromGroup(groupId, memberId)
     }
 
+    suspend fun addNewMemberToGroup(
+        groupId: Long,
+        name: String,
+        avatarColor: GroupThemeColor
+    ) = database.withTransaction {
+        val memberId = dao.insertMember(
+            MemberEntity(
+                name = name.trim(),
+                isCurrentUser = false,
+                avatarColorKey = avatarColor.name
+            )
+        )
+        dao.insertGroupMemberCrossRef(
+            GroupMemberCrossRef(groupId = groupId, memberId = memberId)
+        )
+    }
+
+    suspend fun addExistingMemberToGroup(groupId: Long, memberId: Long) {
+        dao.insertGroupMemberCrossRef(
+            GroupMemberCrossRef(groupId = groupId, memberId = memberId)
+        )
+    }
+
+    suspend fun leaveGroup(groupId: Long) {
+        dao.deleteGroupById(groupId)
+    }
+
     suspend fun deleteGroup(groupId: Long) {
         if (dao.getMemberIdsForGroup(groupId).size <= 1) {
             dao.deleteGroupById(groupId)
@@ -262,7 +289,8 @@ class ShareMigoRepository(
                 currencyCode = existingPrefs?.currencyCode ?: "EUR",
                 themeMode = preferences.themeMode.name,
                 simplifyDebts = preferences.simplifyDebts,
-                avatarPhotoPath = preferences.avatarPhotoPath
+                avatarPhotoPath = preferences.avatarPhotoPath,
+                defaultSplitType = preferences.defaultSplitType.name
             )
         )
     }
@@ -274,7 +302,8 @@ class ShareMigoRepository(
                 userName = entity.userName,
                 avatarPhotoPath = entity.avatarPhotoPath,
                 themeMode = ThemeMode.fromName(entity.themeMode),
-                simplifyDebts = entity.simplifyDebts
+                simplifyDebts = entity.simplifyDebts,
+                defaultSplitType = SplitType.fromName(entity.defaultSplitType)
             )
         }
     }

@@ -16,7 +16,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ExpenseSplitEntity::class,
         UserPreferencesEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class ShareMigoDatabase : RoomDatabase() {
@@ -47,6 +47,12 @@ abstract class ShareMigoDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE user_preferences ADD COLUMN defaultSplitType TEXT NOT NULL DEFAULT 'EQUAL'")
+            }
+        }
+
         fun getInstance(context: Context): ShareMigoDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -54,7 +60,7 @@ abstract class ShareMigoDatabase : RoomDatabase() {
                     ShareMigoDatabase::class.java,
                     "oxtopus.db"
                 )
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }

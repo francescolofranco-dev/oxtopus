@@ -45,7 +45,6 @@ import dev.lofrancolabs.oxtopus.domain.InviteDecodeResult
 import dev.lofrancolabs.oxtopus.domain.InviteLinkCodec
 import dev.lofrancolabs.oxtopus.domain.SharedTripPayload
 import dev.lofrancolabs.oxtopus.model.ActivityItemUiModel
-import dev.lofrancolabs.oxtopus.model.GroupSummary
 import dev.lofrancolabs.oxtopus.model.MainTab
 import dev.lofrancolabs.oxtopus.model.Member
 import dev.lofrancolabs.oxtopus.model.SuggestedTransfer
@@ -53,7 +52,6 @@ import dev.lofrancolabs.oxtopus.ui.components.BottomNavBar
 import dev.lofrancolabs.oxtopus.ui.components.TopBrandBar
 import dev.lofrancolabs.oxtopus.ui.dialogs.AddEditExpenseDialog
 import dev.lofrancolabs.oxtopus.ui.dialogs.CreateEditGroupDialog
-import dev.lofrancolabs.oxtopus.ui.dialogs.TripOptionsDialog
 import dev.lofrancolabs.oxtopus.ui.dialogs.ExpenseDetailDialog
 import dev.lofrancolabs.oxtopus.ui.dialogs.JoinTripLinkDialog
 import dev.lofrancolabs.oxtopus.ui.dialogs.MemberProfileDialog
@@ -65,6 +63,7 @@ import dev.lofrancolabs.oxtopus.ui.icons.ShareMigoIcons
 import dev.lofrancolabs.oxtopus.ui.screens.HomeScreen
 import dev.lofrancolabs.oxtopus.ui.screens.ProfileScreen
 import dev.lofrancolabs.oxtopus.ui.screens.TripDetailScreen
+import dev.lofrancolabs.oxtopus.ui.screens.TripSettingsScreen
 import dev.lofrancolabs.oxtopus.ui.theme.ShareMigoTheme
 import dev.lofrancolabs.oxtopus.viewmodel.ShareMigoViewModel
 
@@ -102,7 +101,7 @@ fun ShareMigoApp(
         var editingExpense by remember { mutableStateOf<ActivityItemUiModel?>(null) }
 
         var showGroupDialog by remember { mutableStateOf(false) }
-        var optionsTrip by remember { mutableStateOf<GroupSummary?>(null) }
+        var showTripSettings by remember { mutableStateOf(false) }
 
         var showSettleDialog by remember { mutableStateOf(false) }
         var settleInitialGroupId by remember { mutableStateOf<Long?>(null) }
@@ -126,11 +125,14 @@ fun ShareMigoApp(
             }
         }
 
-        BackHandler(enabled = selectedTripId != null || currentTab != MainTab.HOME) {
-            if (currentTab == MainTab.HOME && selectedTripId != null) {
-                selectedTripId = null
-            } else {
-                currentTab = MainTab.HOME
+        BackHandler(enabled = showTripSettings || selectedTripId != null || currentTab != MainTab.HOME) {
+            when {
+                currentTab == MainTab.HOME && showTripSettings -> showTripSettings = false
+                currentTab == MainTab.HOME && selectedTripId != null -> selectedTripId = null
+                else -> {
+                    showTripSettings = false
+                    currentTab = MainTab.HOME
+                }
             }
         }
 
@@ -154,10 +156,18 @@ fun ShareMigoApp(
 
         val homeScrollState = rememberScrollState()
         val tripScrollState = rememberScrollState()
+        val tripSettingsScrollState = rememberScrollState()
         val settingsScrollState = rememberScrollState()
 
         LaunchedEffect(selectedTripId) {
+            showTripSettings = false
             tripScrollState.scrollTo(0)
+        }
+
+        LaunchedEffect(showTripSettings) {
+            if (showTripSettings) {
+                tripSettingsScrollState.scrollTo(0)
+            }
         }
 
         Scaffold(
@@ -167,6 +177,7 @@ fun ShareMigoApp(
                     currentTab = currentTab,
                     onSelectTab = { tab ->
                         if (tab == MainTab.HOME) {
+                            showTripSettings = false
                             selectedTripId = null
                         }
                         currentTab = tab
@@ -187,7 +198,57 @@ fun ShareMigoApp(
                     .padding(bottom = innerPadding.calculateBottomPadding()),
                 contentAlignment = Alignment.TopCenter
             ) {
-                if (selectedDetail != null) {
+                if (selectedDetail != null && showTripSettings) {
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = 560.dp)
+                            .fillMaxWidth()
+                            .verticalScroll(tripSettingsScrollState)
+                    ) {
+                        TripSettingsScreen(
+                            detail = selectedDetail,
+                            allMembers = uiState.allMembers,
+                            onBack = { showTripSettings = false },
+                            onSaveTripDetails = { name, currency, customPhotoPath ->
+                                viewModel.saveGroup(
+                                    groupId = selectedDetail.summary.id,
+                                    name = name,
+                                    currency = currency,
+                                    simplifyDebts = selectedDetail.summary.simplifyDebts,
+                                    customPhotoPath = customPhotoPath
+                                )
+                            },
+                            onAddNewMember = { name, color ->
+                                viewModel.addNewMemberToTrip(selectedDetail.summary.id, name, color)
+                            },
+                            onAddExistingMember = { memberId ->
+                                viewModel.addExistingMemberToTrip(selectedDetail.summary.id, memberId)
+                            },
+                            onInviteViaLink = {
+                                shareTripPayload = viewModel.generateSharePayload(selectedDetail.summary.id)
+                            },
+                            onClickMember = { member ->
+                                viewingProfileTarget = member to selectedDetail.summary.id
+                            },
+                            onToggleSimplifyDebts = { enabled ->
+                                viewModel.toggleTripSimplifyDebts(selectedDetail.summary.id, enabled)
+                            },
+                            onSwitchIdentity = { memberId ->
+                                viewModel.switchGroupIdentity(selectedDetail.summary.id, memberId)
+                            },
+                            onLeaveTrip = {
+                                viewModel.leaveGroup(selectedDetail.summary.id)
+                                showTripSettings = false
+                                selectedTripId = null
+                            },
+                            onDeleteTrip = {
+                                viewModel.deleteGroup(selectedDetail.summary.id)
+                                showTripSettings = false
+                                selectedTripId = null
+                            }
+                        )
+                    }
+                } else if (selectedDetail != null) {
                     Column(
                         modifier = Modifier
                             .widthIn(max = 560.dp)
@@ -205,8 +266,8 @@ fun ShareMigoApp(
                             onShareTrip = {
                                 shareTripPayload = viewModel.generateSharePayload(selectedDetail.summary.id)
                             },
-                            onOpenTripOptions = {
-                                optionsTrip = selectedDetail.summary
+                            onOpenTripSettings = {
+                                showTripSettings = true
                             },
                             onSettleTransfer = { transfer ->
                                 settleInitialGroupId = selectedDetail.summary.id
@@ -301,6 +362,7 @@ fun ShareMigoApp(
                                 onUpdateName = viewModel::updateUserName,
                                 onUpdateAvatarPhoto = viewModel::updateAvatarPhoto,
                                 onUpdateTheme = viewModel::updateThemeMode,
+                                onUpdateDefaultSplit = viewModel::updateDefaultSplitType,
                                 onToggleSimplifyDebts = viewModel::updateSimplifyDebts,
                                 onOpenSelfProfile = { viewingProfileTarget = currentUser to null }
                             )
@@ -316,6 +378,7 @@ fun ShareMigoApp(
             AddEditExpenseDialog(
                 trip = targetExpenseTrip,
                 editingExpense = editingExpense,
+                defaultSplitType = uiState.preferences.defaultSplitType,
                 onDismiss = {
                     showExpenseDialog = false
                     editingExpense = null
@@ -355,35 +418,6 @@ fun ShareMigoApp(
                         }
                     )
                     showGroupDialog = false
-                }
-            )
-        }
-
-        optionsTrip?.let { trip ->
-            val latestTrip = uiState.groupDetails[trip.id]?.summary ?: trip
-            TripOptionsDialog(
-                trip = latestTrip,
-                onDismiss = { optionsTrip = null },
-                onAddPeople = {
-                    shareTripPayload = viewModel.generateSharePayload(latestTrip.id)
-                },
-                onSwitchIdentity = { memberId ->
-                    viewModel.switchGroupIdentity(latestTrip.id, memberId)
-                },
-                onSave = { name, currency, simplifyDebts, customPhotoPath ->
-                    viewModel.saveGroup(
-                        groupId = latestTrip.id,
-                        name = name,
-                        currency = currency,
-                        simplifyDebts = simplifyDebts,
-                        customPhotoPath = customPhotoPath
-                    )
-                    optionsTrip = null
-                },
-                onDeleteTrip = {
-                    viewModel.deleteGroup(latestTrip.id)
-                    optionsTrip = null
-                    selectedTripId = null
                 }
             )
         }

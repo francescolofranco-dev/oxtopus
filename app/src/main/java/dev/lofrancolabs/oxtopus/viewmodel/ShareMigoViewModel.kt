@@ -13,6 +13,8 @@ import dev.lofrancolabs.oxtopus.domain.SharedExpensePayload
 import dev.lofrancolabs.oxtopus.domain.SharedMemberPayload
 import dev.lofrancolabs.oxtopus.domain.SharedSplitPayload
 import dev.lofrancolabs.oxtopus.domain.SharedTripPayload
+import dev.lofrancolabs.oxtopus.domain.TripActionCheck
+import dev.lofrancolabs.oxtopus.domain.TripAdminRules
 import dev.lofrancolabs.oxtopus.domain.TripDateFormatter
 import dev.lofrancolabs.oxtopus.model.ActivityItemUiModel
 import dev.lofrancolabs.oxtopus.model.CurrencyOption
@@ -339,6 +341,30 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun addNewMemberToTrip(groupId: Long, name: String, avatarColor: GroupThemeColor) {
+        if (name.isBlank()) return
+        viewModelScope.launch {
+            repository.addNewMemberToGroup(groupId, name, avatarColor)
+        }
+    }
+
+    fun addExistingMemberToTrip(groupId: Long, memberId: Long) {
+        viewModelScope.launch {
+            repository.addExistingMemberToGroup(groupId, memberId)
+        }
+    }
+
+    fun leaveGroup(groupId: Long) {
+        viewModelScope.launch {
+            val detail = uiState.value.groupDetails[groupId] ?: return@launch
+            if (TripAdminRules.checkCanLeaveTrip(detail) is TripActionCheck.Allowed) {
+                val paths = repository.getGroupCleanupPhotoPaths(groupId)
+                repository.leaveGroup(groupId)
+                paths.forEach { PhotoStorageHelper.deletePhotoIfInternal(getApplication(), it) }
+            }
+        }
+    }
+
     fun toggleTripSimplifyDebts(groupId: Long, enabled: Boolean) {
         viewModelScope.launch {
             repository.toggleTripSimplifyDebts(groupId, enabled)
@@ -377,6 +403,10 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun updateSimplifyDebts(enabled: Boolean) {
         updatePreferences(uiState.value.preferences.copy(simplifyDebts = enabled))
+    }
+
+    fun updateDefaultSplitType(splitType: SplitType) {
+        updatePreferences(uiState.value.preferences.copy(defaultSplitType = splitType))
     }
 
     private fun updatePreferences(preferences: UserPreferences) {

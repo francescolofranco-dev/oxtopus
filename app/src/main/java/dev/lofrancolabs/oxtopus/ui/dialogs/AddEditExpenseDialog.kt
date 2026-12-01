@@ -76,6 +76,7 @@ import java.util.Locale
 fun AddEditExpenseDialog(
     trip: GroupSummary,
     editingExpense: ActivityItemUiModel? = null,
+    defaultSplitType: SplitType = SplitType.EQUAL,
     onDismiss: () -> Unit,
     onSave: (
         expenseId: Long?,
@@ -117,7 +118,9 @@ fun AddEditExpenseDialog(
             ?: trip.members.first().id
     }
 
-    var splitType by remember { mutableStateOf(editingExpense?.splitType ?: SplitType.EQUAL) }
+    var splitType by remember(trip.id, editingExpense?.id, defaultSplitType) {
+        mutableStateOf(editingExpense?.splitType ?: defaultSplitType)
+    }
 
     val equalIncluded = remember(trip.id, editingExpense) {
         mutableStateMapOf<Long, Boolean>().apply {

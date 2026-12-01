@@ -306,6 +306,35 @@ object ShareMigoIcons {
         )
     }
 
+    val SimplifyDebts: ImageVector by lazy {
+        buildStrokeIcon(
+            "SimplifyDebts",
+            "M8.5 6a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z",
+            "M20.5 6a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z",
+            "M14.5 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z",
+            "M8.5 6h7",
+            "M7.2 8.2L10.8 15.8",
+            "M16.8 8.2L13.2 15.8"
+        )
+    }
+
+    val LogOut: ImageVector by lazy {
+        buildStrokeIcon(
+            "LogOut",
+            "M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4",
+            "M16 17l5-5-5-5",
+            "M21 12H9"
+        )
+    }
+
+    val Equals: ImageVector by lazy {
+        buildStrokeIcon(
+            "Equals",
+            "M5 9h14",
+            "M5 15h14"
+        )
+    }
+
     val Octopus: ImageVector by lazy {
         val builder = ImageVector.Builder(
             name = "Octopus",

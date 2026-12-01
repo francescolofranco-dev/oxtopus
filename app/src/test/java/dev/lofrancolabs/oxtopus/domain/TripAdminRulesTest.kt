@@ -102,4 +102,43 @@ class TripAdminRulesTest {
         val result = TripAdminRules.checkCanRemoveMember(sofia, detail)
         assertTrue(result is MemberRemovalCheck.Blocked)
     }
+
+    @Test
+    fun checkCanLeaveTrip_blocksSoloTrip() {
+        val detail = buildDetail(members = listOf(self), balances = mapOf(self.id to 0L))
+        assertTrue(TripAdminRules.checkCanLeaveTrip(detail) is TripActionCheck.Blocked)
+    }
+
+    @Test
+    fun checkCanLeaveTrip_blocksPositiveAndNegativeUnsettledBalances() {
+        val positiveDetail = buildDetail(balances = mapOf(self.id to 1500L, sofia.id to -1500L))
+        assertTrue(TripAdminRules.checkCanLeaveTrip(positiveDetail) is TripActionCheck.Blocked)
+
+        val negativeDetail = buildDetail(balances = mapOf(self.id to -1500L, sofia.id to 1500L))
+        assertTrue(TripAdminRules.checkCanLeaveTrip(negativeDetail) is TripActionCheck.Blocked)
+    }
+
+    @Test
+    fun checkCanLeaveTrip_allowsSettledMultiMemberTrip() {
+        val detail = buildDetail(balances = mapOf(self.id to 0L, sofia.id to -500L, liam.id to 500L))
+        assertEquals(TripActionCheck.Allowed, TripAdminRules.checkCanLeaveTrip(detail))
+    }
+
+    @Test
+    fun checkCanDeleteTrip_allowsSoloAndBlocksMultiMember() {
+        val soloDetail = buildDetail(members = listOf(self))
+        assertEquals(TripActionCheck.Allowed, TripAdminRules.checkCanDeleteTrip(soloDetail))
+
+        val multiDetail = buildDetail(members = listOf(self, sofia))
+        assertTrue(TripAdminRules.checkCanDeleteTrip(multiDetail) is TripActionCheck.Blocked)
+    }
+
+    @Test
+    fun splitType_fromNameParsesCaseInsensitivelyWithEqualFallback() {
+        assertEquals(SplitType.EQUAL, SplitType.fromName("equal"))
+        assertEquals(SplitType.EXACT, SplitType.fromName("EXACT"))
+        assertEquals(SplitType.PERCENT, SplitType.fromName("Percent"))
+        assertEquals(SplitType.SHARES, SplitType.fromName("shares"))
+        assertEquals(SplitType.EQUAL, SplitType.fromName("unknown"))
+    }
 }

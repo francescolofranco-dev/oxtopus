@@ -43,6 +43,7 @@ import dev.lofrancolabs.oxtopus.BuildConfig
 import dev.lofrancolabs.oxtopus.data.PhotoStorageHelper
 import dev.lofrancolabs.oxtopus.model.GroupThemeColor
 import dev.lofrancolabs.oxtopus.model.ShareMigoUiState
+import dev.lofrancolabs.oxtopus.model.SplitType
 import dev.lofrancolabs.oxtopus.model.ThemeMode
 import dev.lofrancolabs.oxtopus.ui.components.CardListContainer
 import dev.lofrancolabs.oxtopus.ui.components.CardRowDivider
@@ -61,6 +62,7 @@ fun ProfileScreen(
     onUpdateName: (String) -> Unit,
     onUpdateAvatarPhoto: (String?) -> Unit,
     onUpdateTheme: (ThemeMode) -> Unit,
+    onUpdateDefaultSplit: (SplitType) -> Unit,
     onToggleSimplifyDebts: (Boolean) -> Unit,
     onOpenSelfProfile: () -> Unit,
     modifier: Modifier = Modifier
@@ -72,6 +74,7 @@ fun ProfileScreen(
 
     var showNameDialog by remember { mutableStateOf(false) }
     var showThemeDialog by remember { mutableStateOf(false) }
+    var showDefaultSplitDialog by remember { mutableStateOf(false) }
     var showRemovePhotoConfirmDialog by remember { mutableStateOf(false) }
     var pendingCropUri by remember { mutableStateOf<Uri?>(null) }
 
@@ -161,6 +164,13 @@ fun ProfileScreen(
                 subtitle = prefs.themeMode.label,
                 trailingText = "Change",
                 onClick = { showThemeDialog = true }
+            )
+            CardRowDivider()
+            PreferenceRow(
+                title = "Default split",
+                subtitle = prefs.defaultSplitType.defaultSummary,
+                trailingText = "Change",
+                onClick = { showDefaultSplitDialog = true }
             )
             CardRowDivider()
             Row(
@@ -294,6 +304,72 @@ fun ProfileScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showThemeDialog = false }) {
+                    Text("Close", color = c.muted)
+                }
+            }
+        )
+    }
+
+    if (showDefaultSplitDialog) {
+        AlertDialog(
+            onDismissRequest = { showDefaultSplitDialog = false },
+            containerColor = c.card,
+            title = { Text("Default split", color = c.ink, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "New expenses you add will default to this setting. This is a personal preference, not trip-wide.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.muted
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    SplitType.entries.forEach { mode ->
+                        val selected = mode == prefs.defaultSplitType
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    onUpdateDefaultSplit(mode)
+                                    showDefaultSplitDialog = false
+                                },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (selected) c.mint else c.bg,
+                            border = BorderStroke(1.dp, if (selected) c.primary else c.line)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = mode.defaultSummary,
+                                        color = c.ink,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 14.sp
+                                    )
+                                    Text(
+                                        text = mode.defaultDescription,
+                                        color = c.muted,
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                                if (selected) {
+                                    Icon(
+                                        imageVector = ShareMigoIcons.Check,
+                                        contentDescription = null,
+                                        tint = c.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showDefaultSplitDialog = false }) {
                     Text("Close", color = c.muted)
                 }
             }

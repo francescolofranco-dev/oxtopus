@@ -121,7 +121,8 @@ data class UserPreferencesEntity(
     val currencyCode: String = "EUR",
     val themeMode: String = "LIGHT",
     val simplifyDebts: Boolean = true,
-    val avatarPhotoPath: String? = null
+    val avatarPhotoPath: String? = null,
+    val defaultSplitType: String = "EQUAL"
 )
 
 data class GroupWithMembersRelation(
