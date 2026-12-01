@@ -114,4 +114,48 @@ class CropGeometryTest {
         assertTrue(clamped.left + clamped.width <= 1000)
         assertTrue(clamped.top + clamped.height <= 1000)
     }
+
+    @Test
+    fun computeAspectCropRect_portraitImageOnWideBanner_cropsCenteredBand() {
+        val rect = CropGeometry.computeAspectCropRect(
+            bitmapWidth = 1000,
+            bitmapHeight = 2000,
+            viewportWidthPx = 800f,
+            viewportHeightPx = 500f,
+            zoom = 1f,
+            offsetX = 0f,
+            offsetY = 0f
+        )
+        assertEquals(CropRectPx(left = 0, top = 688, width = 1000, height = 625), rect)
+    }
+
+    @Test
+    fun computeAspectCropRect_wideImageAndClampedPan_cropsSafelyWithinBounds() {
+        val wideCentered = CropGeometry.computeAspectCropRect(
+            bitmapWidth = 2000,
+            bitmapHeight = 800,
+            viewportWidthPx = 800f,
+            viewportHeightPx = 500f,
+            zoom = 1f,
+            offsetX = 0f,
+            offsetY = 0f
+        )
+        assertEquals(CropRectPx(left = 360, top = 0, width = 1280, height = 800), wideCentered)
+
+        val pannedZoomed = CropGeometry.computeAspectCropRect(
+            bitmapWidth = 1600,
+            bitmapHeight = 1000,
+            viewportWidthPx = 800f,
+            viewportHeightPx = 500f,
+            zoom = 2f,
+            offsetX = 10_000f,
+            offsetY = -10_000f
+        )
+        assertTrue(pannedZoomed.left >= 0)
+        assertTrue(pannedZoomed.top >= 0)
+        assertTrue(pannedZoomed.left + pannedZoomed.width <= 1600)
+        assertTrue(pannedZoomed.top + pannedZoomed.height <= 1000)
+        assertEquals(800, pannedZoomed.width)
+        assertEquals(500, pannedZoomed.height)
+    }
 }

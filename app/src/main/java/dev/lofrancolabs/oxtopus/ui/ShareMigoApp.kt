@@ -6,17 +6,25 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -25,8 +33,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.lofrancolabs.oxtopus.data.PhotoStorageHelper
@@ -50,6 +61,7 @@ import dev.lofrancolabs.oxtopus.ui.dialogs.PhotoCropAndPreviewDialog
 import dev.lofrancolabs.oxtopus.ui.dialogs.PhotoCropShape
 import dev.lofrancolabs.oxtopus.ui.dialogs.SettleUpDialog
 import dev.lofrancolabs.oxtopus.ui.dialogs.ShareGroupLinkDialog
+import dev.lofrancolabs.oxtopus.ui.icons.ShareMigoIcons
 import dev.lofrancolabs.oxtopus.ui.screens.HomeScreen
 import dev.lofrancolabs.oxtopus.ui.screens.ProfileScreen
 import dev.lofrancolabs.oxtopus.ui.screens.TripDetailScreen
@@ -141,7 +153,12 @@ fun ShareMigoApp(
         }
 
         val homeScrollState = rememberScrollState()
+        val tripScrollState = rememberScrollState()
         val settingsScrollState = rememberScrollState()
+
+        LaunchedEffect(selectedTripId) {
+            tripScrollState.scrollTo(0)
+        }
 
         Scaffold(
             containerColor = c.bg,
@@ -157,9 +174,10 @@ fun ShareMigoApp(
                 )
             }
         ) { innerPadding ->
-            val activeScroll = when (currentTab) {
-                MainTab.HOME -> homeScrollState
-                MainTab.SETTINGS -> settingsScrollState
+            val selectedDetail = if (currentTab == MainTab.HOME) {
+                selectedTripId?.let { uiState.groupDetails[it] }
+            } else {
+                null
             }
 
             Box(
@@ -169,81 +187,124 @@ fun ShareMigoApp(
                     .padding(bottom = innerPadding.calculateBottomPadding()),
                 contentAlignment = Alignment.TopCenter
             ) {
-                Column(
-                    modifier = Modifier
-                        .widthIn(max = 520.dp)
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .verticalScroll(activeScroll)
-                        .padding(horizontal = 22.dp, vertical = 22.dp)
-                ) {
-                    TopBrandBar(
-                        initials = currentUser.initials,
-                        avatarPhotoPath = uiState.preferences.avatarPhotoPath,
-                        onAvatarClick = { viewingProfileTarget = currentUser to selectedTripId }
-                    )
-
-                    when (currentTab) {
-                        MainTab.HOME -> {
-                            val selectedDetail = selectedTripId?.let { uiState.groupDetails[it] }
-                            if (selectedDetail != null) {
-                                TripDetailScreen(
-                                    detail = selectedDetail,
-                                    onBack = { selectedTripId = null },
-                                    onAddExpense = {
-                                        editingExpense = null
-                                        expenseInitialGroupId = selectedDetail.summary.id
-                                        showExpenseDialog = true
-                                    },
-                                    onShareTrip = {
-                                        shareTripPayload = viewModel.generateSharePayload(selectedDetail.summary.id)
-                                    },
-                                    onOpenTripOptions = {
-                                        optionsTrip = selectedDetail.summary
-                                    },
-                                    onSettleTransfer = { transfer ->
-                                        settleInitialGroupId = selectedDetail.summary.id
-                                        settleInitialTransfer = transfer
-                                        showSettleDialog = true
-                                    },
-                                    onClickActivity = { selectedActivityDetail = it },
-                                    onClickMember = { member ->
-                                        viewingProfileTarget = member to selectedDetail.summary.id
-                                    }
-                                )
-                            } else {
-                                HomeScreen(
-                                    uiState = uiState,
-                                    onOpenTrip = { tripId -> selectedTripId = tripId },
-                                    onAddExpenseInTrip = { tripId ->
-                                        selectedTripId = tripId
-                                        editingExpense = null
-                                        expenseInitialGroupId = tripId
-                                        showExpenseDialog = true
-                                    },
-                                    onShareTrip = { tripId ->
-                                        shareTripPayload = viewModel.generateSharePayload(tripId)
-                                    },
-                                    onNewTrip = {
-                                        showGroupDialog = true
-                                    },
-                                    onJoinByLink = {
-                                        joinInitialPayload = null
-                                        joinInitialError = null
-                                        showJoinTripDialog = true
-                                    }
-                                )
+                if (selectedDetail != null) {
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = 560.dp)
+                            .fillMaxWidth()
+                            .verticalScroll(tripScrollState)
+                    ) {
+                        TripDetailScreen(
+                            detail = selectedDetail,
+                            onBack = { selectedTripId = null },
+                            onAddExpense = {
+                                editingExpense = null
+                                expenseInitialGroupId = selectedDetail.summary.id
+                                showExpenseDialog = true
+                            },
+                            onShareTrip = {
+                                shareTripPayload = viewModel.generateSharePayload(selectedDetail.summary.id)
+                            },
+                            onOpenTripOptions = {
+                                optionsTrip = selectedDetail.summary
+                            },
+                            onSettleTransfer = { transfer ->
+                                settleInitialGroupId = selectedDetail.summary.id
+                                settleInitialTransfer = transfer
+                                showSettleDialog = true
+                            },
+                            onClickActivity = { selectedActivityDetail = it },
+                            onClickMember = { member ->
+                                viewingProfileTarget = member to selectedDetail.summary.id
                             }
-                        }
-
-                        MainTab.SETTINGS -> ProfileScreen(
-                            uiState = uiState,
-                            onUpdateName = viewModel::updateUserName,
-                            onUpdateAvatarPhoto = viewModel::updateAvatarPhoto,
-                            onUpdateTheme = viewModel::updateThemeMode,
-                            onToggleSimplifyDebts = viewModel::updateSimplifyDebts,
-                            onOpenSelfProfile = { viewingProfileTarget = currentUser to null }
                         )
+                    }
+
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 20.dp, bottom = 18.dp)
+                            .clip(RoundedCornerShape(28.dp))
+                            .clickable {
+                                editingExpense = null
+                                expenseInitialGroupId = selectedDetail.summary.id
+                                showExpenseDialog = true
+                            },
+                        shape = RoundedCornerShape(28.dp),
+                        color = c.primary,
+                        contentColor = c.onPrimary,
+                        shadowElevation = 6.dp
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = ShareMigoIcons.Receipt,
+                                contentDescription = null,
+                                tint = c.onPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = "Add expense",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = c.onPrimary
+                            )
+                        }
+                    }
+                } else {
+                    val activeScroll = when (currentTab) {
+                        MainTab.HOME -> homeScrollState
+                        MainTab.SETTINGS -> settingsScrollState
+                    }
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = 520.dp)
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .verticalScroll(activeScroll)
+                            .padding(horizontal = 22.dp, vertical = 22.dp)
+                    ) {
+                        TopBrandBar(
+                            initials = currentUser.initials,
+                            avatarPhotoPath = uiState.preferences.avatarPhotoPath,
+                            onAvatarClick = { viewingProfileTarget = currentUser to selectedTripId }
+                        )
+
+                        when (currentTab) {
+                            MainTab.HOME -> HomeScreen(
+                                uiState = uiState,
+                                onOpenTrip = { tripId -> selectedTripId = tripId },
+                                onAddExpenseInTrip = { tripId ->
+                                    selectedTripId = tripId
+                                    editingExpense = null
+                                    expenseInitialGroupId = tripId
+                                    showExpenseDialog = true
+                                },
+                                onShareTrip = { tripId ->
+                                    shareTripPayload = viewModel.generateSharePayload(tripId)
+                                },
+                                onNewTrip = {
+                                    showGroupDialog = true
+                                },
+                                onJoinByLink = {
+                                    joinInitialPayload = null
+                                    joinInitialError = null
+                                    showJoinTripDialog = true
+                                }
+                            )
+
+                            MainTab.SETTINGS -> ProfileScreen(
+                                uiState = uiState,
+                                onUpdateName = viewModel::updateUserName,
+                                onUpdateAvatarPhoto = viewModel::updateAvatarPhoto,
+                                onUpdateTheme = viewModel::updateThemeMode,
+                                onToggleSimplifyDebts = viewModel::updateSimplifyDebts,
+                                onOpenSelfProfile = { viewingProfileTarget = currentUser to null }
+                            )
+                        }
                     }
                 }
             }

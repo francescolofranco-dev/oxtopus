@@ -115,4 +115,91 @@ object CropGeometry {
             height = (bottomPx - topPx).coerceAtLeast(1)
         )
     }
+
+    fun baseAspectFitScale(
+        bitmapWidth: Int,
+        bitmapHeight: Int,
+        viewportWidthPx: Float,
+        viewportHeightPx: Float
+    ): Float {
+        if (bitmapWidth <= 0 || bitmapHeight <= 0 || viewportWidthPx <= 0f || viewportHeightPx <= 0f) {
+            return 1f
+        }
+        return max(
+            viewportWidthPx / bitmapWidth.toFloat(),
+            viewportHeightPx / bitmapHeight.toFloat()
+        )
+    }
+
+    fun clampAspectPanOffset(
+        offsetX: Float,
+        offsetY: Float,
+        bitmapWidth: Int,
+        bitmapHeight: Int,
+        viewportWidthPx: Float,
+        viewportHeightPx: Float,
+        zoom: Float
+    ): Pair<Float, Float> {
+        if (bitmapWidth <= 0 || bitmapHeight <= 0 || viewportWidthPx <= 0f || viewportHeightPx <= 0f) {
+            return 0f to 0f
+        }
+        val scale = baseAspectFitScale(
+            bitmapWidth,
+            bitmapHeight,
+            viewportWidthPx,
+            viewportHeightPx
+        ) * zoom.coerceAtLeast(1f)
+        val maxDx = max(0f, (bitmapWidth * scale - viewportWidthPx) / 2f)
+        val maxDy = max(0f, (bitmapHeight * scale - viewportHeightPx) / 2f)
+        return offsetX.coerceIn(-maxDx, maxDx) to offsetY.coerceIn(-maxDy, maxDy)
+    }
+
+    fun computeAspectCropRect(
+        bitmapWidth: Int,
+        bitmapHeight: Int,
+        viewportWidthPx: Float,
+        viewportHeightPx: Float,
+        zoom: Float,
+        offsetX: Float,
+        offsetY: Float
+    ): CropRectPx {
+        if (bitmapWidth <= 0 || bitmapHeight <= 0) return CropRectPx(0, 0, 1, 1)
+        if (viewportWidthPx <= 0f || viewportHeightPx <= 0f) {
+            return CropRectPx(0, 0, bitmapWidth, bitmapHeight)
+        }
+
+        val effectiveZoom = zoom.coerceAtLeast(1f)
+        val scale = baseAspectFitScale(
+            bitmapWidth,
+            bitmapHeight,
+            viewportWidthPx,
+            viewportHeightPx
+        ) * effectiveZoom
+        val (clampedX, clampedY) = clampAspectPanOffset(
+            offsetX = offsetX,
+            offsetY = offsetY,
+            bitmapWidth = bitmapWidth,
+            bitmapHeight = bitmapHeight,
+            viewportWidthPx = viewportWidthPx,
+            viewportHeightPx = viewportHeightPx,
+            zoom = effectiveZoom
+        )
+
+        val scaledW = bitmapWidth * scale
+        val scaledH = bitmapHeight * scale
+        val imgLeft = (viewportWidthPx - scaledW) / 2f + clampedX
+        val imgTop = (viewportHeightPx - scaledH) / 2f + clampedY
+
+        val rawLeft = (-imgLeft / scale).roundToInt().coerceIn(0, bitmapWidth - 1)
+        val rawTop = (-imgTop / scale).roundToInt().coerceIn(0, bitmapHeight - 1)
+        val cropWidth = (viewportWidthPx / scale).roundToInt().coerceIn(1, bitmapWidth - rawLeft)
+        val cropHeight = (viewportHeightPx / scale).roundToInt().coerceIn(1, bitmapHeight - rawTop)
+
+        return CropRectPx(
+            left = rawLeft,
+            top = rawTop,
+            width = cropWidth,
+            height = cropHeight
+        )
+    }
 }

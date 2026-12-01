@@ -157,6 +157,44 @@ object PhotoStorageHelper {
         return cropped
     }
 
+    fun createAspectCroppedBitmap(
+        rotatedBitmap: Bitmap,
+        viewportWidthPx: Float,
+        viewportHeightPx: Float,
+        zoom: Float,
+        offsetX: Float,
+        offsetY: Float,
+        maxOutputWidthPx: Int = 1440
+    ): Bitmap {
+        val rect = CropGeometry.computeAspectCropRect(
+            bitmapWidth = rotatedBitmap.width,
+            bitmapHeight = rotatedBitmap.height,
+            viewportWidthPx = viewportWidthPx,
+            viewportHeightPx = viewportHeightPx,
+            zoom = zoom,
+            offsetX = offsetX,
+            offsetY = offsetY
+        )
+        val cropped = Bitmap.createBitmap(
+            rotatedBitmap,
+            rect.left,
+            rect.top,
+            rect.width,
+            rect.height
+        )
+        if (cropped.width > maxOutputWidthPx) {
+            val ratio = maxOutputWidthPx.toFloat() / cropped.width.toFloat()
+            val targetW = maxOutputWidthPx
+            val targetH = (cropped.height * ratio).roundToInt().coerceAtLeast(1)
+            val scaled = Bitmap.createScaledBitmap(cropped, targetW, targetH, true)
+            if (scaled !== cropped) {
+                cropped.recycle()
+            }
+            return scaled
+        }
+        return cropped
+    }
+
     fun createTempCameraUri(context: Context): Uri? {
         return try {
             val dir = File(context.cacheDir, "camera_receipts").apply { mkdirs() }

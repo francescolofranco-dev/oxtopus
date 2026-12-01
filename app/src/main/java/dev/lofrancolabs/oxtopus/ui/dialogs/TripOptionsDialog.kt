@@ -48,13 +48,12 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import dev.lofrancolabs.oxtopus.data.PhotoStorageHelper
 import dev.lofrancolabs.oxtopus.domain.TripAdminRules
-import dev.lofrancolabs.oxtopus.domain.TripIconResolver
 import dev.lofrancolabs.oxtopus.domain.TripNameFormatter
 import dev.lofrancolabs.oxtopus.model.CurrencyOption
 import dev.lofrancolabs.oxtopus.model.GroupSummary
-import dev.lofrancolabs.oxtopus.ui.components.CategoryTile
 import dev.lofrancolabs.oxtopus.ui.components.ShareMigoButton
 import dev.lofrancolabs.oxtopus.ui.components.SoftPillBadge
+import dev.lofrancolabs.oxtopus.ui.components.TripCoverPickerCard
 import dev.lofrancolabs.oxtopus.ui.icons.ShareMigoIcons
 import dev.lofrancolabs.oxtopus.ui.theme.ShareMigoTheme
 
@@ -127,53 +126,25 @@ fun TripOptionsDialog(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Trip photo picker & preview tile
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    CategoryTile(
-                        iconKey = TripIconResolver.resolveFromName(tripName),
-                        colorTheme = trip.colorTheme,
-                        size = 56.dp,
-                        cornerRadius = 18.dp,
-                        iconSize = 26.dp,
-                        customPhotoPath = customPhotoPath
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "Trip photo",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = c.ink
+                TripCoverPickerCard(
+                    tripName = tripName,
+                    customPhotoPath = customPhotoPath,
+                    onPickPhoto = {
+                        photoPickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SoftPillBadge(
-                                text = if (customPhotoPath == null) "Add photo" else "Change photo",
-                                containerColor = c.mint,
-                                contentColor = c.primary,
-                                onClick = {
-                                    photoPickerLauncher.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                    )
-                                }
-                            )
-                            if (customPhotoPath != null) {
-                                SoftPillBadge(
-                                    text = "Remove",
-                                    containerColor = c.bg,
-                                    contentColor = c.debt,
-                                    onClick = {
-                                        if (customPhotoPath != initialPhotoPath) {
-                                            PhotoStorageHelper.deletePhotoIfInternal(context, customPhotoPath)
-                                        }
-                                        customPhotoPath = null
-                                    }
-                                )
+                    },
+                    onRemovePhoto = if (customPhotoPath != null) {
+                        {
+                            if (customPhotoPath != initialPhotoPath) {
+                                PhotoStorageHelper.deletePhotoIfInternal(context, customPhotoPath)
                             }
+                            customPhotoPath = null
                         }
+                    } else {
+                        null
                     }
-                }
+                )
 
                 Spacer(modifier = Modifier.height(14.dp))
 
@@ -445,8 +416,8 @@ fun TripOptionsDialog(
     pendingCropUri?.let { uri ->
         PhotoCropAndPreviewDialog(
             sourceUri = uri,
-            shape = PhotoCropShape.ROUNDED_SQUARE,
-            previewTitle = "Trip photo preview",
+            shape = PhotoCropShape.COVER_BANNER,
+            previewTitle = tripName.trim().ifEmpty { trip.name },
             filePrefix = "trip",
             onDismiss = { pendingCropUri = null },
             onPhotoSaved = { savedPath ->

@@ -1,6 +1,7 @@
 package dev.lofrancolabs.oxtopus.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -22,6 +24,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -37,6 +42,7 @@ import dev.lofrancolabs.oxtopus.ui.components.ScreenHeader
 import dev.lofrancolabs.oxtopus.ui.components.SectionHeader
 import dev.lofrancolabs.oxtopus.ui.components.ShareMigoButton
 import dev.lofrancolabs.oxtopus.ui.components.SoftPillBadge
+import dev.lofrancolabs.oxtopus.ui.components.rememberLocalPhotoBitmap
 import dev.lofrancolabs.oxtopus.ui.icons.ShareMigoIcons
 import dev.lofrancolabs.oxtopus.ui.theme.ShareMigoTheme
 
@@ -165,6 +171,7 @@ private fun OpenTripCard(
 ) {
     val c = ShareMigoTheme.colors
     val currency = trip.currency
+    val coverBitmap = rememberLocalPhotoBitmap(trip.customPhotoPath)
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -174,39 +181,106 @@ private fun OpenTripCard(
         color = c.card,
         border = BorderStroke(1.dp, c.line)
     ) {
-        Column(modifier = Modifier.padding(18.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                CategoryTile(
-                    iconKey = trip.icon,
-                    colorTheme = trip.colorTheme,
-                    customPhotoPath = trip.customPhotoPath,
-                    size = 46.dp
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = trip.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = c.ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+        Column(modifier = Modifier.fillMaxWidth()) {
+            if (coverBitmap != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(108.dp)
+                ) {
+                    Image(
+                        bitmap = coverBitmap,
+                        contentDescription = "${trip.name} cover",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
                     )
-                    Text(
-                        text = "${trip.members.size} ${if (trip.members.size == 1) "person" else "people"} · ${currency.code}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = c.muted
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.Black.copy(alpha = 0.14f),
+                                        Color.Black.copy(alpha = 0.72f)
+                                    )
+                                )
+                            )
                     )
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = trip.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${trip.members.size} ${if (trip.members.size == 1) "person" else "people"} · ${currency.code}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White.copy(alpha = 0.85f)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(Color.Black.copy(alpha = 0.45f))
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = if (trip.expenseCount == 0) "Open" else "${trip.expenseCount} entries",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White
+                            )
+                        }
+                    }
                 }
-                SoftPillBadge(
-                    text = if (trip.expenseCount == 0) "Open" else "${trip.expenseCount} entries",
-                    containerColor = c.mint,
-                    contentColor = c.primary
-                )
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Column(modifier = Modifier.padding(18.dp)) {
+                if (coverBitmap == null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        CategoryTile(
+                            iconKey = trip.icon,
+                            colorTheme = trip.colorTheme,
+                            customPhotoPath = null,
+                            size = 46.dp
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = trip.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = c.ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${trip.members.size} ${if (trip.members.size == 1) "person" else "people"} · ${currency.code}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = c.muted
+                            )
+                        }
+                        SoftPillBadge(
+                            text = if (trip.expenseCount == 0) "Open" else "${trip.expenseCount} entries",
+                            containerColor = c.mint,
+                            contentColor = c.primary
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                }
 
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -310,6 +384,7 @@ private fun OpenTripCard(
                     onClick = onInviteLink,
                     modifier = Modifier.weight(1f)
                 )
+            }
             }
         }
     }

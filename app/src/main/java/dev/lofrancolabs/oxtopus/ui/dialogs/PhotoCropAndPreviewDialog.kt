@@ -12,11 +12,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,6 +45,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.asImageBitmap
@@ -50,6 +53,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -70,7 +74,8 @@ import kotlin.math.roundToInt
 
 enum class PhotoCropShape {
     CIRCLE,
-    ROUNDED_SQUARE
+    ROUNDED_SQUARE,
+    COVER_BANNER
 }
 
 @Composable
@@ -104,20 +109,51 @@ fun PhotoCropAndPreviewDialog(
     var previewFullSquare by remember { mutableStateOf(false) }
     var isSaving by remember { mutableStateOf(false) }
     var saveError by remember { mutableStateOf<String?>(null) }
+    var bannerStageSizePx by remember { mutableStateOf(IntSize.Zero) }
+
+    val stageWidthPx = if (shape == PhotoCropShape.COVER_BANNER) {
+        if (bannerStageSizePx.width > 0) bannerStageSizePx.width.toFloat() else viewportPx
+    } else {
+        viewportPx
+    }
+    val stageHeightPx = if (shape == PhotoCropShape.COVER_BANNER) {
+        if (bannerStageSizePx.height > 0) bannerStageSizePx.height.toFloat() else viewportPx / 1.6f
+    } else {
+        viewportPx
+    }
 
     val rotatedBitmap = remember(baseBitmap, quarterTurns) {
         baseBitmap?.let { PhotoStorageHelper.rotateBitmapQuarterTurns(it, quarterTurns) }
     }
 
-    val previewBitmap = remember(rotatedBitmap, viewportPx, zoom, panOffset, isPreviewMode) {
+    val previewBitmap = remember(
+        rotatedBitmap,
+        stageWidthPx,
+        stageHeightPx,
+        zoom,
+        panOffset,
+        isPreviewMode,
+        shape
+    ) {
         if (isPreviewMode && rotatedBitmap != null) {
-            PhotoStorageHelper.createCroppedBitmap(
-                rotatedBitmap = rotatedBitmap,
-                viewportPx = viewportPx,
-                zoom = zoom,
-                offsetX = panOffset.x,
-                offsetY = panOffset.y
-            )
+            if (shape == PhotoCropShape.COVER_BANNER) {
+                PhotoStorageHelper.createAspectCroppedBitmap(
+                    rotatedBitmap = rotatedBitmap,
+                    viewportWidthPx = stageWidthPx,
+                    viewportHeightPx = stageHeightPx,
+                    zoom = zoom,
+                    offsetX = panOffset.x,
+                    offsetY = panOffset.y
+                )
+            } else {
+                PhotoStorageHelper.createCroppedBitmap(
+                    rotatedBitmap = rotatedBitmap,
+                    viewportPx = viewportPx,
+                    zoom = zoom,
+                    offsetX = panOffset.x,
+                    offsetY = panOffset.y
+                )
+            }
         } else {
             null
         }
@@ -141,7 +177,11 @@ fun PhotoCropAndPreviewDialog(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    text = if (shape == PhotoCropShape.CIRCLE) "Adjust profile photo" else "Adjust trip photo",
+                    text = when (shape) {
+                        PhotoCropShape.CIRCLE -> "Adjust profile photo"
+                        PhotoCropShape.ROUNDED_SQUARE -> "Adjust trip photo"
+                        PhotoCropShape.COVER_BANNER -> "Adjust trip background"
+                    },
                     style = MaterialTheme.typography.titleMedium,
                     color = c.ink,
                     modifier = Modifier.align(Alignment.Start)
@@ -207,21 +247,29 @@ fun PhotoCropAndPreviewDialog(
 
                         if (!isPreviewMode) {
                             val imageBitmap = remember(rotatedBitmap) { rotatedBitmap.asImageBitmap() }
+                            val stageModifier = if (shape == PhotoCropShape.COVER_BANNER) {
+                                Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(1.6f)
+                                    .onSizeChanged { bannerStageSizePx = it }
+                            } else {
+                                Modifier.size(stageSizeDp)
+                            }
 
                             Box(
-                                modifier = Modifier
-                                    .size(stageSizeDp)
+                                modifier = stageModifier
                                     .clip(RoundedCornerShape(20.dp))
                                     .background(Color.Black)
-                                    .pointerInput(rotatedBitmap) {
+                                    .pointerInput(rotatedBitmap, stageWidthPx, stageHeightPx) {
                                         detectTransformGestures { _, pan, gestureZoom, _ ->
                                             val nextZoom = (zoom * gestureZoom).coerceIn(1f, 4f)
-                                            val (clampedX, clampedY) = CropGeometry.clampPanOffset(
+                                            val (clampedX, clampedY) = CropGeometry.clampAspectPanOffset(
                                                 offsetX = panOffset.x + pan.x,
                                                 offsetY = panOffset.y + pan.y,
                                                 bitmapWidth = rotatedBitmap.width,
                                                 bitmapHeight = rotatedBitmap.height,
-                                                viewportPx = viewportPx,
+                                                viewportWidthPx = stageWidthPx,
+                                                viewportHeightPx = stageHeightPx,
                                                 zoom = nextZoom
                                             )
                                             zoom = nextZoom
@@ -230,23 +278,27 @@ fun PhotoCropAndPreviewDialog(
                                     }
                             ) {
                                 Canvas(modifier = Modifier.fillMaxSize()) {
-                                    val scale = CropGeometry.baseFitScale(
+                                    val w = size.width
+                                    val h = size.height
+                                    val scale = CropGeometry.baseAspectFitScale(
                                         rotatedBitmap.width,
                                         rotatedBitmap.height,
-                                        viewportPx
+                                        w,
+                                        h
                                     ) * zoom
-                                    val (clampedX, clampedY) = CropGeometry.clampPanOffset(
+                                    val (clampedX, clampedY) = CropGeometry.clampAspectPanOffset(
                                         offsetX = panOffset.x,
                                         offsetY = panOffset.y,
                                         bitmapWidth = rotatedBitmap.width,
                                         bitmapHeight = rotatedBitmap.height,
-                                        viewportPx = viewportPx,
+                                        viewportWidthPx = w,
+                                        viewportHeightPx = h,
                                         zoom = zoom
                                     )
                                     val scaledW = rotatedBitmap.width * scale
                                     val scaledH = rotatedBitmap.height * scale
-                                    val imgLeft = (viewportPx - scaledW) / 2f + clampedX
-                                    val imgTop = (viewportPx - scaledH) / 2f + clampedY
+                                    val imgLeft = (w - scaledW) / 2f + clampedX
+                                    val imgTop = (h - scaledH) / 2f + clampedY
 
                                     drawImage(
                                         image = imageBitmap,
@@ -262,7 +314,7 @@ fun PhotoCropAndPreviewDialog(
                                         .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                                 ) {
                                     drawRect(Color.Black.copy(alpha = 0.56f))
-                                    val cornerPx = 28.dp.toPx()
+                                    val cornerPx = if (shape == PhotoCropShape.COVER_BANNER) 20.dp.toPx() else 28.dp.toPx()
                                     if (shape == PhotoCropShape.CIRCLE) {
                                         drawCircle(
                                             color = Color.Transparent,
@@ -363,12 +415,13 @@ fun PhotoCropAndPreviewDialog(
                                 Slider(
                                     value = zoom,
                                     onValueChange = { nextZoom ->
-                                        val (clampedX, clampedY) = CropGeometry.clampPanOffset(
+                                        val (clampedX, clampedY) = CropGeometry.clampAspectPanOffset(
                                             offsetX = panOffset.x,
                                             offsetY = panOffset.y,
                                             bitmapWidth = rotatedBitmap.width,
                                             bitmapHeight = rotatedBitmap.height,
-                                            viewportPx = viewportPx,
+                                            viewportWidthPx = stageWidthPx,
+                                            viewportHeightPx = stageHeightPx,
                                             zoom = nextZoom
                                         )
                                         zoom = nextZoom
@@ -384,95 +437,231 @@ fun PhotoCropAndPreviewDialog(
                             }
                         } else if (previewBitmap != null) {
                             val previewImageBitmap = remember(previewBitmap) { previewBitmap.asImageBitmap() }
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(20.dp),
-                                color = c.bg,
-                                border = BorderStroke(1.dp, c.line)
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(18.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                            if (shape == PhotoCropShape.COVER_BANNER) {
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = c.bg,
+                                    border = BorderStroke(1.dp, c.line)
                                 ) {
-                                    Text(
-                                        text = if (shape == PhotoCropShape.CIRCLE) {
-                                            "How others see your opened profile"
-                                        } else {
-                                            "How your trip photo appears"
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = c.muted
-                                    )
-
-                                    val largeShape = when {
-                                        shape == PhotoCropShape.CIRCLE && !previewFullSquare -> CircleShape
-                                        else -> RoundedCornerShape(24.dp)
-                                    }
-
-                                    Image(
-                                        bitmap = previewImageBitmap,
-                                        contentDescription = "Photo preview",
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .size(180.dp)
-                                            .clip(largeShape)
-                                    )
-
-                                    Text(
-                                        text = previewTitle,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = c.ink
-                                    )
-
-                                    if (shape == PhotoCropShape.CIRCLE) {
-                                        SoftPillBadge(
-                                            text = if (previewFullSquare) "View circle avatar" else "View expanded square",
-                                            containerColor = c.mint,
-                                            contentColor = c.primary,
-                                            onClick = { previewFullSquare = !previewFullSquare }
-                                        )
-                                    }
-
-                                    // Compact badge preview (header / trip list)
-                                    Surface(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = c.card,
-                                        border = BorderStroke(1.dp, c.line)
+                                    Column(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        Row(
-                                            modifier = Modifier.padding(12.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        Text(
+                                            text = "How your trip header will look",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = c.muted
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .aspectRatio(1.6f)
+                                                .clip(RoundedCornerShape(18.dp))
                                         ) {
                                             Image(
                                                 bitmap = previewImageBitmap,
-                                                contentDescription = null,
+                                                contentDescription = "Trip background preview",
                                                 contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                            Box(
                                                 modifier = Modifier
-                                                    .size(40.dp)
-                                                    .clip(
-                                                        if (shape == PhotoCropShape.CIRCLE) CircleShape
-                                                        else RoundedCornerShape(13.dp)
+                                                    .fillMaxSize()
+                                                    .background(
+                                                        Brush.verticalGradient(
+                                                            colors = listOf(
+                                                                Color.Black.copy(alpha = 0.18f),
+                                                                Color.Transparent,
+                                                                Color.Black.copy(alpha = 0.72f)
+                                                            )
+                                                        )
                                                     )
                                             )
-                                            Column {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(12.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(30.dp)
+                                                        .clip(CircleShape)
+                                                        .background(Color.Black.copy(alpha = 0.45f)),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        imageVector = ShareMigoIcons.ArrowLeft,
+                                                        contentDescription = null,
+                                                        tint = Color.White,
+                                                        modifier = Modifier.size(15.dp)
+                                                    )
+                                                }
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(30.dp)
+                                                        .clip(CircleShape)
+                                                        .background(Color.Black.copy(alpha = 0.45f)),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        imageVector = ShareMigoIcons.Settings,
+                                                        contentDescription = null,
+                                                        tint = Color.White,
+                                                        modifier = Modifier.size(15.dp)
+                                                    )
+                                                }
+                                            }
+                                            Column(
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomStart)
+                                                    .padding(14.dp),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
                                                 Text(
-                                                    text = previewTitle,
+                                                    text = previewTitle.ifBlank { "New Trip" },
+                                                    fontSize = 20.sp,
                                                     fontWeight = FontWeight.Bold,
-                                                    fontSize = 14.sp,
-                                                    color = c.ink
+                                                    color = Color.White
                                                 )
-                                                Text(
-                                                    text = if (shape == PhotoCropShape.CIRCLE) {
-                                                        "Header & trip member badge"
-                                                    } else {
-                                                        "Trip card icon"
-                                                    },
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = c.muted
+                                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .clip(RoundedCornerShape(50))
+                                                            .background(Color.Black.copy(alpha = 0.48f))
+                                                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = ShareMigoIcons.Calendar,
+                                                            contentDescription = null,
+                                                            tint = Color.White,
+                                                            modifier = Modifier.size(11.dp)
+                                                        )
+                                                        Text(
+                                                            text = "Trip dates",
+                                                            fontSize = 11.sp,
+                                                            color = Color.White
+                                                        )
+                                                    }
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .clip(RoundedCornerShape(50))
+                                                            .background(Color.Black.copy(alpha = 0.48f))
+                                                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = ShareMigoIcons.Users,
+                                                            contentDescription = null,
+                                                            tint = Color.White,
+                                                            modifier = Modifier.size(11.dp)
+                                                        )
+                                                        Text(
+                                                            text = "People",
+                                                            fontSize = 11.sp,
+                                                            color = Color.White
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = c.bg,
+                                    border = BorderStroke(1.dp, c.line)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(18.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Text(
+                                            text = if (shape == PhotoCropShape.CIRCLE) {
+                                                "How others see your opened profile"
+                                            } else {
+                                                "How your trip photo appears"
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = c.muted
+                                        )
+
+                                        val largeShape = when {
+                                            shape == PhotoCropShape.CIRCLE && !previewFullSquare -> CircleShape
+                                            else -> RoundedCornerShape(24.dp)
+                                        }
+
+                                        Image(
+                                            bitmap = previewImageBitmap,
+                                            contentDescription = "Photo preview",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .size(180.dp)
+                                                .clip(largeShape)
+                                        )
+
+                                        Text(
+                                            text = previewTitle,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = c.ink
+                                        )
+
+                                        if (shape == PhotoCropShape.CIRCLE) {
+                                            SoftPillBadge(
+                                                text = if (previewFullSquare) "View circle avatar" else "View expanded square",
+                                                containerColor = c.mint,
+                                                contentColor = c.primary,
+                                                onClick = { previewFullSquare = !previewFullSquare }
+                                            )
+                                        }
+
+                                        // Compact badge preview (header / trip list)
+                                        Surface(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = c.card,
+                                            border = BorderStroke(1.dp, c.line)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(12.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                            ) {
+                                                Image(
+                                                    bitmap = previewImageBitmap,
+                                                    contentDescription = null,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier
+                                                        .size(40.dp)
+                                                        .clip(
+                                                            if (shape == PhotoCropShape.CIRCLE) CircleShape
+                                                            else RoundedCornerShape(13.dp)
+                                                        )
                                                 )
+                                                Column {
+                                                    Text(
+                                                        text = previewTitle,
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 14.sp,
+                                                        color = c.ink
+                                                    )
+                                                    Text(
+                                                        text = if (shape == PhotoCropShape.CIRCLE) {
+                                                            "Header & trip member badge"
+                                                        } else {
+                                                            "Trip card icon"
+                                                        },
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = c.muted
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -516,13 +705,24 @@ fun PhotoCropAndPreviewDialog(
                                     isSaving = true
                                     saveError = null
                                     scope.launch {
-                                        val finalBitmap = previewBitmap ?: PhotoStorageHelper.createCroppedBitmap(
-                                            rotatedBitmap = rotatedBitmap,
-                                            viewportPx = viewportPx,
-                                            zoom = zoom,
-                                            offsetX = panOffset.x,
-                                            offsetY = panOffset.y
-                                        )
+                                        val finalBitmap = previewBitmap ?: if (shape == PhotoCropShape.COVER_BANNER) {
+                                            PhotoStorageHelper.createAspectCroppedBitmap(
+                                                rotatedBitmap = rotatedBitmap,
+                                                viewportWidthPx = stageWidthPx,
+                                                viewportHeightPx = stageHeightPx,
+                                                zoom = zoom,
+                                                offsetX = panOffset.x,
+                                                offsetY = panOffset.y
+                                            )
+                                        } else {
+                                            PhotoStorageHelper.createCroppedBitmap(
+                                                rotatedBitmap = rotatedBitmap,
+                                                viewportPx = viewportPx,
+                                                zoom = zoom,
+                                                offsetX = panOffset.x,
+                                                offsetY = panOffset.y
+                                            )
+                                        }
                                         val savedPath = PhotoStorageHelper.saveBitmapToInternalStorage(
                                             context = context,
                                             bitmap = finalBitmap,

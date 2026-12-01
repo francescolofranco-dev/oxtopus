@@ -163,7 +163,8 @@ data class GroupSummary(
     val owedToYouCents: Long = 0L,
     val youOweCents: Long = 0L,
     val totalSpentCents: Long = 0L,
-    val youPaidCents: Long = 0L
+    val youPaidCents: Long = 0L,
+    val dateRangeLabel: String = ""
 )
 
 data class GroupDetailUiModel(

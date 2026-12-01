@@ -13,6 +13,7 @@ import dev.lofrancolabs.oxtopus.domain.SharedExpensePayload
 import dev.lofrancolabs.oxtopus.domain.SharedMemberPayload
 import dev.lofrancolabs.oxtopus.domain.SharedSplitPayload
 import dev.lofrancolabs.oxtopus.domain.SharedTripPayload
+import dev.lofrancolabs.oxtopus.domain.TripDateFormatter
 import dev.lofrancolabs.oxtopus.model.ActivityItemUiModel
 import dev.lofrancolabs.oxtopus.model.CurrencyOption
 import dev.lofrancolabs.oxtopus.model.GroupDetailUiModel
@@ -203,6 +204,10 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
                 g.createdAtEpochMs,
                 groupActivities.maxOfOrNull { it.createdAtEpochMs } ?: 0L
             )
+            val dateRangeLabel = TripDateFormatter.formatTripDateRange(
+                createdAtEpochMs = g.createdAtEpochMs,
+                activityEpochs = groupActivities.map { it.createdAtEpochMs }
+            )
             val isSettled = BalanceCalculator.isGroupSettled(
                 expenseCount = expenseCount,
                 suggestedTransfers = groupTransfers,
@@ -229,7 +234,8 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
                 owedToYouCents = ledger.groupOwedToYouCents[g.id] ?: 0L,
                 youOweCents = ledger.groupYouOweCents[g.id] ?: 0L,
                 totalSpentCents = totalSpentCents,
-                youPaidCents = youPaidCents
+                youPaidCents = youPaidCents,
+                dateRangeLabel = dateRangeLabel
             )
         }.sortedWith(
             compareByDescending<GroupSummary> { it.latestActivityEpochMs }

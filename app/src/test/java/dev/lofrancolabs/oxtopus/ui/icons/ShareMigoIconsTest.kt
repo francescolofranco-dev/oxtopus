@@ -15,6 +15,7 @@ class ShareMigoIconsTest {
             ShareMigoIcons.RotateLeft,
             ShareMigoIcons.RotateRight,
             ShareMigoIcons.Eye,
+            ShareMigoIcons.Calendar,
             ShareMigoIcons.Link,
             ShareMigoIcons.Share,
             ShareMigoIcons.Trash,

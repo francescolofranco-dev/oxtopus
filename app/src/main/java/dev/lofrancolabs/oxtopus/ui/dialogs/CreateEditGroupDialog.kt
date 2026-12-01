@@ -42,14 +42,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import dev.lofrancolabs.oxtopus.data.PhotoStorageHelper
-import dev.lofrancolabs.oxtopus.domain.TripIconResolver
 import dev.lofrancolabs.oxtopus.domain.TripNameFormatter
 import dev.lofrancolabs.oxtopus.model.CurrencyOption
-import dev.lofrancolabs.oxtopus.model.GroupSummary
-import dev.lofrancolabs.oxtopus.model.GroupThemeColor
-import dev.lofrancolabs.oxtopus.ui.components.CategoryTile
 import dev.lofrancolabs.oxtopus.ui.components.ShareMigoButton
 import dev.lofrancolabs.oxtopus.ui.components.SoftPillBadge
+import dev.lofrancolabs.oxtopus.ui.components.TripCoverPickerCard
 import dev.lofrancolabs.oxtopus.ui.theme.ShareMigoTheme
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -70,8 +67,6 @@ fun CreateEditGroupDialog(
     var customPhotoPath by remember { mutableStateOf<String?>(null) }
     var pendingCropUri by remember { mutableStateOf<Uri?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-
-    val resolvedIcon = remember(tripName) { TripIconResolver.resolveFromName(tripName) }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -104,53 +99,24 @@ fun CreateEditGroupDialog(
                 )
                 Spacer(modifier = Modifier.height(14.dp))
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    CategoryTile(
-                        iconKey = resolvedIcon,
-                        colorTheme = GroupThemeColor.MINT,
-                        customPhotoPath = customPhotoPath,
-                        size = 56.dp,
-                        cornerRadius = 18.dp,
-                        iconSize = 26.dp
-                    )
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SoftPillBadge(
-                                text = if (customPhotoPath == null) "Upload photo" else "Change photo",
-                                containerColor = c.mint,
-                                contentColor = c.primary,
-                                onClick = {
-                                    photoPickerLauncher.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                    )
-                                }
-                            )
-                            if (customPhotoPath != null) {
-                                SoftPillBadge(
-                                    text = "Remove photo",
-                                    containerColor = c.bg,
-                                    contentColor = c.muted,
-                                    onClick = {
-                                        val oldPath = customPhotoPath
-                                        customPhotoPath = null
-                                        PhotoStorageHelper.deletePhotoIfInternal(context, oldPath)
-                                    }
-                                )
-                            }
-                        }
-                        Text(
-                            text = "Icon adapts automatically to your trip name, or upload a photo.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = c.muted
+                TripCoverPickerCard(
+                    tripName = tripName,
+                    customPhotoPath = customPhotoPath,
+                    onPickPhoto = {
+                        photoPickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                         )
+                    },
+                    onRemovePhoto = if (customPhotoPath != null) {
+                        {
+                            val oldPath = customPhotoPath
+                            customPhotoPath = null
+                            PhotoStorageHelper.deletePhotoIfInternal(context, oldPath)
+                        }
+                    } else {
+                        null
                     }
-                }
+                )
 
                 Spacer(modifier = Modifier.height(14.dp))
 
@@ -243,7 +209,7 @@ fun CreateEditGroupDialog(
     pendingCropUri?.let { uri ->
         PhotoCropAndPreviewDialog(
             sourceUri = uri,
-            shape = PhotoCropShape.ROUNDED_SQUARE,
+            shape = PhotoCropShape.COVER_BANNER,
             previewTitle = tripName.trim().ifEmpty { "New trip" },
             filePrefix = "trip",
             onDismiss = { pendingCropUri = null },
