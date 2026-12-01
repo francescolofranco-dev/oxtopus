@@ -71,6 +71,7 @@ fun MemberProfileDialog(
     var expandedPhoto by remember(member.avatarPhotoPath) { mutableStateOf(false) }
     var showEditNameDialog by remember { mutableStateOf(false) }
     var showRemoveConfirmDialog by remember { mutableStateOf(false) }
+    var showRemovePhotoConfirmDialog by remember { mutableStateOf(false) }
     var removalBlockedReason by remember { mutableStateOf<String?>(null) }
     val photoBitmap = rememberLocalPhotoBitmap(member.avatarPhotoPath)
     val memberTrips = remember(allTrips, member.id) {
@@ -175,7 +176,7 @@ fun MemberProfileDialog(
                                 text = "Remove photo",
                                 containerColor = c.bg,
                                 contentColor = c.muted,
-                                onClick = onRemoveSelfPhoto
+                                onClick = { showRemovePhotoConfirmDialog = true }
                             )
                         }
                     }
@@ -400,6 +401,34 @@ fun MemberProfileDialog(
             confirmButton = {
                 TextButton(onClick = { removalBlockedReason = null }) {
                     Text("OK", color = c.primary, fontWeight = FontWeight.Bold)
+                }
+            }
+        )
+    }
+
+    if (showRemovePhotoConfirmDialog && member.avatarPhotoPath != null && onRemoveSelfPhoto != null) {
+        AlertDialog(
+            onDismissRequest = { showRemovePhotoConfirmDialog = false },
+            containerColor = c.card,
+            title = { Text("Remove profile photo?", color = c.ink, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "Your profile will return to showing your initials.",
+                    color = c.muted
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showRemovePhotoConfirmDialog = false
+                        expandedPhoto = false
+                        onRemoveSelfPhoto()
+                    }
+                ) { Text("Remove", color = c.debt, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRemovePhotoConfirmDialog = false }) {
+                    Text("Cancel", color = c.muted)
                 }
             }
         )

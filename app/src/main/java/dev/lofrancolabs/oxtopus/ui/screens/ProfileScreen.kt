@@ -72,6 +72,7 @@ fun ProfileScreen(
 
     var showNameDialog by remember { mutableStateOf(false) }
     var showThemeDialog by remember { mutableStateOf(false) }
+    var showRemovePhotoConfirmDialog by remember { mutableStateOf(false) }
     var pendingCropUri by remember { mutableStateOf<Uri?>(null) }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
@@ -137,11 +138,7 @@ fun ProfileScreen(
                                 text = "Remove",
                                 containerColor = c.bg,
                                 contentColor = c.muted,
-                                onClick = {
-                                    val previousPath = prefs.avatarPhotoPath
-                                    onUpdateAvatarPhoto(null)
-                                    PhotoStorageHelper.deletePhotoIfInternal(context, previousPath)
-                                }
+                                onClick = { showRemovePhotoConfirmDialog = true }
                             )
                         }
                     }
@@ -298,6 +295,35 @@ fun ProfileScreen(
             confirmButton = {
                 TextButton(onClick = { showThemeDialog = false }) {
                     Text("Close", color = c.muted)
+                }
+            }
+        )
+    }
+
+    if (showRemovePhotoConfirmDialog && prefs.avatarPhotoPath != null) {
+        AlertDialog(
+            onDismissRequest = { showRemovePhotoConfirmDialog = false },
+            containerColor = c.card,
+            title = { Text("Remove profile photo?", color = c.ink, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "Your profile will return to showing your initials.",
+                    color = c.muted
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showRemovePhotoConfirmDialog = false
+                        val previousPath = prefs.avatarPhotoPath
+                        onUpdateAvatarPhoto(null)
+                        PhotoStorageHelper.deletePhotoIfInternal(context, previousPath)
+                    }
+                ) { Text("Remove", color = c.debt, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRemovePhotoConfirmDialog = false }) {
+                    Text("Cancel", color = c.muted)
                 }
             }
         )
