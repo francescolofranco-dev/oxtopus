@@ -60,6 +60,7 @@ import dev.lofrancolabs.oxtopus.ui.dialogs.SettleUpDialog
 import dev.lofrancolabs.oxtopus.ui.dialogs.ShareGroupLinkDialog
 import dev.lofrancolabs.oxtopus.ui.icons.ShareMigoIcons
 import dev.lofrancolabs.oxtopus.ui.screens.AddEditExpenseScreen
+import dev.lofrancolabs.oxtopus.ui.screens.EditTripScreen
 import dev.lofrancolabs.oxtopus.ui.screens.HomeScreen
 import dev.lofrancolabs.oxtopus.ui.screens.ProfileScreen
 import dev.lofrancolabs.oxtopus.ui.screens.TripDetailScreen
@@ -77,6 +78,7 @@ fun ShareMigoApp(
     var currentTab by remember { mutableStateOf(MainTab.HOME) }
     var selectedTripId by remember { mutableStateOf<Long?>(null) }
     var showTripSettings by remember { mutableStateOf(false) }
+    var showEditTripScreen by remember { mutableStateOf(false) }
 
     var showExpenseScreen by remember { mutableStateOf(false) }
     var expenseInitialGroupId by remember { mutableStateOf<Long?>(null) }
@@ -84,6 +86,7 @@ fun ShareMigoApp(
 
     val isDarkHeroScreen = uiState.isLoaded &&
         !showExpenseScreen &&
+        !showEditTripScreen &&
         currentTab == MainTab.HOME &&
         selectedTripId != null &&
         !showTripSettings &&
@@ -136,12 +139,13 @@ fun ShareMigoApp(
         }
 
         BackHandler(
-            enabled = !showExpenseScreen && (showTripSettings || selectedTripId != null || currentTab != MainTab.HOME)
+            enabled = !showExpenseScreen && !showEditTripScreen && (showTripSettings || selectedTripId != null || currentTab != MainTab.HOME)
         ) {
             when {
                 currentTab == MainTab.HOME && showTripSettings -> showTripSettings = false
                 currentTab == MainTab.HOME && selectedTripId != null -> selectedTripId = null
                 else -> {
+                    showEditTripScreen = false
                     showTripSettings = false
                     currentTab = MainTab.HOME
                 }
@@ -172,6 +176,7 @@ fun ShareMigoApp(
         val settingsScrollState = rememberScrollState()
 
         LaunchedEffect(selectedTripId) {
+            showEditTripScreen = false
             showTripSettings = false
             tripScrollState.scrollTo(0)
         }
@@ -190,6 +195,7 @@ fun ShareMigoApp(
                     currentTab = currentTab,
                     onSelectTab = { tab ->
                         if (tab == MainTab.HOME) {
+                            showEditTripScreen = false
                             showTripSettings = false
                             selectedTripId = null
                         }
@@ -221,15 +227,7 @@ fun ShareMigoApp(
                         TripSettingsScreen(
                             detail = selectedDetail,
                             onBack = { showTripSettings = false },
-                            onSaveTripDetails = { name, currency, customPhotoPath ->
-                                viewModel.saveGroup(
-                                    groupId = selectedDetail.summary.id,
-                                    name = name,
-                                    currency = currency,
-                                    simplifyDebts = selectedDetail.summary.simplifyDebts,
-                                    customPhotoPath = customPhotoPath
-                                )
-                            },
+                            onEditTripDetails = { showEditTripScreen = true },
                             onInviteViaLink = {
                                 shareTripPayload = viewModel.generateSharePayload(selectedDetail.summary.id)
                             },
@@ -244,11 +242,13 @@ fun ShareMigoApp(
                             },
                             onLeaveTrip = {
                                 viewModel.leaveGroup(selectedDetail.summary.id)
+                                showEditTripScreen = false
                                 showTripSettings = false
                                 selectedTripId = null
                             },
                             onDeleteTrip = {
                                 viewModel.deleteGroup(selectedDetail.summary.id)
+                                showEditTripScreen = false
                                 showTripSettings = false
                                 selectedTripId = null
                             }
@@ -438,6 +438,24 @@ fun ShareMigoApp(
                     )
                     showExpenseScreen = false
                     editingExpense = null
+                }
+            )
+        }
+
+        val targetEditTrip = selectedTripId?.let { uiState.groupDetails[it]?.summary }
+        if (showEditTripScreen && targetEditTrip != null) {
+            EditTripScreen(
+                trip = targetEditTrip,
+                onDismiss = { showEditTripScreen = false },
+                onSave = { name, currency, customPhotoPath ->
+                    viewModel.saveGroup(
+                        groupId = targetEditTrip.id,
+                        name = name,
+                        currency = currency,
+                        simplifyDebts = targetEditTrip.simplifyDebts,
+                        customPhotoPath = customPhotoPath
+                    )
+                    showEditTripScreen = false
                 }
             )
         }

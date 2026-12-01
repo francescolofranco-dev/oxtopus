@@ -43,12 +43,10 @@ import androidx.compose.ui.unit.sp
 import dev.lofrancolabs.oxtopus.domain.CurrencyFormatter
 import dev.lofrancolabs.oxtopus.domain.TripActionCheck
 import dev.lofrancolabs.oxtopus.domain.TripAdminRules
-import dev.lofrancolabs.oxtopus.model.CurrencyOption
 import dev.lofrancolabs.oxtopus.model.GroupDetailUiModel
 import dev.lofrancolabs.oxtopus.model.Member
 import dev.lofrancolabs.oxtopus.ui.components.CategoryTile
 import dev.lofrancolabs.oxtopus.ui.components.MemberAvatar
-import dev.lofrancolabs.oxtopus.ui.dialogs.EditTripDetailsDialog
 import dev.lofrancolabs.oxtopus.ui.icons.ShareMigoIcons
 import dev.lofrancolabs.oxtopus.ui.theme.ShareMigoTheme
 
@@ -56,7 +54,7 @@ import dev.lofrancolabs.oxtopus.ui.theme.ShareMigoTheme
 fun TripSettingsScreen(
     detail: GroupDetailUiModel,
     onBack: () -> Unit,
-    onSaveTripDetails: (name: String, currency: CurrencyOption, customPhotoPath: String?) -> Unit,
+    onEditTripDetails: () -> Unit,
     onInviteViaLink: () -> Unit,
     onClickMember: (Member) -> Unit,
     onToggleSimplifyDebts: (Boolean) -> Unit,
@@ -69,7 +67,6 @@ fun TripSettingsScreen(
     val trip = detail.summary
     val currency = trip.currency
 
-    var showEditDetailsDialog by remember { mutableStateOf(false) }
     var showLearnMoreDialog by remember { mutableStateOf(false) }
     var showSwitchIdentityDialog by remember { mutableStateOf(false) }
     var showLeaveConfirmDialog by remember { mutableStateOf(false) }
@@ -132,7 +129,7 @@ fun TripSettingsScreen(
                 .fillMaxWidth()
                 .padding(horizontal = 18.dp, vertical = 6.dp)
                 .clip(RoundedCornerShape(16.dp))
-                .clickable { showEditDetailsDialog = true },
+                .clickable(onClick = onEditTripDetails),
             shape = RoundedCornerShape(16.dp),
             color = c.card,
             border = BorderStroke(1.dp, c.line)
@@ -388,17 +385,6 @@ fun TripSettingsScreen(
                     is TripActionCheck.Allowed -> showDeleteConfirmDialog = true
                     is TripActionCheck.Blocked -> blockedNotice = "Cannot delete trip" to check.reason
                 }
-            }
-        )
-    }
-
-    if (showEditDetailsDialog) {
-        EditTripDetailsDialog(
-            trip = trip,
-            onDismiss = { showEditDetailsDialog = false },
-            onSave = { name, updatedCurrency, customPhotoPath ->
-                showEditDetailsDialog = false
-                onSaveTripDetails(name, updatedCurrency, customPhotoPath)
             }
         )
     }
