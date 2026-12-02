@@ -23,7 +23,7 @@ All **App content** declarations are completed (0 needing attention):
 - Privacy policy linked to `https://lofrancolabs.dev/privacy.html`.
 - App access: all functionality available without login, account creation, or special access.
 - No ads, no advertising ID, no government affiliation, no financial or health features.
-- Data safety: no user data collected or shared.
+- Data safety: encrypted in transit, no data shared with third parties, deletion URL `https://lofrancolabs.dev/privacy.html`; collects only app-functionality data (Anonymous User ID [required], optional Name, optional Email address, optional Photos, optional Device/FCM ID).
 - IARC content rating completed (PEGI 3 / ESRB Everyone / All ages).
 - **Internal testing testers**: `Internal - Owner` list (`lofranco.francesco@gmail.com`).
 
