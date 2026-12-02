@@ -62,7 +62,7 @@ import dev.lofrancolabs.oxtopus.ui.screens.AddEditExpenseScreen
 import dev.lofrancolabs.oxtopus.ui.screens.EditTripScreen
 import dev.lofrancolabs.oxtopus.ui.screens.HomeScreen
 import dev.lofrancolabs.oxtopus.ui.screens.MemberProfileScreen
-import dev.lofrancolabs.oxtopus.ui.screens.ProfileScreen
+import dev.lofrancolabs.oxtopus.ui.screens.SettingsScreen
 import dev.lofrancolabs.oxtopus.ui.screens.TripDetailScreen
 import dev.lofrancolabs.oxtopus.ui.screens.TripSettingsScreen
 import dev.lofrancolabs.oxtopus.ui.theme.ShareMigoTheme
@@ -389,16 +389,13 @@ fun ShareMigoApp(
                                 }
                             )
 
-                            MainTab.SETTINGS -> ProfileScreen(
+                            MainTab.SETTINGS -> SettingsScreen(
                                 uiState = uiState,
-                                onUpdateName = viewModel::updateUserName,
-                                onUpdateAvatarPhoto = viewModel::updateAvatarPhoto,
                                 onUpdateTheme = viewModel::updateThemeMode,
                                 onUpdateDefaultSplit = viewModel::updateDefaultSplitType,
                                 onToggleSimplifyDebts = viewModel::updateSimplifyDebts,
                                 onTogglePushNotifications = viewModel::updatePushNotificationsEnabled,
-                                onToggleEmailNotifications = viewModel::updateEmailNotificationsEnabled,
-                                onOpenSelfProfile = { viewingProfileTarget = currentUser to null }
+                                onToggleEmailNotifications = viewModel::updateEmailNotificationsEnabled
                             )
                         }
                     }
