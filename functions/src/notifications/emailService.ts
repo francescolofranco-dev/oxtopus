@@ -32,7 +32,7 @@ export async function sendTripEmails(
   }
 
   const apiKey = config.apiKey?.trim();
-  if (!apiKey && !resendClient) {
+  if ((!apiKey || apiKey.toLowerCase() === "unconfigured") && !resendClient) {
     logger.warn("RESEND_API_KEY is not configured; skipping email notifications", {
       eventType: payload.eventType,
       shareToken: payload.shareToken,

@@ -58,13 +58,20 @@ describe("pushService & emailService", () => {
     expect(updateMock).toHaveBeenCalledTimes(1);
   });
 
-  it("skips Resend gracefully when apiKey is missing and sends when provided", async () => {
+  it("skips Resend gracefully when apiKey is missing or unconfigured and sends when provided", async () => {
     const skipped = await sendTripEmails(
       basePayload,
       [{ uid: "u2", email: "elena@example.com", displayName: "Elena" }],
       { apiKey: "", fromEmail: "Oxtopus <notifications@lofrancolabs.dev>", appBaseUrl: "https://lofrancolabs.dev" }
     );
     expect(skipped).toEqual({ sent: 0, failed: 0 });
+
+    const skippedPlaceholder = await sendTripEmails(
+      basePayload,
+      [{ uid: "u2", email: "elena@example.com", displayName: "Elena" }],
+      { apiKey: "unconfigured", fromEmail: "Oxtopus <notifications@lofrancolabs.dev>", appBaseUrl: "https://lofrancolabs.dev" }
+    );
+    expect(skippedPlaceholder).toEqual({ sent: 0, failed: 0 });
 
     const sendMock = vi.fn().mockResolvedValue({ data: { id: "em_1" }, error: null });
     const sent = await sendTripEmails(
