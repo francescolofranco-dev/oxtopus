@@ -1,0 +1,77 @@
+name: Oxtopus
+options:
+  bundleIdPrefix: dev.lofrancolabs
+  deploymentTarget:
+    iOS: "17.0"
+  xcodeVersion: "16.0"
+  createIntermediateGroups: true
+
+packages:
+  OxtopusCore:
+    path: OxtopusCore
+  Firebase:
+    url: https://github.com/firebase/firebase-ios-sdk
+    from: "11.0.0"
+
+settings:
+  base:
+    SWIFT_VERSION: "5.10"
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    SUPPORTS_MACCATALYST: false
+    MARKETING_VERSION: "1.0.1"
+    CURRENT_PROJECT_VERSION: "1"
+
+targets:
+  Oxtopus:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: Oxtopus
+        excludes:
+          - "Resources/Info.plist"
+          - "GoogleService-Info.plist"
+          - "Oxtopus.entitlements"
+    resources:
+      - path: Oxtopus/Resources/Assets.xcassets
+      - path: Oxtopus/Resources/PrivacyInfo.xcprivacy
+    entitlements:
+      path: Oxtopus/Oxtopus.entitlements
+    info:
+      path: Oxtopus/Resources/Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.lofrancolabs.oxtopus
+        PRODUCT_NAME: Oxtopus
+        INFOPLIST_FILE: Oxtopus/Resources/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Oxtopus/Oxtopus.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        CODE_SIGN_STYLE: Automatic
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+    postCompileScripts:
+      - name: Copy GoogleService-Info.plist if present
+        script: |
+          PLIST_SRC="${SRCROOT}/Oxtopus/GoogleService-Info.plist"
+          PLIST_DST="${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/GoogleService-Info.plist"
+          if [ -f "$PLIST_SRC" ]; then
+            cp "$PLIST_SRC" "$PLIST_DST"
+          fi
+    dependencies:
+      - package: OxtopusCore
+        product: OxtopusCore
+      - package: Firebase
+        product: FirebaseCore
+      - package: Firebase
+        product: FirebaseAuth
+      - package: Firebase
+        product: FirebaseFirestore
+      - package: Firebase
+        product: FirebaseFunctions
+      - package: Firebase
+        product: FirebaseMessaging
+      - package: Firebase
+        product: FirebaseStorage
+    scheme:
+      testTargets: []

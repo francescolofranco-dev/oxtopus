@@ -1,0 +1,261 @@
+import OxtopusCore
+import SwiftUI
+import UIKit
+import UserNotifications
+
+struct SettingsView: View {
+    @Environment(\.oxtopusColors) private var c
+    @Environment(\.openURL) private var openURL
+    let uiState: OxtopusUiState
+    let onUpdateTheme: (ThemeMode) -> Void
+    let onUpdateDefaultSplit: (SplitType) -> Void
+    let onToggleSimplifyDebts: (Bool) -> Void
+    let onTogglePushNotifications: (Bool) -> Void
+    let onToggleEmailNotifications: (Bool) -> Void
+
+    @State private var showThemeDialog = false
+    @State private var showDefaultSplitDialog = false
+
+    private var appVersion: String {
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0"
+    }
+
+    var body: some View {
+        let prefs = uiState.preferences
+
+        VStack(alignment: .leading, spacing: 0) {
+            ScreenHeader(
+                eyebrow: "Preferences",
+                title: "Settings",
+                subtitle: "Personalize your trip defaults and preferences."
+            )
+
+            SectionHeader(title: "General")
+
+            CardListContainer {
+                preferenceRow(title: "Appearance", subtitle: prefs.themeMode.label, trailing: "Change") {
+                    showThemeDialog = true
+                }
+                Divider().overlay(c.line)
+                preferenceRow(title: "Default split", subtitle: prefs.defaultSplitType.defaultSummary, trailing: "Change") {
+                    showDefaultSplitDialog = true
+                }
+                Divider().overlay(c.line)
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Simplify trip debts (default)")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(c.ink)
+                        Text("Enabled by default for newly created trips — can be overridden per trip")
+                            .font(.system(size: 12))
+                            .foregroundStyle(c.muted)
+                    }
+                    Spacer()
+                    Toggle("", isOn: Binding(
+                        get: { prefs.simplifyDebts },
+                        set: { onToggleSimplifyDebts($0) }
+                    ))
+                    .labelsHidden()
+                    .tint(c.primary)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                Divider().overlay(c.line)
+                preferenceRow(title: "Privacy policy", subtitle: "lofrancolabs.dev/privacy.html", trailing: "Open") {
+                    if let url = URL(string: "https://lofrancolabs.dev/privacy.html") {
+                        openURL(url)
+                    }
+                }
+            }
+
+            SectionHeader(title: "Notifications")
+
+            CardListContainer {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Push notifications")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(c.ink)
+                        Text("Real-time alerts when someone adds an expense, settles up, or joins")
+                            .font(.system(size: 12))
+                            .foregroundStyle(c.muted)
+                    }
+                    Spacer()
+                    Toggle("", isOn: Binding(
+                        get: { prefs.pushNotificationsEnabled },
+                        set: { enabled in
+                            if enabled {
+                                Task {
+                                    let center = UNUserNotificationCenter.current()
+                                    let granted = (try? await center.requestAuthorization(options: [.alert, .badge, .sound])) ?? false
+                                    await MainActor.run {
+                                        if granted {
+                                            UIApplication.shared.registerForRemoteNotifications()
+                                        }
+                                        onTogglePushNotifications(granted)
+                                    }
+                                }
+                            } else {
+                                onTogglePushNotifications(false)
+                            }
+                        }
+                    ))
+                    .labelsHidden()
+                    .tint(c.primary)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+
+                Divider().overlay(c.line)
+
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Email alerts")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(c.ink)
+                        Text(prefs.userEmail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            ? "Add an optional email in Profile to receive email alerts"
+                            : "Sending trip activity emails to \(prefs.userEmail)")
+                            .font(.system(size: 12))
+                            .foregroundStyle(c.muted)
+                    }
+                    Spacer()
+                    Toggle("", isOn: Binding(
+                        get: { prefs.emailNotificationsEnabled },
+                        set: { onToggleEmailNotifications($0) }
+                    ))
+                    .labelsHidden()
+                    .tint(c.primary)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+            }
+
+            Text(uiState.isCloudSyncConnected
+                ? "Oxtopus v\(appVersion) · Cloud sync active"
+                : "Oxtopus v\(appVersion) · Offline-first · Connect Firebase for live sync")
+                .font(.system(size: 11))
+                .foregroundStyle(c.muted)
+                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(.top, 20)
+                .padding(.bottom, 30)
+        }
+        .sheet(isPresented: $showThemeDialog) {
+            NavigationStack {
+                VStack(spacing: 10) {
+                    ForEach(ThemeMode.allCases, id: \.rawValue) { mode in
+                        let selected = mode == prefs.themeMode
+                        Button {
+                            onUpdateTheme(mode)
+                            showThemeDialog = false
+                        } label: {
+                            HStack {
+                                Text(mode.label)
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(c.ink)
+                                Spacer()
+                                if selected {
+                                    Image(systemName: "checkmark")
+                                        .foregroundStyle(c.primary)
+                                }
+                            }
+                            .padding(14)
+                            .background(selected ? c.mint : c.bg)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .stroke(selected ? c.primary : c.line, lineWidth: 1)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    Spacer()
+                }
+                .padding(20)
+                .background(c.card.ignoresSafeArea())
+                .navigationTitle("Appearance")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Close") { showThemeDialog = false }
+                    }
+                }
+            }
+            .presentationDetents([.medium])
+        }
+        .sheet(isPresented: $showDefaultSplitDialog) {
+            NavigationStack {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("New expenses you add will default to this setting. This is a personal preference, not trip-wide.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(c.muted)
+                        .padding(.bottom, 4)
+
+                    ForEach(SplitType.allCases, id: \.rawValue) { mode in
+                        let selected = mode == prefs.defaultSplitType
+                        Button {
+                            onUpdateDefaultSplit(mode)
+                            showDefaultSplitDialog = false
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(mode.defaultSummary)
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(c.ink)
+                                    Text(mode.defaultDescription)
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(c.muted)
+                                }
+                                Spacer()
+                                if selected {
+                                    Image(systemName: "checkmark")
+                                        .foregroundStyle(c.primary)
+                                }
+                            }
+                            .padding(14)
+                            .background(selected ? c.mint : c.bg)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .stroke(selected ? c.primary : c.line, lineWidth: 1)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    Spacer()
+                }
+                .padding(20)
+                .background(c.card.ignoresSafeArea())
+                .navigationTitle("Default split")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Close") { showDefaultSplitDialog = false }
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
+        }
+    }
+
+    private func preferenceRow(title: String, subtitle: String, trailing: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(c.ink)
+                    Text(subtitle)
+                        .font(.system(size: 12))
+                        .foregroundStyle(c.muted)
+                }
+                Spacer()
+                Text(trailing)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(c.primary)
+            }
+            .padding(16)
+        }
+        .buttonStyle(.plain)
+    }
+}

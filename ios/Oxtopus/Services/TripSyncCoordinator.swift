@@ -1,0 +1,452 @@
+import Foundation
+import OxtopusCore
+
+actor TripSyncCoordinator {
+    private let store: OxtopusLocalStore
+    private let backend: CloudBackendClient
+    private let onStateChanged: @Sendable () async -> Void
+    private let onConnectionChanged: @Sendable (Bool) async -> Void
+
+    private var cachedUid: String?
+    private var observerTasks: [String: Task<Void, Never>] = [:]
+
+    init(
+        store: OxtopusLocalStore,
+        backend: CloudBackendClient,
+        onConnectionChanged: @escaping @Sendable (Bool) async -> Void,
+        onStateChanged: @escaping @Sendable () async -> Void
+    ) {
+        self.store = store
+        self.backend = backend
+        self.onConnectionChanged = onConnectionChanged
+        self.onStateChanged = onStateChanged
+    }
+
+    func start() async {
+        guard backend.isAvailable else { return }
+        guard let uid = await ensureSignedIn() else { return }
+        await onConnectionChanged(true)
+
+        if let fcmToken = await backend.getCurrentFcmToken() {
+            await backend.registerFcmToken(uid: uid, token: fcmToken)
+        }
+
+        let prefsRecord = await store.getPreferencesRecord()
+        let prefs = UserPreferences(
+            userName: prefsRecord.userName,
+            userEmail: prefsRecord.userEmail,
+            avatarPhotoPath: prefsRecord.avatarPhotoPath,
+            themeMode: ThemeMode.fromName(prefsRecord.themeMode),
+            simplifyDebts: prefsRecord.simplifyDebts,
+            defaultSplitType: SplitType.fromName(prefsRecord.defaultSplitType),
+            pushNotificationsEnabled: prefsRecord.pushNotificationsEnabled,
+            emailNotificationsEnabled: prefsRecord.emailNotificationsEnabled
+        )
+        await syncUserProfileInternal(uid: uid, preferences: prefs, avatarStoragePath: prefsRecord.avatarStoragePath)
+
+        let groups = await store.getAllGroupRecords()
+        for group in groups where group.shareToken.count >= 10 {
+            await pushFullGroupInternal(uid: uid, groupId: group.id)
+            ensureObservingTrip(shareToken: group.shareToken)
+        }
+    }
+
+    func registerFcmToken(_ token: String) async {
+        guard backend.isAvailable, !token.isEmpty else { return }
+        guard let uid = await ensureSignedIn() else { return }
+        await backend.registerFcmToken(uid: uid, token: token)
+    }
+
+    func onGroupSaved(groupId: Int64) async {
+        guard backend.isAvailable else { return }
+        guard let uid = await ensureSignedIn(),
+              let group = await store.getGroupRecord(id: groupId),
+              group.shareToken.count >= 10 else { return }
+
+        if let localPath = group.customPhotoPath, !localPath.isEmpty,
+           (group.coverPhotoStoragePath ?? "").isEmpty,
+           let compressed = PhotoStorageService.compressFileToMaxBytes(sourcePath: localPath, maxBytes: CloudStoragePaths.maxCoverBytes) {
+            let storagePath = CloudStoragePaths.coverPath(shareToken: group.shareToken, fileId: UUID().uuidString.lowercased())
+            if await backend.uploadCompressedPhoto(storagePath: storagePath, jpegBytes: compressed) {
+                await store.updateGroupCoverPaths(groupId: groupId, customPhotoPath: localPath, coverStoragePath: storagePath)
+            }
+        } else if (group.customPhotoPath ?? "").isEmpty, !(group.coverPhotoStoragePath ?? "").isEmpty {
+            await store.updateGroupCoverPaths(groupId: groupId, customPhotoPath: nil, coverStoragePath: nil)
+        }
+
+        await pushFullGroupInternal(uid: uid, groupId: groupId)
+        ensureObservingTrip(shareToken: group.shareToken)
+    }
+
+    func onExpenseSaved(groupId: Int64, expenseId: Int64) async {
+        guard backend.isAvailable else { return }
+        guard let uid = await ensureSignedIn(),
+              var group = await store.getGroupRecord(id: groupId),
+              group.shareToken.count >= 10,
+              var expense = await store.getExpenseRecord(id: expenseId) else { return }
+
+        if let localPath = expense.receiptPhotoPath, !localPath.isEmpty,
+           (expense.receiptPhotoStoragePath ?? "").isEmpty,
+           let compressed = PhotoStorageService.compressFileToMaxBytes(sourcePath: localPath, maxBytes: CloudStoragePaths.maxReceiptBytes) {
+            let storagePath = CloudStoragePaths.receiptPath(
+                shareToken: group.shareToken,
+                expenseSyncKey: expense.syncKey,
+                fileId: UUID().uuidString.lowercased()
+            )
+            if await backend.uploadCompressedPhoto(storagePath: storagePath, jpegBytes: compressed) {
+                await store.updateExpenseReceiptPaths(expenseId: expenseId, receiptPhotoPath: localPath, receiptStoragePath: storagePath)
+                if let refreshed = await store.getExpenseRecord(id: expenseId) {
+                    expense = refreshed
+                }
+            }
+        } else if (expense.receiptPhotoPath ?? "").isEmpty, !(expense.receiptPhotoStoragePath ?? "").isEmpty {
+            await store.updateExpenseReceiptPaths(expenseId: expenseId, receiptPhotoPath: nil, receiptStoragePath: nil)
+            if let refreshed = await store.getExpenseRecord(id: expenseId) {
+                expense = refreshed
+            }
+        }
+
+        let members = await store.getMembersForGroup(groupId: groupId)
+        let syncById = Dictionary(uniqueKeysWithValues: members.map { ($0.id, $0.syncKey) })
+        guard let payerSyncKey = syncById[expense.paidByMemberId] ?? (await store.getMemberRecord(id: expense.paidByMemberId)?.syncKey) else {
+            return
+        }
+
+        let actorName = await store.resolveActorName(identityMemberId: group.identityMemberId)
+        let now = Int64(Date().timeIntervalSince1970 * 1000.0)
+        let cloudExpense = CloudExpenseDoc(
+            syncKey: expense.syncKey,
+            description: expense.description,
+            totalAmountCents: expense.totalAmountCents,
+            paidByMemberSyncKey: payerSyncKey,
+            splitType: expense.splitType,
+            categoryIconKey: expense.categoryIconKey,
+            isSettlement: expense.isSettlement,
+            createdAtEpochMs: expense.createdAtEpochMs,
+            updatedAtEpochMs: now,
+            notes: expense.notes,
+            splits: expense.splits.compactMap { split in
+                guard let sync = syncById[split.memberId] else { return nil }
+                return CloudSplitDoc(memberSyncKey: sync, owedAmountCents: split.owedAmountCents)
+            },
+            receiptPhotoStoragePath: expense.receiptPhotoStoragePath,
+            deleted: false,
+            actorUid: uid,
+            actorName: actorName
+        )
+
+        if let refreshedGroup = await store.getGroupRecord(id: groupId) {
+            group = refreshedGroup
+        }
+        await pushTripMetadataInternal(uid: uid, group: group)
+        await backend.pushExpense(shareToken: group.shareToken, expense: cloudExpense)
+        ensureObservingTrip(shareToken: group.shareToken)
+    }
+
+    func onExpenseDeleted(
+        shareToken: String,
+        deletedExpense: ExpenseRecord,
+        paidByMemberSyncKey: String,
+        actorName: String
+    ) async {
+        guard backend.isAvailable, shareToken.count >= 10 else { return }
+        guard let uid = await ensureSignedIn() else { return }
+        let now = Int64(Date().timeIntervalSince1970 * 1000.0)
+        let cloudExpense = CloudExpenseDoc(
+            syncKey: deletedExpense.syncKey,
+            description: deletedExpense.description,
+            totalAmountCents: deletedExpense.totalAmountCents,
+            paidByMemberSyncKey: paidByMemberSyncKey,
+            splitType: deletedExpense.splitType,
+            categoryIconKey: deletedExpense.categoryIconKey,
+            isSettlement: deletedExpense.isSettlement,
+            createdAtEpochMs: deletedExpense.createdAtEpochMs,
+            updatedAtEpochMs: now,
+            notes: deletedExpense.notes,
+            splits: [],
+            receiptPhotoStoragePath: deletedExpense.receiptPhotoStoragePath,
+            deleted: true,
+            deletedByUid: uid,
+            deletedByName: actorName,
+            actorUid: uid,
+            actorName: actorName
+        )
+        await backend.softDeleteExpense(shareToken: shareToken, expense: cloudExpense, actorUid: uid, actorName: actorName)
+    }
+
+    func onTripSettlementChanged(groupId: Int64) async {
+        guard backend.isAvailable else { return }
+        guard let uid = await ensureSignedIn() else { return }
+        await pushFullGroupInternal(uid: uid, groupId: groupId)
+    }
+
+    func onMemberRemoved(shareToken: String, memberSyncKey: String) async {
+        guard backend.isAvailable, shareToken.count >= 10, !memberSyncKey.isEmpty else { return }
+        guard await ensureSignedIn() != nil else { return }
+        await backend.removeMember(shareToken: shareToken, memberSyncKey: memberSyncKey)
+    }
+
+    func onGroupLeft(shareToken: String) async {
+        guard backend.isAvailable, shareToken.count >= 10 else { return }
+        stopObservingTrip(shareToken: shareToken)
+        guard await ensureSignedIn() != nil else { return }
+        await backend.leaveTrip(shareToken: shareToken)
+    }
+
+    func onGroupDeleted(shareToken: String) async {
+        guard backend.isAvailable, shareToken.count >= 10 else { return }
+        stopObservingTrip(shareToken: shareToken)
+        guard await ensureSignedIn() != nil else { return }
+        await backend.deleteTrip(shareToken: shareToken)
+    }
+
+    func onUserProfileUpdated(_ preferences: UserPreferences) async {
+        guard backend.isAvailable else { return }
+        guard let uid = await ensureSignedIn() else { return }
+        var avatarStoragePath = await store.getPreferencesRecord().avatarStoragePath
+
+        if let localPath = preferences.avatarPhotoPath, !localPath.isEmpty {
+            if let compressed = PhotoStorageService.compressFileToMaxBytes(sourcePath: localPath, maxBytes: CloudStoragePaths.maxAvatarBytes) {
+                let candidatePath = CloudStoragePaths.avatarPath(uid: uid, fileId: UUID().uuidString.lowercased())
+                if await backend.uploadCompressedPhoto(storagePath: candidatePath, jpegBytes: compressed) {
+                    avatarStoragePath = candidatePath
+                    await store.updateUserAvatarStoragePath(candidatePath)
+                    if let me = await store.getCurrentUserRecord() {
+                        await store.updateMemberAvatarPaths(memberId: me.id, avatarPhotoPath: localPath, avatarStoragePath: candidatePath)
+                    }
+                }
+            }
+        } else if avatarStoragePath != nil {
+            avatarStoragePath = nil
+            await store.updateUserAvatarStoragePath(nil)
+            if let me = await store.getCurrentUserRecord() {
+                await store.updateMemberAvatarPaths(memberId: me.id, avatarPhotoPath: nil, avatarStoragePath: nil)
+            }
+        }
+
+        await syncUserProfileInternal(uid: uid, preferences: preferences, avatarStoragePath: avatarStoragePath)
+
+        let currentUser = await store.getCurrentUserRecord()
+        let groups = await store.getAllGroupRecords()
+        let now = Int64(Date().timeIntervalSince1970 * 1000.0)
+        for group in groups where group.shareToken.count >= 10 {
+            let identityId = group.identityMemberId ?? currentUser?.id
+            let members = await store.getMembersForGroup(groupId: group.id)
+            guard let identityMember = members.first(where: { $0.id == identityId }) else { continue }
+            let cleanName = preferences.userName.trimmingCharacters(in: .whitespacesAndNewlines)
+            await backend.upsertMember(
+                shareToken: group.shareToken,
+                member: CloudMemberDoc(
+                    syncKey: identityMember.syncKey,
+                    name: cleanName.isEmpty ? identityMember.name : cleanName,
+                    avatarColorKey: identityMember.avatarColorKey,
+                    avatarStoragePath: avatarStoragePath,
+                    claimedByUid: uid,
+                    updatedAtEpochMs: now
+                )
+            )
+        }
+    }
+
+    func onJoinedViaLink(
+        groupId: Int64,
+        shareToken: String,
+        claimedMemberSyncKey: String?,
+        newMemberName: String?,
+        newMemberColor: GroupThemeColor
+    ) async {
+        guard backend.isAvailable, shareToken.count >= 10 else { return }
+        guard let uid = await ensureSignedIn() else { return }
+        let group = await store.getGroupRecord(id: groupId)
+        var newMemberSyncKey: String?
+        if claimedMemberSyncKey == nil,
+           let newMemberName, !newMemberName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           let identityId = group?.identityMemberId {
+            newMemberSyncKey = await store.getMemberRecord(id: identityId)?.syncKey
+        }
+
+        if let remoteSnapshot = await backend.joinTrip(
+            shareToken: shareToken,
+            claimedMemberSyncKey: claimedMemberSyncKey,
+            newMemberName: newMemberName,
+            newMemberColor: newMemberColor.rawValue,
+            newMemberSyncKey: newMemberSyncKey
+        ) {
+            await applyRemoteSnapshotAndDownloadPhotos(remoteSnapshot)
+        } else {
+            await pushFullGroupInternal(uid: uid, groupId: groupId)
+        }
+        ensureObservingTrip(shareToken: shareToken)
+    }
+
+    // MARK: - Private Helpers
+
+    private func ensureSignedIn() async -> String? {
+        if let cachedUid { return cachedUid }
+        let uid = await backend.ensureSignedIn()
+        if let uid {
+            cachedUid = uid
+            await onConnectionChanged(true)
+        }
+        return uid
+    }
+
+    private func syncUserProfileInternal(uid: String, preferences: UserPreferences, avatarStoragePath: String?) async {
+        let trimmedName = preferences.userName.trimmingCharacters(in: .whitespacesAndNewlines)
+        await backend.syncUserProfile(
+            CloudUserProfile(
+                uid: uid,
+                displayName: trimmedName.isEmpty ? "Friend" : trimmedName,
+                email: preferences.userEmail.trimmingCharacters(in: .whitespacesAndNewlines),
+                avatarStoragePath: avatarStoragePath,
+                pushNotificationsEnabled: preferences.pushNotificationsEnabled,
+                emailNotificationsEnabled: preferences.emailNotificationsEnabled
+            )
+        )
+    }
+
+    private func pushTripMetadataInternal(uid: String, group: ExpenseGroupRecord) async {
+        let actorName = await store.resolveActorName(identityMemberId: group.identityMemberId)
+        let now = Int64(Date().timeIntervalSince1970 * 1000.0)
+        await backend.pushTripMetadata(
+            CloudTripDoc(
+                shareToken: group.shareToken,
+                name: group.name,
+                iconKey: group.iconKey,
+                colorKey: group.colorKey,
+                currencyCode: group.currencyCode,
+                simplifyDebts: group.simplifyDebts,
+                isManuallySettled: group.isManuallySettled,
+                coverPhotoStoragePath: group.coverPhotoStoragePath,
+                createdAtEpochMs: group.createdAtEpochMs,
+                updatedAtEpochMs: now,
+                memberUids: [uid],
+                lastActorUid: uid,
+                lastActorName: actorName
+            ),
+            actorUid: uid
+        )
+    }
+
+    private func pushFullGroupInternal(uid: String, groupId: Int64) async {
+        guard let group = await store.getGroupRecord(id: groupId), group.shareToken.count >= 10 else { return }
+        let members = await store.getMembersForGroup(groupId: groupId)
+        let prefsAvatarStoragePath = await store.getPreferencesRecord().avatarStoragePath
+        let currentUser = await store.getCurrentUserRecord()
+        let identityId = group.identityMemberId ?? currentUser?.id
+        let actorName = await store.resolveActorName(identityMemberId: identityId)
+        let now = Int64(Date().timeIntervalSince1970 * 1000.0)
+
+        let membersById = Dictionary(uniqueKeysWithValues: members.map { ($0.id, $0) })
+        let cloudMembers = members.map { m in
+            let isSelfInTrip = m.id == identityId || m.isCurrentUser
+            return CloudMemberDoc(
+                syncKey: m.syncKey,
+                name: m.name,
+                avatarColorKey: m.avatarColorKey,
+                avatarStoragePath: isSelfInTrip ? (prefsAvatarStoragePath ?? m.avatarStoragePath) : m.avatarStoragePath,
+                claimedByUid: isSelfInTrip ? uid : nil,
+                updatedAtEpochMs: now
+            )
+        }
+
+        let expenses = await store.getExpensesForGroup(groupId: groupId)
+        let cloudExpenses: [CloudExpenseDoc] = expenses.compactMap { exp in
+            guard let payerSyncKey = membersById[exp.paidByMemberId]?.syncKey else { return nil }
+            return CloudExpenseDoc(
+                syncKey: exp.syncKey,
+                description: exp.description,
+                totalAmountCents: exp.totalAmountCents,
+                paidByMemberSyncKey: payerSyncKey,
+                splitType: exp.splitType,
+                categoryIconKey: exp.categoryIconKey,
+                isSettlement: exp.isSettlement,
+                createdAtEpochMs: exp.createdAtEpochMs,
+                updatedAtEpochMs: exp.updatedAtEpochMs,
+                notes: exp.notes,
+                splits: exp.splits.compactMap { split in
+                    guard let sync = membersById[split.memberId]?.syncKey else { return nil }
+                    return CloudSplitDoc(memberSyncKey: sync, owedAmountCents: split.owedAmountCents)
+                },
+                receiptPhotoStoragePath: exp.receiptPhotoStoragePath,
+                deleted: false,
+                actorUid: uid,
+                actorName: actorName
+            )
+        }
+
+        let cloudTrip = CloudTripDoc(
+            shareToken: group.shareToken,
+            name: group.name,
+            iconKey: group.iconKey,
+            colorKey: group.colorKey,
+            currencyCode: group.currencyCode,
+            simplifyDebts: group.simplifyDebts,
+            isManuallySettled: group.isManuallySettled,
+            coverPhotoStoragePath: group.coverPhotoStoragePath,
+            createdAtEpochMs: group.createdAtEpochMs,
+            updatedAtEpochMs: now,
+            memberUids: [uid],
+            lastActorUid: uid,
+            lastActorName: actorName
+        )
+
+        await backend.pushTripSnapshot(
+            CloudTripSnapshot(trip: cloudTrip, members: cloudMembers, expenses: cloudExpenses),
+            actorUid: uid
+        )
+    }
+
+    private func ensureObservingTrip(shareToken: String) {
+        guard observerTasks[shareToken] == nil else { return }
+        let task = Task { [weak self] in
+            guard let self else { return }
+            let stream = backend.observeTrip(shareToken: shareToken)
+            for await snapshot in stream {
+                await self.applyRemoteSnapshotAndDownloadPhotos(snapshot)
+            }
+        }
+        observerTasks[shareToken] = task
+    }
+
+    private func stopObservingTrip(shareToken: String) {
+        observerTasks.removeValue(forKey: shareToken)?.cancel()
+    }
+
+    private func applyRemoteSnapshotAndDownloadPhotos(_ snapshot: CloudTripSnapshot) async {
+        let pending = await store.applyRemoteSnapshot(snapshot, currentUid: cachedUid) { storagePath in
+            PhotoStorageService.existingCachedCloudPhotoPath(storagePath: storagePath)
+        }
+        await onStateChanged()
+
+        for item in pending {
+            Task { [weak self] in
+                guard let self else { return }
+                let targetURL = PhotoStorageService.cachedCloudPhotoURL(storagePath: item.storagePath)
+                if await self.backend.downloadPhotoToFile(storagePath: item.storagePath, targetURL: targetURL) {
+                    switch item.kind {
+                    case .memberAvatar(let memberId):
+                        await self.store.updateMemberAvatarPaths(
+                            memberId: memberId,
+                            avatarPhotoPath: targetURL.path,
+                            avatarStoragePath: item.storagePath
+                        )
+                    case .groupCover(let groupId):
+                        await self.store.updateGroupCoverPaths(
+                            groupId: groupId,
+                            customPhotoPath: targetURL.path,
+                            coverStoragePath: item.storagePath
+                        )
+                    case .expenseReceipt(let expenseId):
+                        await self.store.updateExpenseReceiptPaths(
+                            expenseId: expenseId,
+                            receiptPhotoPath: targetURL.path,
+                            receiptStoragePath: item.storagePath
+                        )
+                    }
+                    await self.onStateChanged()
+                }
+            }
+        }
+    }
+}

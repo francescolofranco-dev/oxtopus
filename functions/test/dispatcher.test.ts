@@ -56,6 +56,16 @@ describe("pushService & emailService", () => {
 
     expect(res).toEqual({ sent: 1, prunedTokens: 1 });
     expect(updateMock).toHaveBeenCalledTimes(1);
+    expect(messagingMock.sendEachForMulticast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        apns: expect.objectContaining({
+          headers: { "apns-priority": "10" },
+          payload: expect.objectContaining({
+            aps: expect.objectContaining({ sound: "default" }),
+          }),
+        }),
+      })
+    );
   });
 
   it("skips Resend gracefully when apiKey is missing or unconfigured and sends when provided", async () => {

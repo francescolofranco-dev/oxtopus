@@ -1,0 +1,653 @@
+import OxtopusCore
+import PhotosUI
+import SwiftUI
+
+private enum ExpenseSheetType: Identifiable {
+    case category, payer, split, receipt, note
+    var id: Self { self }
+}
+
+struct AddEditExpenseView: View {
+    @Environment(\.oxtopusColors) private var c
+    let trip: GroupSummary
+    let editingExpense: ActivityItemUiModel?
+    let defaultSplitType: SplitType
+    let onDismiss: () -> Void
+    let onSave: (Int64?, Int64, String, Int64, Int64, SplitType, IconKey, [Int64: Int64], String, String?, Int64?) -> Void
+
+    @State private var descriptionText: String
+    @State private var amountText: String
+    @State private var notes: String
+    @State private var receiptPhotoPath: String?
+    @State private var categoryIcon: IconKey
+    @State private var categoryPinned: Bool
+    @State private var selectedDate: Date
+    @State private var paidByMemberId: Int64
+    @State private var splitType: SplitType
+
+    @State private var equalIncluded: [Int64: Bool]
+    @State private var exactInputs: [Int64: String]
+    @State private var percentInputs: [Int64: String]
+    @State private var shareInputs: [Int64: Int]
+
+    @State private var activeSheet: ExpenseSheetType?
+    @State private var showDatePicker = false
+    @State private var showReceiptLightbox = false
+    @State private var showCamera = false
+    @State private var showPhotoPicker = false
+    @State private var selectedPhotoItem: PhotosPickerItem?
+    @State private var pendingCropImage: UIImage?
+    @State private var errorMessage: String?
+
+    init(
+        trip: GroupSummary,
+        editingExpense: ActivityItemUiModel? = nil,
+        defaultSplitType: SplitType = .equal,
+        onDismiss: @escaping () -> Void,
+        onSave: @escaping (Int64?, Int64, String, Int64, Int64, SplitType, IconKey, [Int64: Int64], String, String?, Int64?) -> Void
+    ) {
+        self.trip = trip
+        self.editingExpense = editingExpense
+        self.defaultSplitType = defaultSplitType
+        self.onDismiss = onDismiss
+        self.onSave = onSave
+
+        let currency = trip.currency
+        _descriptionText = State(initialValue: editingExpense?.description ?? "")
+        _amountText = State(initialValue: editingExpense.map {
+            CurrencyFormatter.centsToInputString($0.totalAmountCents, currency: currency)
+        } ?? "")
+        _notes = State(initialValue: editingExpense?.notes ?? "")
+        _receiptPhotoPath = State(initialValue: editingExpense?.receiptPhotoPath)
+        _categoryIcon = State(initialValue: editingExpense?.categoryIcon ?? .receipt)
+        _categoryPinned = State(initialValue: editingExpense != nil)
+        _selectedDate = State(initialValue: editingExpense.map {
+            Date(timeIntervalSince1970: TimeInterval($0.createdAtEpochMs) / 1000.0)
+        } ?? Date())
+
+        let initialPayer = editingExpense?.paidByMemberId ?? trip.identityMemberId
+        let validPayer = trip.members.contains { $0.id == initialPayer }
+            ? initialPayer
+            : (trip.members.first { $0.id == trip.identityMemberId }?.id ?? trip.members.first?.id ?? 1)
+        _paidByMemberId = State(initialValue: validPayer)
+        _splitType = State(initialValue: editingExpense?.splitType ?? defaultSplitType)
+
+        let existingIds = editingExpense.map { Set($0.shares.map(\.member.id)) }
+        var eq: [Int64: Bool] = [:]
+        var ex: [Int64: String] = [:]
+        var pct: [Int64: String] = [:]
+        var sh: [Int64: Int] = [:]
+
+        let existingShareMap = Dictionary(
+            uniqueKeysWithValues: (editingExpense?.shares ?? []).map { ($0.member.id, $0.owedAmountCents) }
+        )
+
+        for (idx, m) in trip.members.enumerated() {
+            eq[m.id] = existingIds?.contains(m.id) ?? true
+            let cents = existingShareMap[m.id] ?? 0
+            ex[m.id] = cents > 0 ? CurrencyFormatter.centsToInputString(cents, currency: currency) : ""
+
+            if let edit = editingExpense, edit.splitType == .percent, edit.totalAmountCents > 0 {
+                let p = Double(cents) * 100.0 / Double(edit.totalAmountCents)
+                pct[m.id] = Self.trimTrailingZeros(String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), p))
+            } else {
+                let n = max(1, trip.members.count)
+                let basePct = 100.0 / Double(n)
+                let val = idx == 0 ? (100.0 - basePct * Double(n - 1)) : basePct
+                pct[m.id] = Self.trimTrailingZeros(String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), val))
+            }
+
+            sh[m.id] = (existingIds == nil || existingIds?.contains(m.id) == true) ? 1 : 0
+        }
+
+        _equalIncluded = State(initialValue: eq)
+        _exactInputs = State(initialValue: ex)
+        _percentInputs = State(initialValue: pct)
+        _shareInputs = State(initialValue: sh)
+    }
+
+    private static func trimTrailingZeros(_ s: String) -> String {
+        var out = s
+        if out.contains(".") {
+            while out.hasSuffix("0") { out.removeLast() }
+            if out.hasSuffix(".") { out.removeLast() }
+        }
+        return out
+    }
+
+    private var totalCents: Int64? {
+        CurrencyFormatter.parseInputToCents(amountText, currency: trip.currency)
+    }
+
+    private var computedSplits: SplitCalculationResult? {
+        guard let cents = totalCents, cents > 0 else { return nil }
+        switch splitType {
+        case .equal:
+            let ids = trip.members.filter { equalIncluded[$0.id] == true }.map(\.id)
+            return SplitCalculator.calculateEqualSplits(totalCents: cents, participantIds: ids, payerId: paidByMemberId)
+        case .exact:
+            var map: [Int64: Int64] = [:]
+            for m in trip.members {
+                let raw = exactInputs[m.id] ?? ""
+                map[m.id] = CurrencyFormatter.parseInputToCents(raw, currency: trip.currency) ?? 0
+            }
+            return SplitCalculator.validateAndBuildExactSplits(totalCents: cents, exactCentsByMember: map)
+        case .percent:
+            var map: [Int64: Int] = [:]
+            for m in trip.members {
+                let raw = (percentInputs[m.id] ?? "").replacingOccurrences(of: ",", with: ".")
+                let pct = Double(raw) ?? 0
+                map[m.id] = Int((pct * 100.0).rounded())
+            }
+            return SplitCalculator.validateAndBuildPercentSplits(totalCents: cents, basisPointsByMember: map)
+        case .shares:
+            return SplitCalculator.validateAndBuildShareSplits(totalCents: cents, sharesByMember: shareInputs)
+        }
+    }
+
+    var body: some View {
+        let includedCount = trip.members.filter { equalIncluded[$0.id] == true }.count
+        let payerName = trip.members.first { $0.id == paidByMemberId }.map {
+            $0.id == trip.identityMemberId ? "You" : $0.firstName
+        } ?? "You"
+
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    // Quick suggestions
+                    if editingExpense == nil {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(ExpenseComposerHelper.quickExpenseSuggestions) { suggestion in
+                                    SoftPillBadge(
+                                        text: suggestion.label,
+                                        containerColor: c.card,
+                                        contentColor: c.ink
+                                    ) {
+                                        descriptionText = suggestion.label
+                                        categoryIcon = suggestion.icon
+                                        categoryPinned = true
+                                        errorMessage = nil
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Category + Description
+                    HStack(spacing: 12) {
+                        Button { activeSheet = .category } label: {
+                            CategoryTile(iconKey: categoryIcon, colorTheme: .mint, size: 48, cornerRadius: 14, iconSize: 20)
+                        }
+                        .buttonStyle(.plain)
+
+                        TextField("Enter a description", text: $descriptionText)
+                            .textInputAutocapitalization(.sentences)
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(c.ink)
+                            .padding(12)
+                            .background(c.card)
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(c.line, lineWidth: 1))
+                            .onChange(of: descriptionText) { _, newValue in
+                                if !categoryPinned {
+                                    categoryIcon = ExpenseComposerHelper.inferCategoryIcon(description: newValue)
+                                }
+                                errorMessage = nil
+                            }
+                    }
+
+                    // Amount
+                    HStack(spacing: 10) {
+                        Text(trip.currency.symbol.trimmingCharacters(in: .whitespaces))
+                            .font(.system(size: 26, weight: .bold))
+                            .foregroundStyle(c.primary)
+                        TextField("0.00", text: $amountText)
+                            .keyboardType(.decimalPad)
+                            .font(.system(size: 30, weight: .heavy))
+                            .foregroundStyle(c.ink)
+                            .onChange(of: amountText) { _, _ in errorMessage = nil }
+                    }
+                    .padding(16)
+                    .background(c.card)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(c.line, lineWidth: 1))
+
+                    // Live balance impact pill
+                    if let totalCents, totalCents > 0, case let .success(splits) = computedSplits {
+                        let impact = ExpenseComposerHelper.calculateBalanceImpact(
+                            totalCents: totalCents,
+                            paidByMemberId: paidByMemberId,
+                            currentUserMemberId: trip.identityMemberId,
+                            splits: splits
+                        )
+                        impactPill(impact: impact)
+                    }
+
+                    // Payer & Split tiles
+                    HStack(spacing: 10) {
+                        Button { activeSheet = .payer } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Paid by")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(c.muted)
+                                Text(payerName)
+                                    .font(.system(size: 15, weight: .bold))
+                                    .foregroundStyle(c.ink)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(14)
+                            .background(c.card)
+                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(c.line, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+
+                        Button { activeSheet = .split } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(ExpenseComposerHelper.formatSplitTileTitle(splitType: splitType, includedCount: includedCount))
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(c.primary)
+                                Text(ExpenseComposerHelper.formatSplitTileSubtitle(
+                                    splitType: splitType,
+                                    totalCents: totalCents,
+                                    includedCount: includedCount,
+                                    totalMembers: trip.members.count,
+                                    currency: trip.currency
+                                ))
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundStyle(c.ink)
+                                .lineLimit(1)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(14)
+                            .background(c.card)
+                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(c.line, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    // Date, Receipt, Note chips
+                    HStack(spacing: 8) {
+                        let epochMs = Int64(selectedDate.timeIntervalSince1970 * 1000.0)
+                        SoftPillBadge(
+                            text: ExpenseComposerHelper.formatExpenseDateChip(epochMs: epochMs),
+                            containerColor: c.card,
+                            contentColor: c.ink
+                        ) {
+                            showDatePicker = true
+                        }
+                        SoftPillBadge(
+                            text: receiptPhotoPath == nil ? "Add receipt" : "Receipt ✓",
+                            containerColor: receiptPhotoPath == nil ? c.card : c.mint,
+                            contentColor: receiptPhotoPath == nil ? c.ink : c.primary
+                        ) {
+                            activeSheet = .receipt
+                        }
+                        SoftPillBadge(
+                            text: notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Add note" : "Note ✓",
+                            containerColor: notes.isEmpty ? c.card : c.mint,
+                            contentColor: notes.isEmpty ? c.ink : c.primary
+                        ) {
+                            activeSheet = .note
+                        }
+                    }
+
+                    if let receiptPhotoPath, let uiImage = UIImage(contentsOfFile: receiptPhotoPath) {
+                        Button { showReceiptLightbox = true } label: {
+                            Image(uiImage: uiImage)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 150)
+                                .clipped()
+                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    if let errorMessage {
+                        Text(errorMessage)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(c.debt)
+                    }
+                }
+                .padding(20)
+            }
+            .background(c.bg.ignoresSafeArea())
+            .navigationTitle(editingExpense == nil ? "Add expense" : "Edit expense")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", action: onDismiss)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { attemptSave() }
+                        .fontWeight(.bold)
+                }
+            }
+            .sheet(item: $activeSheet) { sheet in
+                switch sheet {
+                case .category:
+                    categoryPickerSheet
+                case .payer:
+                    payerPickerSheet
+                case .split:
+                    splitEditorSheet
+                case .receipt:
+                    receiptSheet
+                case .note:
+                    noteSheet
+                }
+            }
+            .sheet(isPresented: $showDatePicker) {
+                NavigationStack {
+                    DatePicker("Expense date", selection: $selectedDate, displayedComponents: .date)
+                        .datePickerStyle(.graphical)
+                        .padding()
+                        .navigationTitle("Select date")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Done") { showDatePicker = false }
+                            }
+                        }
+                }
+                .presentationDetents([.medium])
+            }
+            .photosPicker(isPresented: $showPhotoPicker, selection: $selectedPhotoItem, matching: .images)
+            .onChange(of: selectedPhotoItem) { _, item in
+                guard let item else { return }
+                Task {
+                    if let data = try? await item.loadTransferable(type: Data.self),
+                       let image = UIImage(data: data) {
+                        pendingCropImage = image
+                    }
+                    selectedPhotoItem = nil
+                }
+            }
+            .fullScreenCover(isPresented: $showCamera) {
+                CameraPickerView { image in
+                    showCamera = false
+                    if let image {
+                        pendingCropImage = image
+                    }
+                }
+            }
+            .sheet(item: Binding(
+                get: { pendingCropImage.map { IdentifiableImage(image: $0) } },
+                set: { if $0 == nil { pendingCropImage = nil } }
+            )) { item in
+                PhotoCropSheet(
+                    sourceImage: item.image,
+                    shape: .receipt,
+                    previewTitle: "Receipt",
+                    filePrefix: "receipt",
+                    onDismiss: { pendingCropImage = nil },
+                    onPhotoSaved: { savedPath in
+                        if receiptPhotoPath != editingExpense?.receiptPhotoPath {
+                            PhotoStorageService.deletePhotoIfInternal(receiptPhotoPath)
+                        }
+                        receiptPhotoPath = savedPath
+                        pendingCropImage = nil
+                    }
+                )
+            }
+            .fullScreenCover(isPresented: $showReceiptLightbox) {
+                if let receiptPhotoPath {
+                    ReceiptLightboxView(imagePath: receiptPhotoPath, title: descriptionText.isEmpty ? "Receipt" : descriptionText) {
+                        showReceiptLightbox = false
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func impactPill(impact: ExpenseBalanceImpact) -> some View {
+        let (text, bg, fg): (String, Color, Color) = switch impact {
+        case .lend(let cents):
+            ("You lent \(CurrencyFormatter.format(cents, currency: trip.currency))", c.mint, c.primary)
+        case .owe(let cents):
+            ("You owe \(CurrencyFormatter.format(cents, currency: trip.currency))", c.coralBg, c.debt)
+        case .allYours:
+            ("Paid by you · Personal expense", c.card, c.muted)
+        case .notInvolved:
+            ("You're not involved in this split", c.card, c.muted)
+        }
+        Text(text)
+            .font(.system(size: 13, weight: .bold))
+            .foregroundStyle(fg)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(bg)
+            .clipShape(Capsule())
+    }
+
+    private func attemptSave() {
+        let trimmedDesc = descriptionText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedDesc.isEmpty else {
+            errorMessage = "Enter a description."
+            return
+        }
+        guard let cents = totalCents, cents > 0 else {
+            errorMessage = "Enter an amount greater than zero."
+            return
+        }
+        guard let splitRes = computedSplits else {
+            errorMessage = "Invalid split configuration."
+            return
+        }
+        switch splitRes {
+        case .error(let msg):
+            errorMessage = msg
+        case .success(let splits):
+            let epochMs = Int64(selectedDate.timeIntervalSince1970 * 1000.0)
+            onSave(
+                editingExpense?.id,
+                trip.id,
+                trimmedDesc,
+                cents,
+                paidByMemberId,
+                splitType,
+                categoryIcon,
+                splits,
+                notes,
+                receiptPhotoPath,
+                epochMs
+            )
+        }
+    }
+
+    private var categoryPickerSheet: some View {
+        NavigationStack {
+            VStack(spacing: 10) {
+                ForEach(ExpenseComposerHelper.expenseCategoryOptions) { opt in
+                    Button {
+                        categoryIcon = opt.icon
+                        categoryPinned = true
+                        activeSheet = nil
+                    } label: {
+                        HStack(spacing: 12) {
+                            CategoryTile(iconKey: opt.icon, colorTheme: .mint, size: 40, cornerRadius: 12, iconSize: 18)
+                            Text(opt.label)
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(c.ink)
+                            Spacer()
+                            if categoryIcon == opt.icon {
+                                Image(systemName: "checkmark").foregroundStyle(c.primary)
+                            }
+                        }
+                        .padding(12)
+                        .background(categoryIcon == opt.icon ? c.mint : c.bg)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                }
+                Spacer()
+            }
+            .padding(20)
+            .background(c.card.ignoresSafeArea())
+            .navigationTitle("Category")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+        .presentationDetents([.medium])
+    }
+
+    private var payerPickerSheet: some View {
+        NavigationStack {
+            List {
+                ForEach(trip.members) { member in
+                    Button {
+                        paidByMemberId = member.id
+                        activeSheet = nil
+                    } label: {
+                        HStack(spacing: 12) {
+                            MemberAvatar(initials: member.initials, colorTheme: member.avatarColorKey, size: 36, avatarPhotoPath: member.avatarPhotoPath)
+                            Text(member.id == trip.identityMemberId ? "You (\(member.firstName))" : member.name)
+                                .foregroundStyle(c.ink)
+                            Spacer()
+                            if paidByMemberId == member.id {
+                                Image(systemName: "checkmark").foregroundStyle(c.primary)
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Who paid?")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+        .presentationDetents([.medium])
+    }
+
+    private var splitEditorSheet: some View {
+        NavigationStack {
+            VStack(spacing: 14) {
+                Picker("Split type", selection: $splitType) {
+                    ForEach(SplitType.allCases, id: \.rawValue) { mode in
+                        Text(mode.label).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 16)
+
+                ScrollView {
+                    VStack(spacing: 8) {
+                        ForEach(trip.members) { member in
+                            HStack(spacing: 12) {
+                                MemberAvatar(initials: member.initials, colorTheme: member.avatarColorKey, size: 34, avatarPhotoPath: member.avatarPhotoPath)
+                                Text(member.id == trip.identityMemberId ? "You" : member.name)
+                                    .font(.system(size: 15, weight: .medium))
+                                    .foregroundStyle(c.ink)
+                                Spacer()
+
+                                switch splitType {
+                                case .equal:
+                                    Toggle("", isOn: Binding(
+                                        get: { equalIncluded[member.id] ?? true },
+                                        set: { equalIncluded[member.id] = $0 }
+                                    ))
+                                    .labelsHidden()
+                                    .tint(c.primary)
+                                case .exact:
+                                    TextField("0.00", text: Binding(
+                                        get: { exactInputs[member.id] ?? "" },
+                                        set: { exactInputs[member.id] = $0 }
+                                    ))
+                                    .keyboardType(.decimalPad)
+                                    .multilineTextAlignment(.trailing)
+                                    .frame(width: 90)
+                                    .padding(8)
+                                    .background(c.bg)
+                                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                                case .percent:
+                                    HStack(spacing: 4) {
+                                        TextField("0", text: Binding(
+                                            get: { percentInputs[member.id] ?? "" },
+                                            set: { percentInputs[member.id] = $0 }
+                                        ))
+                                        .keyboardType(.decimalPad)
+                                        .multilineTextAlignment(.trailing)
+                                        .frame(width: 64)
+                                        .padding(8)
+                                        .background(c.bg)
+                                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                                        Text("%").foregroundStyle(c.muted)
+                                    }
+                                case .shares:
+                                    let count = shareInputs[member.id] ?? 1
+                                    Stepper("\(count)x", value: Binding(
+                                        get: { shareInputs[member.id] ?? 1 },
+                                        set: { shareInputs[member.id] = max(0, $0) }
+                                    ), in: 0...99)
+                                    .fixedSize()
+                                }
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 8)
+                        }
+                    }
+                }
+
+                OxtopusButton(title: "Done") {
+                    activeSheet = nil
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 12)
+            }
+            .background(c.card.ignoresSafeArea())
+            .navigationTitle("Split options")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private var receiptSheet: some View {
+        NavigationStack {
+            VStack(spacing: 12) {
+                OxtopusButton(title: "Choose from library", iconSystemName: "photo") {
+                    activeSheet = nil
+                    showPhotoPicker = true
+                }
+                OxtopusButton(title: "Take photo", iconSystemName: "camera", isSecondary: true) {
+                    activeSheet = nil
+                    showCamera = true
+                }
+                if receiptPhotoPath != nil {
+                    OxtopusButton(title: "Remove receipt", iconSystemName: "trash", isSecondary: true) {
+                        receiptPhotoPath = nil
+                        activeSheet = nil
+                    }
+                }
+                Spacer()
+            }
+            .padding(20)
+            .background(c.card.ignoresSafeArea())
+            .navigationTitle("Receipt photo")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+        .presentationDetents([.medium])
+    }
+
+    private var noteSheet: some View {
+        NavigationStack {
+            VStack(spacing: 14) {
+                TextEditor(text: $notes)
+                    .frame(minHeight: 120)
+                    .padding(8)
+                    .background(c.bg)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                OxtopusButton(title: "Done") {
+                    activeSheet = nil
+                }
+                Spacer()
+            }
+            .padding(20)
+            .background(c.card.ignoresSafeArea())
+            .navigationTitle("Note")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+        .presentationDetents([.medium])
+    }
+}

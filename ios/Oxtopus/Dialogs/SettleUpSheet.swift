@@ -1,0 +1,227 @@
+import OxtopusCore
+import SwiftUI
+
+struct SettleUpSheet: View {
+    @Environment(\.oxtopusColors) private var c
+    let groupDetails: [GroupDetailUiModel]
+    let initialGroupId: Int64?
+    let initialTransfer: SuggestedTransfer?
+    var onInviteFriends: ((Int64) -> Void)? = nil
+    let onDismiss: () -> Void
+    let onConfirmSettlement: (Int64, Int64, Int64, Int64, String) -> Void
+
+    @State private var selectedGroupId: Int64
+    @State private var payerId: Int64
+    @State private var receiverId: Int64
+    @State private var amountText: String
+    @State private var notes = ""
+    @State private var errorMessage: String?
+
+    init(
+        groupDetails: [GroupDetailUiModel],
+        initialGroupId: Int64? = nil,
+        initialTransfer: SuggestedTransfer? = nil,
+        onInviteFriends: ((Int64) -> Void)? = nil,
+        onDismiss: @escaping () -> Void,
+        onConfirmSettlement: @escaping (Int64, Int64, Int64, Int64, String) -> Void
+    ) {
+        self.groupDetails = groupDetails
+        self.initialGroupId = initialGroupId
+        self.initialTransfer = initialTransfer
+        self.onInviteFriends = onInviteFriends
+        self.onDismiss = onDismiss
+        self.onConfirmSettlement = onConfirmSettlement
+
+        let initialDetail = groupDetails.first { $0.summary.id == initialGroupId }
+            ?? groupDetails.first { !$0.suggestedTransfers.isEmpty }
+            ?? groupDetails[0]
+        let defaultTransfer = initialTransfer
+            ?? initialDetail.suggestedTransfers.first { $0.involvesCurrentUser }
+            ?? initialDetail.suggestedTransfers.first
+        let selfId = initialDetail.summary.identityMemberId
+        let initialPayer = defaultTransfer?.fromMemberId ?? selfId
+        let initialReceiver = defaultTransfer?.toMemberId
+            ?? initialDetail.summary.members.first { $0.id != initialPayer }?.id
+            ?? selfId
+
+        _selectedGroupId = State(initialValue: initialDetail.summary.id)
+        _payerId = State(initialValue: initialPayer)
+        _receiverId = State(initialValue: initialReceiver)
+        _amountText = State(initialValue: defaultTransfer.map {
+            CurrencyFormatter.centsToInputString($0.amountCents, currency: initialDetail.summary.currency)
+        } ?? "")
+    }
+
+    private var activeDetail: GroupDetailUiModel {
+        groupDetails.first { $0.summary.id == selectedGroupId } ?? groupDetails[0]
+    }
+
+    var body: some View {
+        let currency = activeDetail.summary.currency
+        let members = activeDetail.summary.members
+        let isSoloTrip = members.count <= 1
+
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("This records a balance adjustment only. No payment is sent.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(c.muted)
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Trip")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(c.muted)
+                        Picker("Trip", selection: $selectedGroupId) {
+                            ForEach(groupDetails) { detail in
+                                Text(detail.summary.name).tag(detail.summary.id)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(10)
+                        .background(c.bg)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .onChange(of: selectedGroupId) { _, _ in
+                            let detail = activeDetail
+                            if let first = detail.suggestedTransfers.first {
+                                payerId = first.fromMemberId
+                                receiverId = first.toMemberId
+                                amountText = CurrencyFormatter.centsToInputString(first.amountCents, currency: detail.summary.currency)
+                            } else {
+                                let selfId = detail.summary.identityMemberId
+                                payerId = selfId
+                                receiverId = detail.summary.members.first { $0.id != selfId }?.id ?? selfId
+                                amountText = ""
+                            }
+                            errorMessage = nil
+                        }
+                    }
+
+                    if isSoloTrip {
+                        Text("Add another person to record a person-to-person payment, or use Settle whole trip from the trip screen.")
+                            .font(.system(size: 13))
+                            .foregroundStyle(c.muted)
+                            .padding(12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(c.bg)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+                        HStack(spacing: 10) {
+                            OxtopusButton(title: "Close", isSecondary: true, action: onDismiss)
+                            if let onInviteFriends {
+                                OxtopusButton(title: "Invite friends", iconSystemName: "square.and.arrow.up") {
+                                    onInviteFriends(activeDetail.summary.id)
+                                }
+                            }
+                        }
+                    } else {
+                        if !activeDetail.suggestedTransfers.isEmpty {
+                            Text("Suggested balances")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(c.muted)
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    ForEach(activeDetail.suggestedTransfers) { transfer in
+                                        let selected = payerId == transfer.fromMemberId && receiverId == transfer.toMemberId
+                                        SoftPillBadge(
+                                            text: "\(TripDateFormatter.shortMemberName(transfer.fromMemberName)) → \(TripDateFormatter.shortMemberName(transfer.toMemberName)) (\(CurrencyFormatter.format(transfer.amountCents, currency: currency)))",
+                                            containerColor: selected ? c.mint : c.bg,
+                                            contentColor: selected ? c.primary : c.muted
+                                        ) {
+                                            payerId = transfer.fromMemberId
+                                            receiverId = transfer.toMemberId
+                                            amountText = CurrencyFormatter.centsToInputString(transfer.amountCents, currency: currency)
+                                            errorMessage = nil
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        HStack(spacing: 10) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Who paid")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(c.muted)
+                                Picker("Payer", selection: $payerId) {
+                                    ForEach(members) { m in
+                                        Text(m.id == activeDetail.summary.identityMemberId ? "You" : m.name).tag(m.id)
+                                    }
+                                }
+                                .pickerStyle(.menu)
+                                .padding(8)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(c.bg)
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            }
+
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Who received")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(c.muted)
+                                Picker("Receiver", selection: $receiverId) {
+                                    ForEach(members) { m in
+                                        Text(m.id == activeDetail.summary.identityMemberId ? "You" : m.name).tag(m.id)
+                                    }
+                                }
+                                .pickerStyle(.menu)
+                                .padding(8)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(c.bg)
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            }
+                        }
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Amount (\(currency.code))")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(c.muted)
+                            TextField("0.00", text: $amountText)
+                                .keyboardType(.decimalPad)
+                                .font(.system(size: 20, weight: .bold))
+                                .padding(12)
+                                .background(c.bg)
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Notes (optional)")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(c.muted)
+                            TextField("Cash, bank transfer…", text: $notes)
+                                .padding(12)
+                                .background(c.bg)
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
+
+                        if let errorMessage {
+                            Text(errorMessage)
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(c.debt)
+                        }
+
+                        HStack(spacing: 10) {
+                            OxtopusButton(title: "Cancel", isSecondary: true, action: onDismiss)
+                            OxtopusButton(title: "Record payment") {
+                                guard payerId != receiverId else {
+                                    errorMessage = "Payer and receiver must be different."
+                                    return
+                                }
+                                guard let cents = CurrencyFormatter.parseInputToCents(amountText, currency: currency), cents > 0 else {
+                                    errorMessage = "Enter a valid amount."
+                                    return
+                                }
+                                onConfirmSettlement(activeDetail.summary.id, payerId, receiverId, cents, notes)
+                            }
+                        }
+                    }
+                }
+                .padding(20)
+            }
+            .background(c.card.ignoresSafeArea())
+            .navigationTitle("Record a settlement")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+}

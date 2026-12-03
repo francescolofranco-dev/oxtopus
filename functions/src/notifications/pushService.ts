@@ -132,6 +132,17 @@ export async function sendTripPushNotifications(
           channelId: TRIP_NOTIFICATION_CHANNEL_ID,
         },
       },
+      apns: {
+        headers: {
+          "apns-priority": "10",
+        },
+        payload: {
+          aps: {
+            sound: "default",
+            "mutable-content": 1,
+          },
+        },
+      },
     });
 
     sent += response.successCount;

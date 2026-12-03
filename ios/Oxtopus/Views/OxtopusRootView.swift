@@ -1,0 +1,487 @@
+import OxtopusCore
+import SwiftUI
+
+struct OxtopusRootView: View {
+    @Environment(\.colorScheme) private var systemColorScheme
+    let viewModel: OxtopusViewModel
+    @Binding var incomingInviteURI: String?
+    @Binding var incomingTripShareToken: String?
+
+    @State private var currentTab: MainTab = .home
+    @State private var selectedTripId: Int64?
+    @State private var showTripSettings = false
+    @State private var showEditTrip = false
+    @State private var viewingProfileTarget: ProfileTarget?
+
+    @State private var showExpenseScreen = false
+    @State private var expenseInitialGroupId: Int64?
+    @State private var editingExpense: ActivityItemUiModel?
+
+    @State private var showCreateTripSheet = false
+    @State private var showSettleSheet = false
+    @State private var settleInitialGroupId: Int64?
+    @State private var settleInitialTransfer: SuggestedTransfer?
+
+    @State private var selectedActivityDetail: ActivityItemUiModel?
+    @State private var shareTripPayload: SharedTripPayload?
+
+    @State private var showJoinTripSheet = false
+    @State private var joinInitialPayload: SharedTripPayload?
+    @State private var joinInitialError: String?
+
+    struct ProfileTarget: Identifiable {
+        let id = UUID()
+        let member: Member
+        let contextTripId: Int64?
+    }
+
+    private var activeColors: OxtopusColors {
+        switch viewModel.uiState.preferences.themeMode {
+        case .light: return .light
+        case .dark: return .dark
+        case .system: return systemColorScheme == .dark ? .dark : .light
+        }
+    }
+
+    private var preferredColorScheme: ColorScheme? {
+        switch viewModel.uiState.preferences.themeMode {
+        case .light: return .light
+        case .dark: return .dark
+        case .system: return nil
+        }
+    }
+
+    var body: some View {
+        let colors = activeColors
+        let uiState = viewModel.uiState
+
+        Group {
+            if !uiState.isLoaded || uiState.currentUser == nil {
+                ZStack {
+                    colors.bg.ignoresSafeArea()
+                    ProgressView().tint(colors.primary)
+                }
+            } else {
+                let currentUser = uiState.currentUser!
+                let selectedDetail = currentTab == .home ? selectedTripId.flatMap { uiState.groupDetails[$0] } : nil
+
+                TabView(selection: $currentTab) {
+                    homeTabContent(uiState: uiState, currentUser: currentUser, selectedDetail: selectedDetail, colors: colors)
+                        .tabItem {
+                            Label("Trips", systemImage: "airplane")
+                        }
+                        .tag(MainTab.home)
+
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 0) {
+                            TopBrandBar(
+                                initials: currentUser.initials,
+                                avatarPhotoPath: uiState.preferences.avatarPhotoPath
+                            ) {
+                                viewingProfileTarget = ProfileTarget(member: currentUser, contextTripId: selectedTripId)
+                            }
+                            SettingsView(
+                                uiState: uiState,
+                                onUpdateTheme: viewModel.updateThemeMode,
+                                onUpdateDefaultSplit: viewModel.updateDefaultSplitType,
+                                onToggleSimplifyDebts: viewModel.updateSimplifyDebts,
+                                onTogglePushNotifications: viewModel.updatePushNotificationsEnabled,
+                                onToggleEmailNotifications: viewModel.updateEmailNotificationsEnabled
+                            )
+                        }
+                        .padding(.horizontal, 22)
+                        .padding(.vertical, 18)
+                    }
+                    .background(colors.bg.ignoresSafeArea())
+                    .tabItem {
+                        Label("Settings", systemImage: "gearshape.fill")
+                    }
+                    .tag(MainTab.settings)
+                }
+                .tint(colors.primary)
+                .fullScreenCover(isPresented: $showExpenseScreen) {
+                    if let targetId = editingExpense?.groupId ?? expenseInitialGroupId ?? selectedTripId,
+                       let trip = uiState.groupDetails[targetId]?.summary {
+                        AddEditExpenseView(
+                            trip: trip,
+                            editingExpense: editingExpense,
+                            defaultSplitType: uiState.preferences.defaultSplitType,
+                            onDismiss: {
+                                showExpenseScreen = false
+                                editingExpense = nil
+                            },
+                            onSave: { id, groupId, desc, totalCents, payerId, splitType, icon, splits, notes, receiptPath, createdAt in
+                                viewModel.saveExpense(
+                                    expenseId: id,
+                                    groupId: groupId,
+                                    description: desc,
+                                    totalAmountCents: totalCents,
+                                    paidByMemberId: payerId,
+                                    splitType: splitType,
+                                    categoryIconKey: icon,
+                                    splitsByMember: splits,
+                                    notes: notes,
+                                    receiptPhotoPath: receiptPath,
+                                    createdAtEpochMs: createdAt
+                                )
+                                showExpenseScreen = false
+                                editingExpense = nil
+                            }
+                        )
+                    }
+                }
+                .fullScreenCover(isPresented: $showEditTrip) {
+                    if let tripId = selectedTripId, let trip = uiState.groupDetails[tripId]?.summary {
+                        EditTripView(
+                            trip: trip,
+                            onDismiss: { showEditTrip = false },
+                            onSave: { name, currency, customPhotoPath in
+                                viewModel.saveGroup(
+                                    groupId: trip.id,
+                                    name: name,
+                                    currency: currency,
+                                    simplifyDebts: trip.simplifyDebts,
+                                    customPhotoPath: customPhotoPath
+                                )
+                                showEditTrip = false
+                            }
+                        )
+                    }
+                }
+                .fullScreenCover(item: $viewingProfileTarget) { target in
+                    let liveMember = uiState.allMembers.first { $0.id == target.member.id } ?? target.member
+                    let contextDetail = target.contextTripId.flatMap { uiState.groupDetails[$0] }
+                    let contextTrip = contextDetail?.summary
+                    let isSelf = liveMember.isCurrentUser || (
+                        contextTrip != nil &&
+                        liveMember.id == contextTrip?.identityMemberId &&
+                        liveMember.name.caseInsensitiveCompare(uiState.preferences.userName) == .orderedSame
+                    )
+                    MemberProfileView(
+                        member: liveMember,
+                        isSelf: isSelf,
+                        userEmail: uiState.preferences.userEmail,
+                        contextTripDetail: contextDetail,
+                        allTrips: uiState.groups,
+                        onDismiss: { viewingProfileTarget = nil },
+                        onOpenTrip: { tripId in
+                            viewingProfileTarget = nil
+                            selectedTripId = tripId
+                            currentTab = .home
+                        },
+                        onSettleWithMember: { tripId, transfer in
+                            viewingProfileTarget = nil
+                            settleInitialGroupId = tripId
+                            settleInitialTransfer = transfer
+                            showSettleSheet = true
+                        },
+                        onSaveSelfPhoto: isSelf ? { savedPath in
+                            let old = uiState.preferences.avatarPhotoPath
+                            viewModel.updateAvatarPhoto(savedPath)
+                            PhotoStorageService.deletePhotoIfInternal(old)
+                        } : nil,
+                        onRemoveSelfPhoto: isSelf ? {
+                            let old = uiState.preferences.avatarPhotoPath
+                            viewModel.updateAvatarPhoto(nil)
+                            PhotoStorageService.deletePhotoIfInternal(old)
+                        } : nil,
+                        onSaveSelfProfile: isSelf ? { updatedName, updatedEmail in
+                            viewModel.updateUserProfile(name: updatedName, email: updatedEmail)
+                        } : nil,
+                        onRemoveFromTrip: (!isSelf && contextDetail != nil) ? {
+                            if let groupId = contextDetail?.summary.id {
+                                viewModel.removeMemberFromTrip(groupId: groupId, memberId: liveMember.id)
+                            }
+                            viewingProfileTarget = nil
+                        } : nil
+                    )
+                }
+                .sheet(isPresented: $showCreateTripSheet) {
+                    CreateTripSheet(
+                        onDismiss: { showCreateTripSheet = false },
+                        onSave: { name, currency, customPhotoPath in
+                            viewModel.saveGroup(
+                                groupId: nil,
+                                name: name,
+                                currency: currency,
+                                simplifyDebts: uiState.preferences.simplifyDebts,
+                                customPhotoPath: customPhotoPath
+                            ) { savedId in
+                                selectedTripId = savedId
+                                currentTab = .home
+                            }
+                            showCreateTripSheet = false
+                        }
+                    )
+                }
+                .sheet(isPresented: $showSettleSheet) {
+                    if !uiState.groups.isEmpty {
+                        SettleUpSheet(
+                            groupDetails: Array(uiState.groupDetails.values),
+                            initialGroupId: settleInitialGroupId,
+                            initialTransfer: settleInitialTransfer,
+                            onInviteFriends: { groupId in
+                                showSettleSheet = false
+                                settleInitialTransfer = nil
+                                shareTripPayload = viewModel.generateSharePayload(groupId: groupId)
+                            },
+                            onDismiss: {
+                                showSettleSheet = false
+                                settleInitialTransfer = nil
+                            },
+                            onConfirmSettlement: { groupId, payerId, receiverId, amountCents, notes in
+                                viewModel.recordSettlement(
+                                    groupId: groupId,
+                                    payerMemberId: payerId,
+                                    receiverMemberId: receiverId,
+                                    amountCents: amountCents,
+                                    notes: notes
+                                )
+                                showSettleSheet = false
+                                settleInitialTransfer = nil
+                            }
+                        )
+                    }
+                }
+                .sheet(item: Binding(
+                    get: { shareTripPayload.map { SharedPayloadBox(payload: $0) } },
+                    set: { if $0 == nil { shareTripPayload = nil } }
+                )) { box in
+                    ShareTripLinkSheet(
+                        payload: box.payload,
+                        onDismiss: { shareTripPayload = nil },
+                        onPreviewJoinFlow: { previewPayload in
+                            shareTripPayload = nil
+                            joinInitialPayload = previewPayload
+                            joinInitialError = nil
+                            showJoinTripSheet = true
+                        }
+                    )
+                }
+                .sheet(isPresented: $showJoinTripSheet) {
+                    JoinTripLinkSheet(
+                        initialPayload: joinInitialPayload,
+                        defaultUserName: uiState.preferences.userName,
+                        initialError: joinInitialError,
+                        onDismiss: {
+                            showJoinTripSheet = false
+                            joinInitialPayload = nil
+                            joinInitialError = nil
+                        },
+                        onJoinTrip: { payload, claimedSyncKey, newName, newColor in
+                            viewModel.joinSharedTrip(
+                                payload: payload,
+                                claimedMemberSyncKey: claimedSyncKey,
+                                newMemberName: newName,
+                                newMemberColor: newColor
+                            ) { joinedId in
+                                showJoinTripSheet = false
+                                joinInitialPayload = nil
+                                joinInitialError = nil
+                                selectedTripId = joinedId
+                                currentTab = .home
+                            }
+                        }
+                    )
+                }
+                .sheet(item: $selectedActivityDetail) { detail in
+                    let liveDetail = uiState.groupDetails[detail.groupId]?
+                        .activities
+                        .first { $0.id == detail.id } ?? detail
+                    ExpenseDetailSheet(
+                        item: liveDetail,
+                        currency: liveDetail.currency,
+                        onDismiss: { selectedActivityDetail = nil },
+                        onEdit: {
+                            selectedActivityDetail = nil
+                            editingExpense = liveDetail
+                            expenseInitialGroupId = liveDetail.groupId
+                            showExpenseScreen = true
+                        },
+                        onDelete: {
+                            viewModel.deleteExpense(expenseId: liveDetail.id)
+                            selectedActivityDetail = nil
+                        },
+                        onClickMember: { member in
+                            selectedActivityDetail = nil
+                            viewingProfileTarget = ProfileTarget(member: member, contextTripId: liveDetail.groupId)
+                        }
+                    )
+                }
+            }
+        }
+        .environment(\.oxtopusColors, colors)
+        .preferredColorScheme(preferredColorScheme)
+        .onChange(of: incomingInviteURI) { _, uri in
+            handleIncomingInvite(uri)
+        }
+        .onChange(of: incomingTripShareToken) { _, token in
+            handleIncomingTripToken(token)
+        }
+        .onChange(of: viewModel.uiState.isLoaded) { _, loaded in
+            if loaded {
+                handleIncomingInvite(incomingInviteURI)
+                handleIncomingTripToken(incomingTripShareToken)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func homeTabContent(
+        uiState: OxtopusUiState,
+        currentUser: Member,
+        selectedDetail: GroupDetailUiModel?,
+        colors: OxtopusColors
+    ) -> some View {
+        if let selectedDetail, showTripSettings {
+            TripSettingsView(
+                detail: selectedDetail,
+                onBack: { showTripSettings = false },
+                onEditTripDetails: { showEditTrip = true },
+                onInviteViaLink: {
+                    shareTripPayload = viewModel.generateSharePayload(groupId: selectedDetail.summary.id)
+                },
+                onClickMember: { member in
+                    viewingProfileTarget = ProfileTarget(member: member, contextTripId: selectedDetail.summary.id)
+                },
+                onToggleSimplifyDebts: { enabled in
+                    viewModel.toggleTripSimplifyDebts(groupId: selectedDetail.summary.id, enabled: enabled)
+                },
+                onSwitchIdentity: { memberId in
+                    viewModel.switchGroupIdentity(groupId: selectedDetail.summary.id, memberId: memberId)
+                },
+                onLeaveTrip: {
+                    viewModel.leaveGroup(groupId: selectedDetail.summary.id)
+                    showEditTrip = false
+                    showTripSettings = false
+                    selectedTripId = nil
+                },
+                onDeleteTrip: {
+                    viewModel.deleteGroup(groupId: selectedDetail.summary.id)
+                    showEditTrip = false
+                    showTripSettings = false
+                    selectedTripId = nil
+                }
+            )
+        } else if let selectedDetail {
+            TripDetailView(
+                detail: selectedDetail,
+                onBack: { selectedTripId = null_int64 },
+                onAddExpense: {
+                    editingExpense = nil
+                    expenseInitialGroupId = selectedDetail.summary.id
+                    showExpenseScreen = true
+                },
+                onShareTrip: {
+                    shareTripPayload = viewModel.generateSharePayload(groupId: selectedDetail.summary.id)
+                },
+                onOpenTripSettings: { showTripSettings = true },
+                onSettleTransfer: { transfer in
+                    settleInitialGroupId = selectedDetail.summary.id
+                    settleInitialTransfer = transfer
+                    showSettleSheet = true
+                },
+                onSettleMyPart: { viewModel.settleMyPart(groupId: selectedDetail.summary.id) },
+                onSettleWholeTrip: { viewModel.settleWholeTrip(groupId: selectedDetail.summary.id) },
+                onReopenTrip: { viewModel.reopenTrip(groupId: selectedDetail.summary.id) },
+                onClickActivity: { selectedActivityDetail = $0 },
+                onClickMember: { member in
+                    viewingProfileTarget = ProfileTarget(member: member, contextTripId: selectedDetail.summary.id)
+                }
+            )
+        } else {
+            ZStack(alignment: .bottomTrailing) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        TopBrandBar(
+                            initials: currentUser.initials,
+                            avatarPhotoPath: uiState.preferences.avatarPhotoPath
+                        ) {
+                            viewingProfileTarget = ProfileTarget(member: currentUser, contextTripId: selectedTripId)
+                        }
+                        HomeView(
+                            uiState: uiState,
+                            onOpenTrip: { tripId in
+                                showEditTrip = false
+                                showTripSettings = false
+                                selectedTripId = tripId
+                            },
+                            onAddExpenseInTrip: { tripId in
+                                selectedTripId = tripId
+                                editingExpense = nil
+                                expenseInitialGroupId = tripId
+                                showExpenseScreen = true
+                            },
+                            onShareTrip: { tripId in
+                                shareTripPayload = viewModel.generateSharePayload(groupId: tripId)
+                            },
+                            onNewTrip: { showCreateTripSheet = true },
+                            onJoinByLink: {
+                                joinInitialPayload = nil
+                                joinInitialError = nil
+                                showJoinTripSheet = true
+                            }
+                        )
+                    }
+                    .padding(.horizontal, 22)
+                    .padding(.vertical, 18)
+                }
+                .background(colors.bg.ignoresSafeArea())
+
+                if !uiState.groups.isEmpty {
+                    Button {
+                        showCreateTripSheet = true
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "plus")
+                                .font(.system(size: 15, weight: .bold))
+                            Text("New trip")
+                                .font(.system(size: 15, weight: .bold))
+                        }
+                        .foregroundStyle(colors.onPrimary)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 14)
+                        .background(colors.primary)
+                        .clipShape(Capsule())
+                        .shadow(color: Color.black.opacity(0.18), radius: 8, y: 4)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.trailing, 20)
+                    .padding(.bottom, 18)
+                }
+            }
+        }
+    }
+
+    private var null_int64: Int64? { nil }
+
+    private func handleIncomingInvite(_ uri: String?) {
+        guard viewModel.uiState.isLoaded, let uri, !uri.isEmpty else { return }
+        switch InviteLinkCodec.decodeFromAnyText(uri) {
+        case .success(let payload):
+            joinInitialPayload = payload
+            joinInitialError = nil
+        case .error(let msg):
+            joinInitialPayload = nil
+            joinInitialError = msg
+        }
+        showJoinTripSheet = true
+        incomingInviteURI = nil
+    }
+
+    private func handleIncomingTripToken(_ token: String?) {
+        guard viewModel.uiState.isLoaded, let token, !token.isEmpty else { return }
+        if let targetId = viewModel.findGroupIdByShareToken(token) {
+            showEditTrip = false
+            showTripSettings = false
+            currentTab = .home
+            selectedTripId = targetId
+        }
+        incomingTripShareToken = nil
+    }
+}
+
+private struct SharedPayloadBox: Identifiable {
+    let id = UUID()
+    let payload: SharedTripPayload
+}

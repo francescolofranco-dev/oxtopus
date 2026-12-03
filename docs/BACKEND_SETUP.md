@@ -33,9 +33,10 @@ This backend is designed to stay inside Firebase and Resend free tiers for small
 3. Enable **Authentication → Sign-in method → Anonymous**.
 4. Create **Cloud Firestore** (Native mode, `nam5` / `us-central1` recommended for free-tier alignment).
 5. Enable **Cloud Storage** in **`us-central1`** (must be a US multi-region/single-region such as `us-central1` for the 5 GB free tier).
-6. Register the Android apps in **Project settings → Your apps**:
-   - Release package: `dev.lofrancolabs.oxtopus`
-   - Debug package (optional, for debug builds): `dev.lofrancolabs.oxtopus.debug`
+6. Register the Android & iOS apps in **Project settings → Your apps**:
+   - Android Release package: `dev.lofrancolabs.oxtopus`
+   - Android Debug package (optional, for debug builds): `dev.lofrancolabs.oxtopus.debug`
+   - iOS Bundle ID: `dev.lofrancolabs.oxtopus` (download `GoogleService-Info.plist` to `ios/Oxtopus/GoogleService-Info.plist`, and upload your APNs `.p8` key under **Cloud Messaging → Apple app configuration** — see [docs/APP_STORE.md](APP_STORE.md)).
 7. Download `google-services.json` and save it at:
    - `app/google-services.json` (gitignored — never commit to Git).
    - For GitHub Actions release builds, base64-encode it and save it as the `GOOGLE_SERVICES_JSON_BASE64` repository secret:

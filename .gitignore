@@ -25,3 +25,16 @@ functions/lib/
 functions/.env
 functions/.env.*
 !functions/.env.example
+
+# iOS
+ios/Oxtopus/GoogleService-Info.plist
+ios/Oxtopus.xcodeproj/
+ios/DerivedData/
+ios/OxtopusCore/.build/
+ios/.build/
+ios/ExportOptions.plist
+*.p12
+*.mobileprovision
+*.ipa
+*.xcarchive
+*.p8

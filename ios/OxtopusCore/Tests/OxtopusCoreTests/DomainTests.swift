@@ -1,0 +1,160 @@
+import XCTest
+@testable import OxtopusCore
+
+final class DomainTests: XCTestCase {
+
+    func testBalanceCalculator_simplifyDebtsMinimizesTransfers() {
+        let m1 = Member(id: 1, name: "You", isCurrentUser: true)
+        let m2 = Member(id: 2, name: "Alex", isCurrentUser: false)
+        let m3 = Member(id: 3, name: "Sofia", isCurrentUser: false)
+        let members = [1: m1, 2: m2, 3: m3]
+
+        let entries = [
+            LedgerEntry(
+                id: 1,
+                groupId: 1,
+                paidByMemberId: 1,
+                totalAmountCents: 3000,
+                isSettlement: false,
+                splits: [
+                    LedgerSplit(memberId: 1, owedAmountCents: 1000),
+                    LedgerSplit(memberId: 2, owedAmountCents: 1000),
+                    LedgerSplit(memberId: 3, owedAmountCents: 1000)
+                ]
+            ),
+            LedgerEntry(
+                id: 2,
+                groupId: 1,
+                paidByMemberId: 2,
+                totalAmountCents: 2000,
+                isSettlement: false,
+                splits: [
+                    LedgerSplit(memberId: 2, owedAmountCents: 1000),
+                    LedgerSplit(memberId: 3, owedAmountCents: 1000)
+                ]
+            )
+        ]
+
+        let net = BalanceCalculator.computeGroupNetBalances(memberIds: [1, 2, 3], entries: entries)
+        XCTAssertEqual(net[1], 2000)
+        XCTAssertEqual(net[2], 0)
+        XCTAssertEqual(net[3], -2000)
+
+        let simplified = BalanceCalculator.simplifyDebts(netBalances: net, membersById: members, currentUserId: 1)
+        XCTAssertEqual(simplified.count, 1)
+        XCTAssertEqual(simplified[0].fromMemberId, 3)
+        XCTAssertEqual(simplified[0].toMemberId, 1)
+        XCTAssertEqual(simplified[0].amountCents, 2000)
+        XCTAssertTrue(simplified[0].involvesCurrentUser)
+        XCTAssertFalse(simplified[0].currentUserIsPayer)
+    }
+
+    func testSplitCalculator_equalExactPercentShares() {
+        // Equal with remainder: 1000 / 3 = 333, 333, 334 (non-payer gets extra cent first)
+        let eq = SplitCalculator.calculateEqualSplits(totalCents: 1000, participantIds: [1, 2, 3], payerId: 1)
+        guard case let .success(eqSplits) = eq else { return XCTFail("Expected success") }
+        XCTAssertEqual(eqSplits[1], 333)
+        XCTAssertEqual(eqSplits[2], 334)
+        XCTAssertEqual(eqSplits[3], 333)
+
+        // Exact mismatch returns error
+        let exErr = SplitCalculator.validateAndBuildExactSplits(totalCents: 1000, exactCentsByMember: [1: 500, 2: 400])
+        if case .success = exErr { XCTFail("Expected error") }
+
+        // Percent 100% (10_000 bp)
+        let pct = SplitCalculator.validateAndBuildPercentSplits(totalCents: 1000, basisPointsByMember: [1: 5000, 2: 5000])
+        XCTAssertEqual(pct, .success([1: 500, 2: 500]))
+
+        // Shares 2:1
+        let sh = SplitCalculator.validateAndBuildShareSplits(totalCents: 1000, sharesByMember: [1: 2, 2: 1])
+        guard case let .success(shSplits) = sh else { return XCTFail("Expected success") }
+        XCTAssertEqual(shSplits.values.reduce(0, +), 1000)
+        XCTAssertEqual(shSplits[1], 667)
+        XCTAssertEqual(shSplits[2], 333)
+    }
+
+    func testCurrencyFormatter_formattingAndParsing() {
+        XCTAssertEqual(CurrencyFormatter.format(123456, currency: .eur), "€1,234.56")
+        XCTAssertEqual(CurrencyFormatter.formatSigned(-500, currency: .usd), "−$5.00")
+        XCTAssertEqual(CurrencyFormatter.formatSigned(500, currency: .usd), "+$5.00")
+        XCTAssertEqual(CurrencyFormatter.format(125000, currency: .jpy), "¥1,250")
+        XCTAssertEqual(CurrencyFormatter.parseInputToCents("12,50", currency: .eur), 1250)
+        XCTAssertEqual(CurrencyFormatter.parseInputToCents("0", currency: .eur), nil)
+    }
+
+    func testExpenseComposerAndProfileHelpers() {
+        XCTAssertEqual(ExpenseComposerHelper.inferCategoryIcon(description: "Tapas dinner"), .utensils)
+        XCTAssertEqual(ExpenseComposerHelper.inferCategoryIcon(description: "Morning coffee"), .coffee)
+        XCTAssertEqual(ExpenseComposerHelper.inferCategoryIcon(description: "Airport taxi"), .car)
+        XCTAssertEqual(ExpenseComposerHelper.inferCategoryIcon(description: "Train ticket"), .plane)
+
+        XCTAssertNil(ProfileHelper.validateOptionalEmail(""))
+        XCTAssertNil(ProfileHelper.validateOptionalEmail("fra@lofrancolabs.dev"))
+        XCTAssertNotNil(ProfileHelper.validateOptionalEmail("not-an-email"))
+    }
+
+    func testTripDateFormatterAndNameFormatter() {
+        XCTAssertEqual(TripNameFormatter.capitalizeWords("weekend in lisbon"), "Weekend In Lisbon")
+        XCTAssertEqual(TripDateFormatter.shortMemberName("Alex Morgan"), "Alex M.")
+    }
+
+    func testTripAdminRules() {
+        let you = Member(id: 1, name: "You", isCurrentUser: true)
+        let alex = Member(id: 2, name: "Alex", isCurrentUser: false)
+        let summary = GroupSummary(
+            id: 1,
+            name: "Lisbon",
+            icon: .plane,
+            colorTheme: .mint,
+            members: [you, alex],
+            currentUserBalanceCents: 500,
+            expenseCount: 1,
+            identityMemberId: 1
+        )
+        let detail = GroupDetailUiModel(
+            summary: summary,
+            memberBalances: [1: 500, 2: -500],
+            suggestedTransfers: [],
+            activities: []
+        )
+
+        if case .allowed = TripAdminRules.checkCanLeaveTrip(detail: detail) {
+            XCTFail("Should block leaving when balance != 0")
+        }
+        if case .allowed = TripAdminRules.checkCanDeleteTrip(detail: detail) {
+            XCTFail("Should block deleting when >1 member")
+        }
+        if case .allowed = TripAdminRules.checkCanRemoveMember(member: alex, detail: detail) {
+            XCTFail("Should block removing member with non-zero balance")
+        }
+    }
+
+    func testCropGeometryAndCloudSyncModels() {
+        let rect = CropGeometry.computeSourceCropRect(
+            bitmapWidth: 1000,
+            bitmapHeight: 500,
+            viewportPx: 200,
+            zoom: 1,
+            offsetX: 0,
+            offsetY: 0
+        )
+        XCTAssertEqual(rect.width, 500)
+        XCTAssertEqual(rect.height, 500)
+        XCTAssertEqual(rect.left, 250)
+
+        let trip = CloudTripDoc(
+            shareToken: "abc1234567890",
+            name: "Rome",
+            iconKey: "PLANE",
+            colorKey: "MINT",
+            currencyCode: "EUR",
+            simplifyDebts: true,
+            isManuallySettled: false,
+            createdAtEpochMs: 1000,
+            updatedAtEpochMs: 2000,
+            memberUids: ["u1"]
+        )
+        let decoded = CloudTripDoc.fromDictionary(trip.toDictionary())
+        XCTAssertEqual(decoded, trip)
+    }
+}

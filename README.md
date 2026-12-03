@@ -1,6 +1,6 @@
 # Oxtopus
 
-Native Android group & trip expense splitter built with Kotlin, Jetpack Compose, Room, and MVVM — designed to work **with zero login or accounts required**.
+Native **Android** (Kotlin, Jetpack Compose, Room, MVVM) and **iOS** (SwiftUI, SwiftData/JSON store, `OxtopusCore` Swift Package) group & trip expense splitter — designed to work **with zero login or accounts required**.
 
 ## Key Features
 
@@ -16,9 +16,17 @@ The `functions/`, `firestore.rules`, `storage.rules`, and `firebase.json` files 
 
 ## Build & Verify
 
+### Android
 ```zsh
 ./gradlew :app:testDebugUnitTest :app:lintRelease :app:bundleRelease
 ```
+
+### iOS (`ios/`)
+```zsh
+cd ios/OxtopusCore && swift test
+cd ios && xcodegen generate
+```
+See [docs/APP_STORE.md](docs/APP_STORE.md) for Apple Developer Portal, APNs, Universal Links, and automated TestFlight / App Store Connect CI.
 
 ## Google Play Release
 
