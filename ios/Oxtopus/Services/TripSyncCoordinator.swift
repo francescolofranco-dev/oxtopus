@@ -108,7 +108,13 @@ actor TripSyncCoordinator {
 
         let members = await store.getMembersForGroup(groupId: groupId)
         let syncById = Dictionary(uniqueKeysWithValues: members.map { ($0.id, $0.syncKey) })
-        guard let payerSyncKey = syncById[expense.paidByMemberId] ?? (await store.getMemberRecord(id: expense.paidByMemberId)?.syncKey) else {
+        let resolvedPayerSyncKey: String?
+        if let fromGroup = syncById[expense.paidByMemberId] {
+            resolvedPayerSyncKey = fromGroup
+        } else {
+            resolvedPayerSyncKey = await store.getMemberRecord(id: expense.paidByMemberId)?.syncKey
+        }
+        guard let payerSyncKey = resolvedPayerSyncKey else {
             return
         }
 
