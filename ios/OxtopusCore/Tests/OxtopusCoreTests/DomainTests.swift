@@ -86,7 +86,7 @@ final class DomainTests: XCTestCase {
         XCTAssertEqual(ExpenseComposerHelper.inferCategoryIcon(description: "Tapas dinner"), .utensils)
         XCTAssertEqual(ExpenseComposerHelper.inferCategoryIcon(description: "Morning coffee"), .coffee)
         XCTAssertEqual(ExpenseComposerHelper.inferCategoryIcon(description: "Airport taxi"), .car)
-        XCTAssertEqual(ExpenseComposerHelper.inferCategoryIcon(description: "Train ticket"), .plane)
+        XCTAssertEqual(ExpenseComposerHelper.inferCategoryIcon(description: "Museum ticket"), .plane)
 
         XCTAssertNil(ProfileHelper.validateOptionalEmail(""))
         XCTAssertNil(ProfileHelper.validateOptionalEmail("fra@lofrancolabs.dev"))

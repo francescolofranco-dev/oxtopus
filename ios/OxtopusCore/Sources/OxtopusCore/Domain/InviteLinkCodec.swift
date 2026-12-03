@@ -622,12 +622,12 @@ public enum InviteLinkCodec {
             let bytes = try reader.readBytes(count: compactRawLen)
             return base64UrlEncode(bytes)
         case 1:
-            let bytes = try reader.readBytes(count: 16)
+            let b = Array(try reader.readBytes(count: 16))
             let uuidTuple: uuid_t = (
-                bytes[0], bytes[1], bytes[2], bytes[3],
-                bytes[4], bytes[5], bytes[6], bytes[7],
-                bytes[8], bytes[9], bytes[10], bytes[11],
-                bytes[12], bytes[13], bytes[14], bytes[15]
+                b[0], b[1], b[2], b[3],
+                b[4], b[5], b[6], b[7],
+                b[8], b[9], b[10], b[11],
+                b[12], b[13], b[14], b[15]
             )
             return UUID(uuid: uuidTuple).uuidString.lowercased()
         case 2:
