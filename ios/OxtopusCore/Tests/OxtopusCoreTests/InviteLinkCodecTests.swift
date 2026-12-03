@@ -181,7 +181,8 @@ final class InviteLinkCodecTests: XCTestCase {
         deflateInit_(&stream, Z_BEST_COMPRESSION, ZLIB_VERSION, Int32(MemoryLayout<z_stream>.size))
         defer { deflateEnd(&stream) }
         var out = Data()
-        var buf = [UInt8](repeating: 0, count: 4096)
+        let chunkSize = 4096
+        var buf = [UInt8](repeating: 0, count: chunkSize)
         data.withUnsafeBytes { raw in
             stream.next_in = UnsafeMutablePointer(mutating: raw.bindMemory(to: Bytef.self).baseAddress!)
             stream.avail_in = uInt(data.count)
@@ -189,10 +190,10 @@ final class InviteLinkCodecTests: XCTestCase {
             repeat {
                 buf.withUnsafeMutableBytes { outRaw in
                     stream.next_out = outRaw.bindMemory(to: Bytef.self).baseAddress!
-                    stream.avail_out = uInt(buf.count)
+                    stream.avail_out = uInt(chunkSize)
                     status = deflate(&stream, Z_FINISH)
                 }
-                let have = buf.count - Int(stream.avail_out)
+                let have = chunkSize - Int(stream.avail_out)
                 if have > 0 { out.append(buf, count: have) }
             } while status == Z_OK
         }

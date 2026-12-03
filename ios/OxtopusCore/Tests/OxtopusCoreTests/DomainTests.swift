@@ -7,7 +7,7 @@ final class DomainTests: XCTestCase {
         let m1 = Member(id: 1, name: "You", isCurrentUser: true)
         let m2 = Member(id: 2, name: "Alex", isCurrentUser: false)
         let m3 = Member(id: 3, name: "Sofia", isCurrentUser: false)
-        let members = [1: m1, 2: m2, 3: m3]
+        let members: [Int64: Member] = [1: m1, 2: m2, 3: m3]
 
         let entries = [
             LedgerEntry(
