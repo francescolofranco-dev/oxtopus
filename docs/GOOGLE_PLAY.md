@@ -1,14 +1,16 @@
 # Google Play Setup — Oxtopus
 
-Updated 29 November 2026.
+Updated 3 December 2026.
 
-**Oxtopus** is registered in Google Play Console under the personal Lofranco Labs developer account and live on the **Internal testing** track for the owner (`lofranco.francesco@gmail.com`).
+**Oxtopus** is registered in Google Play Console under the personal Lofranco Labs developer account. Release `1.0.31` (version code `31`) is live on **Internal testing** and submitted for Google review on **Closed testing – Alpha** (all 178 countries/regions) to start the 14-day closed test required for Production access.
 
 - **Package**: `dev.lofrancolabs.oxtopus`
 - **Console App ID**: `4975813417592839845`
 - **Dashboard**: `https://play.google.com/console/u/0/developers/6260746674436156402/app/4975813417592839845/app-dashboard`
 - **Internal Testing Track**: `https://play.google.com/console/u/0/developers/6260746674436156402/app/4975813417592839845/tracks/internal-testing?releaseType=defaultReleases`
 - **Internal Testing Opt-In URL**: `https://play.google.com/apps/internaltest/4701011423305252375`
+- **Closed Testing Opt-In (Web)**: `https://play.google.com/apps/testing/dev.lofrancolabs.oxtopus` *(active once Google approves the Closed testing – Alpha review)*
+- **Closed Testing Opt-In (Android)**: `https://play.google.com/store/apps/details?id=dev.lofrancolabs.oxtopus`
 - **Default language**: English (United Kingdom), `en-GB`
 - **Pricing & audience**: Free app; adults 18 and over
 - **Category**: Productivity
@@ -26,6 +28,17 @@ All **App content** declarations are completed (0 needing attention):
 - Data safety: encrypted in transit, no data shared with third parties, deletion URL `https://lofrancolabs.dev/privacy.html`; collects only app-functionality data (Anonymous User ID [required], optional Name, optional Email address, optional Photos, optional Device/FCM ID).
 - IARC content rating completed (PEGI 3 / ESRB Everyone / All ages).
 - **Internal testing testers**: `Internal - Owner` list (`lofranco.francesco@gmail.com`).
+- **Closed testing – Alpha**:
+  - Countries/regions: All 178 entries (177 countries/regions + Rest of world).
+  - Tester lists: `Closed Testing` (104 users) and `Internal - Owner` (1 user); feedback email `lofranco.francesco@gmail.com`.
+  - Release `31 (1.0.31)` + all 15 pending store listing / App content changes submitted for review on 3 December 2026.
+
+## Path to Public Production Release
+
+1. Wait for Google Play to approve the **Closed testing – Alpha** review.
+2. Have at least **12 testers** opt in via the Closed testing opt-in link and stay opted in continuously for **14 days** (add any new tester emails/Google Group to the Closed testing Testers tab if using a testing service).
+3. Complete the **Apply for production** questionnaire on the App Dashboard once the 14-day requirement is satisfied.
+4. After Production access is granted, promote the latest verified bundle to **Production** (and optionally set GitHub Actions variable `PLAY_TRACK=production`).
 
 ## Store Listing Copy & Artwork
 
