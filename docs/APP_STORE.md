@@ -3,6 +3,9 @@
 Native SwiftUI iOS app (`ios/`) sharing the same Firebase backend (`functions/`, `firestore.rules`, `storage.rules`) and zero-login invite links (`https://lofrancolabs.dev/o?...`, `oxtopus://join?d=...`) as the Android app.
 
 - **Bundle ID**: `dev.lofrancolabs.oxtopus`
+- **Apple Team ID**: `V7R6272L85`
+- **Firebase iOS App ID**: `1:45543224321:ios:1f70d270e6b300ff0a3c00` (project `oxtopus-app`)
+- **Universal Links**: `https://lofrancolabs.dev/.well-known/apple-app-site-association`
 - **Minimum iOS**: `17.0` (iPhone & iPad)
 - **Project Generator**: `ios/project.yml` (XcodeGen)
 - **Core Swift Package**: `ios/OxtopusCore` (models, domain calculators, `InviteLinkCodec`, `OxtopusLocalStore`, `CloudSyncModels`)
