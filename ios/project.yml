@@ -47,6 +47,12 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         CODE_SIGN_STYLE: Automatic
         ENABLE_USER_SCRIPT_SANDBOXING: NO
+      configs:
+        Release:
+          CODE_SIGN_STYLE: Manual
+          CODE_SIGN_IDENTITY: Apple Distribution
+          DEVELOPMENT_TEAM: V7R6272L85
+          PROVISIONING_PROFILE_SPECIFIER: Oxtopus App Store
     postCompileScripts:
       - name: Copy GoogleService-Info.plist if present
         script: |
