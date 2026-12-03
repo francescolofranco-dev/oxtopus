@@ -35,8 +35,6 @@ targets:
           - "Oxtopus.entitlements"
     entitlements:
       path: Oxtopus/Oxtopus.entitlements
-    info:
-      path: Oxtopus/Resources/Info.plist
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.lofrancolabs.oxtopus
