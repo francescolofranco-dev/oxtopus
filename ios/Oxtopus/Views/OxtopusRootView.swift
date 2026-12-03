@@ -366,7 +366,7 @@ struct OxtopusRootView: View {
         } else if let selectedDetail {
             TripDetailView(
                 detail: selectedDetail,
-                onBack: { selectedTripId = null_int64 },
+                onBack: { selectedTripId = nil },
                 onAddExpense: {
                     editingExpense = nil
                     expenseInitialGroupId = selectedDetail.summary.id
@@ -452,8 +452,6 @@ struct OxtopusRootView: View {
             }
         }
     }
-
-    private var null_int64: Int64? { nil }
 
     private func handleIncomingInvite(_ uri: String?) {
         guard viewModel.uiState.isLoaded, let uri, !uri.isEmpty else { return }

@@ -33,9 +33,6 @@ targets:
           - "Resources/Info.plist"
           - "GoogleService-Info.plist"
           - "Oxtopus.entitlements"
-    resources:
-      - path: Oxtopus/Resources/Assets.xcassets
-      - path: Oxtopus/Resources/PrivacyInfo.xcprivacy
     entitlements:
       path: Oxtopus/Oxtopus.entitlements
     info:

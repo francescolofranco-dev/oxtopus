@@ -18,9 +18,7 @@ struct TopBrandBar: View {
     @Environment(\.oxtopusColors) private var c
     let initials: String
     let avatarPhotoPath: String?
-    let onAvatarClick: () -> Unit
-
-    typealias Unit = () -> Void
+    let onAvatarClick: () -> Void
 
     var body: some View {
         HStack {

@@ -90,7 +90,7 @@ struct MemberProfileView: View {
 
                             Spacer()
 
-                            if isSelf && onSaveSelfProfile != null_placeholder {
+                            if isSelf && onSaveSelfProfile != nil {
                                 Button {
                                     attemptSave()
                                 } label: {
@@ -384,8 +384,6 @@ struct MemberProfileView: View {
             Text(removalBlockedReason ?? "")
         }
     }
-
-    private var null_placeholder: Bool { true }
 
     private func attemptSave() {
         let trimmedName = nameInput.trimmingCharacters(in: .whitespacesAndNewlines)

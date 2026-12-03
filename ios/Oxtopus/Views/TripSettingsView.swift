@@ -166,7 +166,7 @@ struct TripSettingsView: View {
                             showLearnMore = true
                         } label: {
                             (Text("Automatically combines debts to reduce the total number of repayments between trip members. ").foregroundColor(c.muted)
-                                + Text("Learn more").foregroundColor(c.primary).semibold())
+                                + Text("Learn more").foregroundColor(c.primary).fontWeight(.semibold))
                                 .font(.system(size: 13))
                                 .multilineTextAlignment(.leading)
                         }

@@ -172,11 +172,11 @@ struct TripDetailView: View {
                                 Button { onSettleTransfer(transfer) } label: {
                                     if transfer.currentUserIsPayer {
                                         (Text("You owe \(TripDateFormatter.shortMemberName(transfer.toMemberName)) ").foregroundColor(c.muted)
-                                            + Text(CurrencyFormatter.format(transfer.amountCents, currency: currency)).foregroundColor(c.debt).semibold())
+                                            + Text(CurrencyFormatter.format(transfer.amountCents, currency: currency)).foregroundColor(c.debt).fontWeight(.semibold))
                                             .font(.system(size: 13))
                                     } else {
                                         (Text("\(TripDateFormatter.shortMemberName(transfer.fromMemberName)) owes you ").foregroundColor(c.muted)
-                                            + Text(CurrencyFormatter.format(transfer.amountCents, currency: currency)).foregroundColor(c.primary).semibold())
+                                            + Text(CurrencyFormatter.format(transfer.amountCents, currency: currency)).foregroundColor(c.primary).fontWeight(.semibold))
                                             .font(.system(size: 13))
                                     }
                                 }
