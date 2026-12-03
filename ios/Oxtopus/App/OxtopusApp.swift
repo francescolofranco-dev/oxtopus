@@ -4,7 +4,17 @@ import OxtopusCore
 @main
 struct OxtopusApp: App {
     @UIApplicationDelegateAdaptor(OxtopusAppDelegate.self) private var appDelegate
-    @State private var viewModel = OxtopusViewModel()
+    @State private var viewModel: OxtopusViewModel = {
+        #if DEBUG
+        if let demo = ScreenshotDemoConfig.fromProcessArguments() {
+            return OxtopusViewModel(
+                store: OxtopusLocalStore(initialSnapshot: demo.makeSnapshot()),
+                backend: NoopCloudBackendClient()
+            )
+        }
+        #endif
+        return OxtopusViewModel()
+    }()
     @State private var incomingInviteURI: String?
     @State private var incomingTripShareToken: String?
 

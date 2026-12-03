@@ -1,0 +1,195 @@
+name: iOS App Store screenshots
+
+on:
+  workflow_dispatch:
+
+jobs:
+  capture-screenshots:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen and generate Xcode project
+        run: |
+          brew install xcodegen
+          cd ios
+          xcodegen generate
+
+      - name: Build Oxtopus for iOS Simulator (Debug)
+        run: |
+          xcodebuild \
+            -project ios/Oxtopus.xcodeproj \
+            -scheme Oxtopus \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Select iPhone and iPad simulators
+        id: sims
+        run: |
+          python3 - <<'PY'
+          import json, os, re, subprocess, sys
+
+          raw = subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"], text=True)
+          data = json.loads(raw)
+
+          def runtime_ver(rt: str):
+              m = re.search(r"iOS-(\d+)-(\d+)", rt)
+              return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+
+          candidates = []
+          for rt, devs in data.get("devices", {}).items():
+              if "iOS" not in rt:
+                  continue
+              ver = runtime_ver(rt)
+              for d in devs:
+                  if d.get("isAvailable"):
+                      candidates.append((ver, rt, d["name"], d["udid"]))
+
+          # Sort newest iOS runtime first
+          candidates.sort(key=lambda x: x[0], reverse=True)
+
+          iphone_prefs = [
+              "iPhone 17 Pro Max",
+              "iPhone 16 Pro Max",
+              "iPhone 16 Plus",
+              "iPhone 15 Pro Max",
+              "iPhone 15 Plus",
+              "iPhone 14 Pro Max",
+          ]
+          ipad_prefs = [
+              "iPad Pro 13-inch",
+              "iPad Pro (12.9-inch)",
+              "iPad Air 13-inch",
+          ]
+
+          def pick(prefs, fallback_substrings):
+              for pref in prefs:
+                  for ver, rt, name, udid in candidates:
+                      if name == pref or name.startswith(pref):
+                          return (ver, rt, name, udid)
+              for sub in fallback_substrings:
+                  for ver, rt, name, udid in candidates:
+                      if sub in name:
+                          return (ver, rt, name, udid)
+              return None
+
+          iphone = pick(iphone_prefs, ["Pro Max", "Plus"])
+          ipad = pick(ipad_prefs, ["13-inch", "12.9-inch"])
+
+          if not iphone or not ipad:
+              print("Available iOS simulators:")
+              for ver, rt, name, udid in candidates:
+                  print(f"  {rt}: {name} ({udid})")
+              sys.exit(f"Missing simulator: iphone={iphone}, ipad={ipad}")
+
+          print(f"Selected iPhone: {iphone[2]} ({iphone[1]}) -> {iphone[3]}")
+          print(f"Selected iPad:   {ipad[2]} ({ipad[1]}) -> {ipad[3]}")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write(f"iphone_udid={iphone[3]}\n")
+              f.write(f"ipad_udid={ipad[3]}\n")
+          PY
+
+      - name: Capture iPhone and iPad screenshots
+        run: |
+          mkdir -p screenshots
+          APP_PATH="$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator/Oxtopus.app"
+
+          capture_device() {
+            local PREFIX="$1"
+            local UDID="$2"
+
+            xcrun simctl boot "$UDID"
+            xcrun simctl bootstatus "$UDID" -b
+            xcrun simctl status_bar "$UDID" override \
+              --time "9:41" \
+              --batteryState charged \
+              --batteryLevel 100 \
+              --wifiBars 3 \
+              --cellularBars 4
+            xcrun simctl install "$UDID" "$APP_PATH"
+
+            for ENTRY in \
+              "01_home:home" \
+              "02_trip_detail:trip_detail" \
+              "03_add_expense:add_expense" \
+              "04_settle_up:settle_up" \
+              "05_share_link:share_link" \
+              "06_trip_detail_dark:trip_detail_dark"
+            do
+              FILENAME="${ENTRY%%:*}"
+              SCREEN="${ENTRY##*:}"
+              xcrun simctl terminate "$UDID" dev.lofrancolabs.oxtopus 2>/dev/null || true
+              xcrun simctl launch "$UDID" dev.lofrancolabs.oxtopus -screenshot-demo -screenshot-screen "$SCREEN"
+              sleep 4
+              xcrun simctl io "$UDID" screenshot --type=png "screenshots/${PREFIX}_${FILENAME}.png"
+            done
+
+            xcrun simctl shutdown "$UDID" || true
+          }
+
+          capture_device "iphone" "${{ steps.sims.outputs.iphone_udid }}"
+          capture_device "ipad" "${{ steps.sims.outputs.ipad_udid }}"
+
+      - name: Flatten PNGs to opaque RGB and verify dimensions
+        run: |
+          swift - <<'SWIFT'
+          import CoreGraphics
+          import Foundation
+          import ImageIO
+          import UniformTypeIdentifiers
+
+          let fm = FileManager.default
+          let dir = URL(fileURLWithPath: "screenshots")
+          let files = try fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
+              .filter { $0.pathExtension.lowercased() == "png" }
+              .sorted { $0.lastPathComponent < $1.lastPathComponent }
+
+          for url in files {
+              guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+                    let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
+                  fatalError("Failed to read \(url.lastPathComponent)")
+              }
+              let w = img.width
+              let h = img.height
+              let colorSpace = CGColorSpaceCreateDeviceRGB()
+              guard let ctx = CGContext(
+                  data: nil,
+                  width: w,
+                  height: h,
+                  bitsPerComponent: 8,
+                  bytesPerRow: w * 4,
+                  space: colorSpace,
+                  bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+              ) else {
+                  fatalError("Failed to create CGContext for \(url.lastPathComponent)")
+              }
+              ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+              ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+              ctx.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
+              guard let flat = ctx.makeImage(),
+                    let dst = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil) else {
+                  fatalError("Failed to encode \(url.lastPathComponent)")
+              }
+              CGImageDestinationAddImage(dst, flat, nil)
+              guard CGImageDestinationFinalize(dst) else {
+                  fatalError("Failed to finalize \(url.lastPathComponent)")
+              }
+          }
+          SWIFT
+
+          for f in screenshots/*.png; do
+            echo "=== $f ==="
+            sips -g pixelWidth -g pixelHeight -g hasAlpha "$f"
+          done
+
+      - name: Upload screenshot artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-app-store-screenshots
+          path: screenshots/*.png
+          if-no-files-found: error

@@ -33,6 +33,11 @@ public actor OxtopusLocalStore {
         }
     }
 
+    public init(initialSnapshot: OxtopusDatabaseSnapshot) {
+        self.storageURL = nil
+        self.snapshot = initialSnapshot
+    }
+
     public static func defaultStorageURL() -> URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory

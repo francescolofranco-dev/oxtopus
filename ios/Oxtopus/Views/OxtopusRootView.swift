@@ -28,6 +28,7 @@ struct OxtopusRootView: View {
     @State private var showJoinTripSheet = false
     @State private var joinInitialPayload: SharedTripPayload?
     @State private var joinInitialError: String?
+    @State private var didApplyScreenshotRoute = false
 
     struct ProfileTarget: Identifiable {
         let id = UUID()
@@ -322,8 +323,50 @@ struct OxtopusRootView: View {
             if loaded {
                 handleIncomingInvite(incomingInviteURI)
                 handleIncomingTripToken(incomingTripShareToken)
+                Task { await applyScreenshotRouteIfNeeded() }
             }
         }
+        .task {
+            await applyScreenshotRouteIfNeeded()
+        }
+    }
+
+    @MainActor
+    private func applyScreenshotRouteIfNeeded() async {
+        #if DEBUG
+        guard !didApplyScreenshotRoute, viewModel.uiState.isLoaded,
+              let demo = ScreenshotDemoConfig.fromProcessArguments() else { return }
+        didApplyScreenshotRoute = true
+        switch demo.screen {
+        case .home:
+            currentTab = .home
+            selectedTripId = nil
+        case .tripDetail, .tripDetailDark:
+            currentTab = .home
+            selectedTripId = 1
+        case .addExpense:
+            currentTab = .home
+            selectedTripId = 1
+            try? await Task.sleep(for: .milliseconds(350))
+            expenseInitialGroupId = 1
+            editingExpense = viewModel.uiState.groupDetails[1]?.activities.first
+            showExpenseScreen = true
+        case .settleUp:
+            currentTab = .home
+            selectedTripId = 1
+            try? await Task.sleep(for: .milliseconds(350))
+            settleInitialGroupId = 1
+            let detail = viewModel.uiState.groupDetails[1]
+            settleInitialTransfer = detail?.suggestedTransfers.first { $0.involvesCurrentUser }
+                ?? detail?.suggestedTransfers.first
+            showSettleSheet = true
+        case .shareLink:
+            currentTab = .home
+            selectedTripId = 1
+            try? await Task.sleep(for: .milliseconds(350))
+            shareTripPayload = viewModel.generateSharePayload(groupId: 1)
+        }
+        #endif
     }
 
     @ViewBuilder
