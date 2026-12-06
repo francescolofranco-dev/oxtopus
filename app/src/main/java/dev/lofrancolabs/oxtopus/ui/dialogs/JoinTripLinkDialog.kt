@@ -3,26 +3,23 @@ package dev.lofrancolabs.oxtopus.ui.dialogs
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,7 +27,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -48,10 +44,8 @@ import dev.lofrancolabs.oxtopus.ui.components.CategoryTile
 import dev.lofrancolabs.oxtopus.ui.components.MemberAvatar
 import dev.lofrancolabs.oxtopus.ui.components.ShareMigoButton
 import dev.lofrancolabs.oxtopus.ui.components.SoftPillBadge
-import dev.lofrancolabs.oxtopus.ui.icons.ShareMigoIcons
 import dev.lofrancolabs.oxtopus.ui.theme.ShareMigoTheme
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun JoinTripLinkDialog(
     initialPayload: SharedTripPayload?,
@@ -71,30 +65,23 @@ fun JoinTripLinkDialog(
     var decodedPayload by remember(initialPayload) { mutableStateOf(initialPayload) }
     var rawLinkInput by remember { mutableStateOf("") }
     var errorMessage by remember(initialError) { mutableStateOf(initialError) }
+    var showCancelConfirm by remember { mutableStateOf(false) }
 
-    // Selection state once a trip payload is available:
-    // null = "join as new participant"; non-null = existing member's syncKey
-    var selectedExistingSyncKey by remember(decodedPayload) {
-        mutableStateOf<String?>(null)
+    val configuredName = remember(defaultUserName) {
+        defaultUserName.trim().takeIf { it.isNotBlank() && !it.equals("You", ignoreCase = true) }
     }
-    var joinAsNew by remember(decodedPayload) {
-        mutableStateOf(decodedPayload?.members?.isEmpty() == true)
+    var newNameInput by remember(decodedPayload, configuredName) {
+        mutableStateOf(configuredName ?: "")
     }
-    var newNameInput by remember(decodedPayload) {
-        mutableStateOf(
-            if (defaultUserName.equals("You", ignoreCase = true) ||
-                decodedPayload?.members?.any { it.name.equals(defaultUserName, ignoreCase = true) } == true
-            ) {
-                ""
-            } else {
-                defaultUserName
-            }
-        )
-    }
-    var newMemberColor by remember { mutableStateOf(GroupThemeColor.MINT) }
 
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {
+            if (decodedPayload != null) {
+                showCancelConfirm = true
+            } else {
+                onDismiss()
+            }
+        },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
@@ -112,13 +99,7 @@ fun JoinTripLinkDialog(
                 val payload = decodedPayload
                 if (payload == null) {
                     Text(
-                        text = "NO ACCOUNT NEEDED",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = c.primary
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "Join a shared trip",
+                        text = "Join Trip",
                         style = MaterialTheme.typography.titleMedium,
                         color = c.ink
                     )
@@ -202,46 +183,58 @@ fun JoinTripLinkDialog(
                     }
                 } else {
                     Text(
-                        text = "NO LOGIN REQUIRED",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = c.primary
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "Join \"${payload.groupName}\"",
+                        text = "Join Trip",
                         style = MaterialTheme.typography.titleMedium,
                         color = c.ink
                     )
                     Spacer(modifier = Modifier.height(12.dp))
 
                     // Mint trip summary card
+                    val peopleLabel = if (payload.members.size == 1) "1 person" else "${payload.members.size} people"
+                    val expenseLabel = if (payload.expenses.size == 1) "1 expense" else "${payload.expenses.size} expenses"
                     Surface(
                         shape = RoundedCornerShape(18.dp),
                         color = c.mint,
                         border = BorderStroke(1.dp, c.mintBorder),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            CategoryTile(
-                                iconKey = IconKey.fromName(payload.iconKey, IconKey.PLANE),
-                                colorTheme = GroupThemeColor.entries.firstOrNull {
-                                    it.name.equals(payload.colorKey, ignoreCase = true)
-                                } ?: GroupThemeColor.SAND,
-                                size = 44.dp
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Shared by ${payload.sharedByName}",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 14.sp,
-                                    color = c.ink
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                CategoryTile(
+                                    iconKey = IconKey.fromName(payload.iconKey, IconKey.PLANE),
+                                    colorTheme = GroupThemeColor.entries.firstOrNull {
+                                        it.name.equals(payload.colorKey, ignoreCase = true)
+                                    } ?: GroupThemeColor.SAND,
+                                    size = 44.dp
                                 )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = payload.groupName,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 15.sp,
+                                        color = c.ink
+                                    )
+                                    if (payload.sharedByName.isNotBlank()) {
+                                        Text(
+                                            text = "Invited by ${payload.sharedByName}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = c.muted
+                                        )
+                                    }
+                                    Text(
+                                        text = "$peopleLabel · $expenseLabel",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = c.muted
+                                    )
+                                }
+                            }
+                            if (payload.members.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(10.dp))
                                 Text(
-                                    text = "${payload.members.size} people · ${payload.expenses.size} expenses · Instant access",
+                                    text = "Already in trip: ${payload.members.joinToString(", ") { it.name }}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = c.muted
                                 )
@@ -250,139 +243,38 @@ fun JoinTripLinkDialog(
                     }
 
                     Spacer(modifier = Modifier.height(16.dp))
-                    Text(
-                        text = "Who are you in this trip?",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = c.ink
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Tap your name if you're already listed, or join with a new name.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = c.muted
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
 
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        payload.members.forEach { member ->
-                            val selected = !joinAsNew && selectedExistingSyncKey == member.syncKey
-                            val colorEnum = GroupThemeColor.entries.firstOrNull {
-                                it.name.equals(member.avatarColorKey, ignoreCase = true)
-                            } ?: GroupThemeColor.SAND
-                            val previewMember = Member(
-                                id = 0L,
-                                name = member.name,
-                                isCurrentUser = false,
-                                avatarColorKey = colorEnum
-                            )
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable {
-                                        selectedExistingSyncKey = member.syncKey
-                                        joinAsNew = false
-                                        errorMessage = null
-                                    },
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (selected) c.mint else c.bg,
-                                border = BorderStroke(
-                                    width = if (selected) 1.5.dp else 1.dp,
-                                    color = if (selected) c.primary else c.line
-                                )
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    MemberAvatar(
-                                        initials = previewMember.initials,
-                                        colorTheme = colorEnum,
-                                        size = 36.dp
-                                    )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = member.name,
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = c.ink
-                                        )
-                                        Text(
-                                            text = "Existing participant",
-                                            fontSize = 11.sp,
-                                            color = c.muted
-                                        )
-                                    }
-                                    if (selected) {
-                                        Icon(
-                                            imageVector = ShareMigoIcons.Check,
-                                            contentDescription = "Selected",
-                                            tint = c.primary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        // Option to join as a brand new participant
+                    if (configuredName != null) {
+                        val previewMember = Member(
+                            id = 0L,
+                            name = configuredName,
+                            isCurrentUser = true
+                        )
                         Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable {
-                                    joinAsNew = true
-                                    selectedExistingSyncKey = null
-                                    errorMessage = null
-                                },
                             shape = RoundedCornerShape(14.dp),
-                            color = if (joinAsNew) c.mint else c.bg,
-                            border = BorderStroke(
-                                width = if (joinAsNew) 1.5.dp else 1.dp,
-                                color = if (joinAsNew) c.primary else c.line
-                            )
+                            color = c.bg,
+                            border = BorderStroke(1.dp, c.line),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                CategoryTile(
-                                    iconKey = IconKey.PLUS,
+                                MemberAvatar(
+                                    initials = previewMember.initials,
                                     colorTheme = GroupThemeColor.MINT,
-                                    size = 36.dp,
-                                    cornerRadius = 18.dp,
-                                    iconSize = 18.dp
+                                    size = 34.dp
                                 )
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "I'm not on this list — join with my name",
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = c.ink
-                                    )
-                                    Text(
-                                        text = "Adds you to \"${payload.groupName}\" immediately",
-                                        fontSize = 11.sp,
-                                        color = c.muted
-                                    )
-                                }
-                                if (joinAsNew) {
-                                    Icon(
-                                        imageVector = ShareMigoIcons.Check,
-                                        contentDescription = "Selected",
-                                        tint = c.primary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
+                                Text(
+                                    text = "You will join as $configuredName",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = c.ink
+                                )
                             }
                         }
-                    }
-
-                    if (joinAsNew) {
-                        Spacer(modifier = Modifier.height(12.dp))
+                    } else {
                         OutlinedTextField(
                             value = newNameInput,
                             onValueChange = {
@@ -416,25 +308,22 @@ fun JoinTripLinkDialog(
                         ShareMigoButton(
                             text = "Cancel",
                             isSecondary = true,
-                            onClick = onDismiss,
+                            onClick = { showCancelConfirm = true },
                             modifier = Modifier.weight(1f)
                         )
                         ShareMigoButton(
-                            text = "Join trip",
+                            text = "Join Trip",
                             onClick = {
-                                if (!joinAsNew && selectedExistingSyncKey == null) {
-                                    errorMessage = "Pick your name above or choose \"join with my name\"."
-                                    return@ShareMigoButton
-                                }
-                                if (joinAsNew && newNameInput.isBlank()) {
+                                val joinName = (configuredName ?: newNameInput).trim()
+                                if (joinName.isBlank()) {
                                     errorMessage = "Enter your name to join the trip."
                                     return@ShareMigoButton
                                 }
                                 onJoinTrip(
                                     payload,
-                                    if (joinAsNew) null else selectedExistingSyncKey,
-                                    if (joinAsNew) newNameInput.trim() else null,
-                                    newMemberColor
+                                    null,
+                                    joinName,
+                                    GroupThemeColor.MINT
                                 )
                             },
                             modifier = Modifier.weight(1f)
@@ -443,5 +332,32 @@ fun JoinTripLinkDialog(
                 }
             }
         }
+    }
+
+    if (showCancelConfirm && decodedPayload != null) {
+        AlertDialog(
+            onDismissRequest = { showCancelConfirm = false },
+            title = { Text("Cancel joining?") },
+            text = {
+                Text(
+                    "If you cancel, you'll need to tap the invite link again to join \"${decodedPayload!!.groupName}\". Invite links don't expire."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showCancelConfirm = false
+                        onDismiss()
+                    }
+                ) {
+                    Text("Cancel joining")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCancelConfirm = false }) {
+                    Text("Stay")
+                }
+            }
+        )
     }
 }

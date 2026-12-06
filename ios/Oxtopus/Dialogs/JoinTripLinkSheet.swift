@@ -13,11 +13,16 @@ struct JoinTripLinkSheet: View {
     @State private var decodedPayload: SharedTripPayload?
     @State private var rawLinkInput = ""
     @State private var errorMessage: String?
-
-    @State private var selectedExistingSyncKey: String?
-    @State private var joinAsNew = false
     @State private var newNameInput = ""
-    @State private var newMemberColor: GroupThemeColor = .mint
+    @State private var showCancelConfirm = false
+
+    private var configuredName: String? {
+        let trimmed = defaultUserName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty && trimmed.caseInsensitiveCompare("You") != .orderedSame {
+            return trimmed
+        }
+        return nil
+    }
 
     init(
         initialPayload: SharedTripPayload?,
@@ -33,14 +38,8 @@ struct JoinTripLinkSheet: View {
         self.onJoinTrip = onJoinTrip
         _decodedPayload = State(initialValue: initialPayload)
         _errorMessage = State(initialValue: initialError)
-        _joinAsNew = State(initialValue: initialPayload?.members.isEmpty == true)
-        let prefill: String
-        if defaultUserName.caseInsensitiveCompare("You") == .orderedSame ||
-            (initialPayload?.members.contains { $0.name.caseInsensitiveCompare(defaultUserName) == .orderedSame } == true) {
-            prefill = ""
-        } else {
-            prefill = defaultUserName
-        }
+        let trimmed = defaultUserName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let prefill = (!trimmed.isEmpty && trimmed.caseInsensitiveCompare("You") != .orderedSame) ? trimmed : ""
         _newNameInput = State(initialValue: prefill)
     }
 
@@ -49,29 +48,41 @@ struct JoinTripLinkSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     if let payload = decodedPayload {
-                        Text("NO LOGIN REQUIRED")
-                            .font(.system(size: 11, weight: .bold))
-                            .tracking(0.8)
-                            .foregroundStyle(c.primary)
-                        Text("Join \"\(payload.groupName)\"")
+                        Text("Join Trip")
                             .font(.system(size: 19, weight: .bold))
                             .foregroundStyle(c.ink)
 
-                        HStack(spacing: 12) {
-                            CategoryTile(
-                                iconKey: IconKey.fromName(payload.iconKey, default: .plane),
-                                colorTheme: GroupThemeColor.fromName(payload.colorKey, default: .sand),
-                                size: 44
-                            )
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Shared by \(payload.sharedByName)")
-                                    .font(.system(size: 14, weight: .bold))
-                                    .foregroundStyle(c.ink)
-                                Text("\(payload.members.count) people · \(payload.expenses.count) expenses · Instant access")
+                        let peopleLabel = payload.members.count == 1 ? "1 person" : "\(payload.members.count) people"
+                        let expenseLabel = payload.expenses.count == 1 ? "1 expense" : "\(payload.expenses.count) expenses"
+
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack(spacing: 12) {
+                                CategoryTile(
+                                    iconKey: IconKey.fromName(payload.iconKey, default: .plane),
+                                    colorTheme: GroupThemeColor.fromName(payload.colorKey, default: .sand),
+                                    size: 44
+                                )
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(payload.groupName)
+                                        .font(.system(size: 15, weight: .bold))
+                                        .foregroundStyle(c.ink)
+                                    if !payload.sharedByName.isEmpty {
+                                        Text("Invited by \(payload.sharedByName)")
+                                            .font(.system(size: 12))
+                                            .foregroundStyle(c.muted)
+                                    }
+                                    Text("\(peopleLabel) · \(expenseLabel)")
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(c.muted)
+                                }
+                                Spacer()
+                            }
+
+                            if !payload.members.isEmpty {
+                                Text("Already in trip: \(payload.members.map(\.name).joined(separator: ", "))")
                                     .font(.system(size: 12))
                                     .foregroundStyle(c.muted)
                             }
-                            Spacer()
                         }
                         .padding(14)
                         .background(c.mint)
@@ -81,76 +92,28 @@ struct JoinTripLinkSheet: View {
                                 .stroke(c.mintBorder, lineWidth: 1)
                         )
 
-                        Text("Who are you in this trip?")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(c.ink)
-
-                        if !payload.members.isEmpty {
-                            VStack(spacing: 8) {
-                                ForEach(payload.members, id: \.syncKey) { member in
-                                    let selected = !joinAsNew && selectedExistingSyncKey == member.syncKey
-                                    let tempMember = Member(id: 0, name: member.name, isCurrentUser: false)
-                                    Button {
-                                        selectedExistingSyncKey = member.syncKey
-                                        joinAsNew = false
-                                        errorMessage = nil
-                                    } label: {
-                                        HStack(spacing: 10) {
-                                            MemberAvatar(
-                                                initials: tempMember.initials,
-                                                colorTheme: GroupThemeColor.fromName(member.avatarColorKey, default: .sand),
-                                                size: 32
-                                            )
-                                            Text(member.name)
-                                                .font(.system(size: 14, weight: .semibold))
-                                                .foregroundStyle(c.ink)
-                                            Spacer()
-                                            if selected {
-                                                Image(systemName: "checkmark.circle.fill")
-                                                    .foregroundStyle(c.primary)
-                                            }
-                                        }
-                                        .padding(12)
-                                        .background(selected ? c.mint : c.bg)
-                                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                                .stroke(selected ? c.primary : c.line, lineWidth: 1)
-                                        )
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                        }
-
-                        Button {
-                            joinAsNew = true
-                            selectedExistingSyncKey = nil
-                            errorMessage = nil
-                        } label: {
-                            HStack {
-                                Image(systemName: "person.badge.plus")
-                                    .foregroundStyle(c.primary)
-                                Text("I'm new — add my name to this trip")
+                        if let configuredName {
+                            let previewMember = Member(id: 0, name: configuredName, isCurrentUser: true)
+                            HStack(spacing: 12) {
+                                MemberAvatar(
+                                    initials: previewMember.initials,
+                                    colorTheme: .mint,
+                                    size: 34
+                                )
+                                Text("You will join as \(configuredName)")
                                     .font(.system(size: 14, weight: .semibold))
                                     .foregroundStyle(c.ink)
                                 Spacer()
-                                if joinAsNew {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .foregroundStyle(c.primary)
-                                }
                             }
-                            .padding(12)
-                            .background(joinAsNew ? c.mint : c.bg)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 10)
+                            .background(c.bg)
                             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                             .overlay(
                                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    .stroke(joinAsNew ? c.primary : c.line, lineWidth: 1)
+                                    .stroke(c.line, lineWidth: 1)
                             )
-                        }
-                        .buttonStyle(.plain)
-
-                        if joinAsNew {
+                        } else {
                             TextField("Your name", text: $newNameInput)
                                 .textInputAutocapitalization(.words)
                                 .padding(12)
@@ -161,19 +124,6 @@ struct JoinTripLinkSheet: View {
                                         .stroke(c.line, lineWidth: 1)
                                 )
                                 .onChange(of: newNameInput) { _, _ in errorMessage = nil }
-
-                            HStack(spacing: 8) {
-                                ForEach(GroupThemeColor.allCases, id: \.rawValue) { color in
-                                    let selected = color == newMemberColor
-                                    SoftPillBadge(
-                                        text: color.label,
-                                        containerColor: selected ? c.mint : c.bg,
-                                        contentColor: selected ? c.primary : c.muted
-                                    ) {
-                                        newMemberColor = color
-                                    }
-                                }
-                            }
                         }
 
                         if let errorMessage {
@@ -183,28 +133,20 @@ struct JoinTripLinkSheet: View {
                         }
 
                         HStack(spacing: 10) {
-                            OxtopusButton(title: "Cancel", isSecondary: true, action: onDismiss)
-                            OxtopusButton(title: "Join trip") {
-                                if joinAsNew {
-                                    let trimmed = newNameInput.trimmingCharacters(in: .whitespacesAndNewlines)
-                                    guard !trimmed.isEmpty else {
-                                        errorMessage = "Enter your name to join."
-                                        return
-                                    }
-                                    onJoinTrip(payload, nil, trimmed, newMemberColor)
-                                } else if let claimed = selectedExistingSyncKey {
-                                    onJoinTrip(payload, claimed, nil, newMemberColor)
-                                } else {
-                                    errorMessage = "Select your name or choose \"I'm new\"."
+                            OxtopusButton(title: "Cancel", isSecondary: true) {
+                                showCancelConfirm = true
+                            }
+                            OxtopusButton(title: "Join Trip") {
+                                let joinName = (configuredName ?? newNameInput).trimmingCharacters(in: .whitespacesAndNewlines)
+                                guard !joinName.isEmpty else {
+                                    errorMessage = "Enter your name to join the trip."
+                                    return
                                 }
+                                onJoinTrip(payload, nil, joinName, .mint)
                             }
                         }
                     } else {
-                        Text("NO ACCOUNT NEEDED")
-                            .font(.system(size: 11, weight: .bold))
-                            .tracking(0.8)
-                            .foregroundStyle(c.primary)
-                        Text("Join a shared trip")
+                        Text("Join Trip")
                             .font(.system(size: 19, weight: .bold))
                             .foregroundStyle(c.ink)
                         Text("Paste an Oxtopus invite link sent by a friend.")
@@ -257,9 +199,24 @@ struct JoinTripLinkSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Close", action: onDismiss)
+                    Button("Close") {
+                        if decodedPayload != nil {
+                            showCancelConfirm = true
+                        } else {
+                            onDismiss()
+                        }
+                    }
                 }
             }
+        }
+        .interactiveDismissDisabled(decodedPayload != nil)
+        .alert("Cancel joining?", isPresented: $showCancelConfirm) {
+            Button("Stay", role: .cancel) {}
+            Button("Cancel joining", role: .destructive) {
+                onDismiss()
+            }
+        } message: {
+            Text("If you cancel, you'll need to tap the invite link again to join \"\(decodedPayload?.groupName ?? "this trip")\". Invite links don't expire.")
         }
     }
 }
