@@ -23,7 +23,7 @@ permissions:
 
 jobs:
   build-and-publish:
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 45
     env:
       HAS_SIGNING_SECRETS: ${{ secrets.APPLE_TEAM_ID != '' && secrets.IOS_DIST_CERT_P12_BASE64 != '' && secrets.IOS_PROVISIONING_PROFILE_BASE64 != '' && secrets.APP_STORE_CONNECT_API_KEY_ID != '' && secrets.APP_STORE_CONNECT_ISSUER_ID != '' && secrets.APP_STORE_CONNECT_API_KEY_P8_BASE64 != '' }}
@@ -31,6 +31,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      - name: Print Xcode and SDK versions
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks
 
       - name: Run OxtopusCore unit tests
         run: |
