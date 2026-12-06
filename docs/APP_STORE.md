@@ -7,7 +7,7 @@ Native SwiftUI iOS app (`ios/`) sharing the same Firebase backend (`functions/`,
 - **App Store Connect App ID**: `6842456560` ([TestFlight](https://appstoreconnect.apple.com/apps/6842456560/testflight/ios))
 - **Latest TestFlight Build**: `1.0.42 (42)` (tag `ios/42`)
 - **Provisioning Profile**: `Oxtopus App Store` (`Q25927PWC5`)
-- **APNs Auth Key**: `Oxtopus APNs` (`K32PKKAA2A`) — note: the one-time `.p8` download was not captured in the browser sandbox; upload an APNs `.p8` key to Firebase Console → Cloud Messaging before enabling production iOS push.
+- **APNs Auth Key**: `Oxtopus APNs` (`Y7WD3RS938`) — uploaded to Firebase Console → Cloud Messaging (`oxtopus-app`, Team ID `V7R6272L85`).
 - **Firebase iOS App ID**: `1:45543224321:ios:1f70d270e6b300ff0a3c00` (project `oxtopus-app`)
 - **Universal Links**: `https://lofrancolabs.dev/.well-known/apple-app-site-association`
 - **Minimum iOS**: `17.0` (iPhone & iPad)
