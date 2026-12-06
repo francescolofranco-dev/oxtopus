@@ -365,6 +365,41 @@ struct OxtopusRootView: View {
             selectedTripId = 1
             try? await Task.sleep(for: .milliseconds(350))
             shareTripPayload = viewModel.generateSharePayload(groupId: 1)
+        case .walkthrough:
+            currentTab = .home
+            selectedTripId = nil
+            try? await Task.sleep(for: .seconds(3))
+
+            selectedTripId = 1
+            try? await Task.sleep(for: .seconds(3))
+
+            expenseInitialGroupId = 1
+            editingExpense = nil
+            showExpenseScreen = true
+            try? await Task.sleep(for: .seconds(3))
+            showExpenseScreen = false
+            try? await Task.sleep(for: .milliseconds(800))
+
+            settleInitialGroupId = 1
+            let detail = viewModel.uiState.groupDetails[1]
+            settleInitialTransfer = detail?.suggestedTransfers.first { $0.involvesCurrentUser }
+                ?? detail?.suggestedTransfers.first
+            showSettleSheet = true
+            try? await Task.sleep(for: .seconds(3))
+            showSettleSheet = false
+            try? await Task.sleep(for: .milliseconds(800))
+
+            shareTripPayload = viewModel.generateSharePayload(groupId: 1)
+            try? await Task.sleep(for: .seconds(3))
+            shareTripPayload = nil
+            try? await Task.sleep(for: .milliseconds(800))
+
+            currentTab = .settings
+            try? await Task.sleep(for: .milliseconds(2500))
+
+            currentTab = .home
+            selectedTripId = nil
+            try? await Task.sleep(for: .milliseconds(1500))
         }
         #endif
     }

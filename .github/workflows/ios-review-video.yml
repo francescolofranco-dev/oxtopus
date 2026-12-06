@@ -1,0 +1,126 @@
+name: iOS App Review demo video
+
+on:
+  workflow_dispatch:
+
+jobs:
+  record-video:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen and generate Xcode project
+        run: |
+          brew install xcodegen
+          cd ios
+          xcodegen generate
+
+      - name: Build Oxtopus for iOS Simulator (Debug)
+        run: |
+          xcodebuild \
+            -project ios/Oxtopus.xcodeproj \
+            -scheme Oxtopus \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Select latest iPhone simulator
+        id: sims
+        run: |
+          python3 - <<'PY'
+          import json, os, re, subprocess, sys
+
+          raw = subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"], text=True)
+          data = json.loads(raw)
+
+          def runtime_ver(rt: str):
+              m = re.search(r"iOS-(\d+)-(\d+)", rt)
+              return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+
+          candidates = []
+          for rt, devs in data.get("devices", {}).items():
+              if "iOS" not in rt:
+                  continue
+              ver = runtime_ver(rt)
+              for d in devs:
+                  if d.get("isAvailable"):
+                      candidates.append((ver, rt, d["name"], d["udid"]))
+
+          candidates.sort(key=lambda x: x[0], reverse=True)
+
+          iphone_prefs = [
+              "iPhone 17 Pro Max",
+              "iPhone 16 Pro Max",
+              "iPhone 16 Plus",
+              "iPhone 15 Pro Max",
+              "iPhone 15 Plus",
+              "iPhone 14 Pro Max",
+          ]
+
+          selected = None
+          for pref in iphone_prefs:
+              for ver, rt, name, udid in candidates:
+                  if name == pref or name.startswith(pref):
+                      selected = (ver, rt, name, udid)
+                      break
+              if selected:
+                  break
+
+          if not selected:
+              for sub in ["Pro Max", "Plus", "iPhone"]:
+                  for ver, rt, name, udid in candidates:
+                      if sub in name:
+                          selected = (ver, rt, name, udid)
+                          break
+                  if selected:
+                      break
+
+          if not selected:
+              sys.exit("No available iPhone simulator found")
+
+          print(f"Selected iPhone: {selected[2]} ({selected[1]}) -> {selected[3]}")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write(f"iphone_udid={selected[3]}\n")
+          PY
+
+      - name: Record walkthrough video
+        run: |
+          UDID="${{ steps.sims.outputs.iphone_udid }}"
+          APP_PATH="$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator/Oxtopus.app"
+
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl status_bar "$UDID" override \
+            --time "9:41" \
+            --batteryState charged \
+            --batteryLevel 100 \
+            --wifiBars 3 \
+            --cellularBars 4
+          xcrun simctl install "$UDID" "$APP_PATH"
+
+          xcrun simctl terminate "$UDID" dev.lofrancolabs.oxtopus 2>/dev/null || true
+          xcrun simctl io "$UDID" recordVideo --codec=h264 --force oxtopus_demo.mp4 &
+          REC_PID=$!
+          sleep 1
+          xcrun simctl launch "$UDID" dev.lofrancolabs.oxtopus -screenshot-demo -screenshot-screen walkthrough
+          sleep 23
+          kill -INT "$REC_PID" || true
+          wait "$REC_PID" || true
+          xcrun simctl shutdown "$UDID" || true
+
+          ls -lh oxtopus_demo.mp4
+          SIZE=$(stat -f%z oxtopus_demo.mp4)
+          if [ "$SIZE" -lt 102400 ]; then
+            echo "Video file too small: $SIZE bytes"
+            exit 1
+          fi
+
+      - name: Upload review demo video artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-review-demo-video
+          path: oxtopus_demo.mp4
+          if-no-files-found: error

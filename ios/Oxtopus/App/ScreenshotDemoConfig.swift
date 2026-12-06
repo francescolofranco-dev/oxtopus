@@ -9,6 +9,7 @@ enum ScreenshotScreen: String {
     case settleUp = "settle_up"
     case shareLink = "share_link"
     case tripDetailDark = "trip_detail_dark"
+    case walkthrough
 }
 
 struct ScreenshotDemoConfig {
