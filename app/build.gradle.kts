@@ -130,4 +130,10 @@ dependencies {
 
     debugImplementation(libs.androidx.compose.ui.tooling)
     testImplementation(libs.junit)
+
+    constraints {
+        implementation(libs.androidx.fragment) {
+            because("Upgrade transitive androidx.fragment:fragment:1.1.0 pulled in by Play Services / Firebase to clear Play Console SDK warning")
+        }
+    }
 }
