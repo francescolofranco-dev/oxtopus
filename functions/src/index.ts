@@ -10,6 +10,7 @@ setGlobalOptions({
 });
 
 export { joinTrip, leaveTrip } from "./callables/tripCallables";
+export { tripCoverPhoto } from "./http/tripCoverPhoto";
 export {
   onExpenseWritten,
   onTripDeleted,
