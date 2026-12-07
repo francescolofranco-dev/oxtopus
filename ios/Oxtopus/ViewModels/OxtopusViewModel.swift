@@ -8,6 +8,7 @@ final class OxtopusViewModel {
     private let store: OxtopusLocalStore
     private let syncCoordinator: TripSyncCoordinator
     private var isCloudConnected = false
+    private var joiningShareTokens: Set<String> = []
 
     private(set) var uiState: OxtopusUiState = OxtopusUiState(isLoaded: false)
 
@@ -249,6 +250,12 @@ final class OxtopusViewModel {
         }
     }
 
+    func updateUserName(_ name: String) {
+        var prefs = uiState.preferences
+        prefs.userName = name
+        updatePreferences(prefs)
+    }
+
     func updateUserProfile(name: String, email: String) {
         var prefs = uiState.preferences
         prefs.userName = name
@@ -357,7 +364,13 @@ final class OxtopusViewModel {
         newMemberColor: GroupThemeColor,
         onJoined: @escaping (Int64) -> Void
     ) {
+        guard joiningShareTokens.insert(payload.shareToken).inserted else { return }
         Task {
+            defer { joiningShareTokens.remove(payload.shareToken) }
+            if let existingGroup = await store.getGroupRecord(shareToken: payload.shareToken) {
+                onJoined(existingGroup.id)
+                return
+            }
             let groupId = await store.importOrMergeSharedTrip(
                 payload: payload,
                 claimedMemberSyncKey: claimedMemberSyncKey,

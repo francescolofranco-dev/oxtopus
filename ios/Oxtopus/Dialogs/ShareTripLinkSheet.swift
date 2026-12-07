@@ -43,7 +43,7 @@ struct ShareTripLinkSheet: View {
                         }
                     }
 
-                    Text("Send this unique trip link to friends. If they don't have Oxtopus installed yet, opening the link prompts them to install it and join \"\(payload.groupName)\" directly.")
+                    Text("Send this unique trip link to friends. If they don't have Oxtopus installed yet, opening the link prompts them to install it and join the trip \"\(payload.groupName)\" directly.")
                         .font(.system(size: 13))
                         .foregroundStyle(c.muted)
 
@@ -60,7 +60,7 @@ struct ShareTripLinkSheet: View {
                                 .stroke(c.line, lineWidth: 1)
                         )
 
-                    ShareLink(item: shareMessage, subject: Text("Join \(payload.groupName) on Oxtopus")) {
+                    ShareLink(item: shareMessage, subject: Text("Join the trip \"\(payload.groupName)\" on Oxtopus")) {
                         HStack(spacing: 8) {
                             Image(systemName: "square.and.arrow.up")
                                 .font(.system(size: 14, weight: .bold))

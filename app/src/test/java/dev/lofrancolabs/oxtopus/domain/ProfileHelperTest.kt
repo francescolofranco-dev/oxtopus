@@ -5,7 +5,9 @@ import dev.lofrancolabs.oxtopus.model.GroupSummary
 import dev.lofrancolabs.oxtopus.model.GroupThemeColor
 import dev.lofrancolabs.oxtopus.model.IconKey
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ProfileHelperTest {
@@ -26,6 +28,27 @@ class ProfileHelperTest {
         currency = currency,
         youPaidCents = youPaidCents
     )
+
+    @Test
+    fun needsDisplayName_detectsBlankAndDefaultYou() {
+        assertTrue(ProfileHelper.needsDisplayName(""))
+        assertTrue(ProfileHelper.needsDisplayName("   "))
+        assertTrue(ProfileHelper.needsDisplayName("You"))
+        assertTrue(ProfileHelper.needsDisplayName("you"))
+        assertTrue(ProfileHelper.needsDisplayName(" YOU "))
+        assertFalse(ProfileHelper.needsDisplayName("Alex"))
+        assertFalse(ProfileHelper.needsDisplayName("Youssef"))
+    }
+
+    @Test
+    fun validateDisplayName_rejectsBlankAndYouAndAcceptsValidNames() {
+        assertEquals("Enter your name", ProfileHelper.validateDisplayName(""))
+        assertEquals("Enter your name", ProfileHelper.validateDisplayName("   "))
+        assertEquals("Please choose your own name instead of \"You\"", ProfileHelper.validateDisplayName("You"))
+        assertEquals("Please choose your own name instead of \"You\"", ProfileHelper.validateDisplayName(" you "))
+        assertNull(ProfileHelper.validateDisplayName("Alex"))
+        assertNull(ProfileHelper.validateDisplayName("Youssef"))
+    }
 
     @Test
     fun validateOptionalEmail_allowsBlankAndValidEmails() {

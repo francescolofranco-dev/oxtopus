@@ -45,6 +45,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.lofrancolabs.oxtopus.data.PhotoStorageHelper
 import dev.lofrancolabs.oxtopus.domain.InviteDecodeResult
 import dev.lofrancolabs.oxtopus.domain.InviteLinkCodec
+import dev.lofrancolabs.oxtopus.domain.ProfileHelper
 import dev.lofrancolabs.oxtopus.domain.SharedTripPayload
 import dev.lofrancolabs.oxtopus.model.ActivityItemUiModel
 import dev.lofrancolabs.oxtopus.model.MainTab
@@ -68,6 +69,7 @@ import dev.lofrancolabs.oxtopus.ui.screens.MemberProfileScreen
 import dev.lofrancolabs.oxtopus.ui.screens.SettingsScreen
 import dev.lofrancolabs.oxtopus.ui.screens.TripDetailScreen
 import dev.lofrancolabs.oxtopus.ui.screens.TripSettingsScreen
+import dev.lofrancolabs.oxtopus.ui.screens.WelcomeNameScreen
 import dev.lofrancolabs.oxtopus.ui.theme.ShareMigoTheme
 import dev.lofrancolabs.oxtopus.viewmodel.ShareMigoViewModel
 
@@ -114,6 +116,12 @@ fun ShareMigoApp(
             ) {
                 CircularProgressIndicator(color = c.primary)
             }
+            return@ShareMigoTheme
+        }
+
+        val needsDisplayName = ProfileHelper.needsDisplayName(uiState.preferences.userName)
+        if (needsDisplayName) {
+            WelcomeNameScreen(onSaveName = viewModel::updateUserName)
             return@ShareMigoTheme
         }
 
@@ -179,15 +187,24 @@ fun ShareMigoApp(
             if (!uri.isNullOrBlank() && uiState.isLoaded) {
                 when (val result = InviteLinkCodec.decodeFromAnyText(uri)) {
                     is InviteDecodeResult.Success -> {
-                        joinInitialPayload = result.payload
-                        joinInitialError = null
+                        val existingGroupId = viewModel.findGroupIdByShareToken(result.payload.shareToken)
+                        if (existingGroupId != null) {
+                            showEditTripScreen = false
+                            showTripSettings = false
+                            currentTab = MainTab.HOME
+                            selectedTripId = existingGroupId
+                        } else {
+                            joinInitialPayload = result.payload
+                            joinInitialError = null
+                            showJoinTripDialog = true
+                        }
                     }
                     is InviteDecodeResult.Error -> {
                         joinInitialPayload = null
                         joinInitialError = result.message
+                        showJoinTripDialog = true
                     }
                 }
-                showJoinTripDialog = true
                 onConsumeInviteUri()
             }
         }
@@ -634,6 +651,16 @@ fun ShareMigoApp(
                 initialPayload = joinInitialPayload,
                 defaultUserName = uiState.preferences.userName,
                 initialError = joinInitialError,
+                findExistingGroupId = viewModel::findGroupIdByShareToken,
+                onOpenExistingTrip = { existingGroupId ->
+                    showJoinTripDialog = false
+                    joinInitialPayload = null
+                    joinInitialError = null
+                    showEditTripScreen = false
+                    showTripSettings = false
+                    selectedTripId = existingGroupId
+                    currentTab = MainTab.HOME
+                },
                 onDismiss = {
                     showJoinTripDialog = false
                     joinInitialPayload = null

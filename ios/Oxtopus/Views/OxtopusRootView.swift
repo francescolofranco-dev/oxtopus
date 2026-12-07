@@ -69,6 +69,10 @@ struct OxtopusRootView: View {
                     colors.bg.ignoresSafeArea()
                     ProgressView().tint(colors.primary)
                 }
+            } else if ProfileHelper.needsDisplayName(uiState.preferences.userName) {
+                WelcomeNameView { chosenName in
+                    viewModel.updateUserName(chosenName)
+                }
             } else {
                 let currentUser = uiState.currentUser!
                 let selectedDetail = currentTab == .home ? selectedTripId.flatMap { uiState.groupDetails[$0] } : nil
@@ -297,6 +301,14 @@ struct OxtopusRootView: View {
                 initialPayload: request.payload,
                 defaultUserName: uiState.preferences.userName,
                 initialError: request.error,
+                findExistingGroupId: viewModel.findGroupIdByShareToken,
+                onOpenExistingTrip: { existingId in
+                    joinSheetRequest = nil
+                    showEditTrip = false
+                    showTripSettings = false
+                    selectedTripId = existingId
+                    currentTab = .home
+                },
                 onDismiss: {
                     joinSheetRequest = nil
                 },
@@ -328,6 +340,12 @@ struct OxtopusRootView: View {
                     await applyScreenshotRouteIfNeeded()
                     await requestInitialNotificationPermissionIfNeeded()
                 }
+            }
+        }
+        .onChange(of: ProfileHelper.needsDisplayName(viewModel.uiState.preferences.userName)) { _, needsName in
+            if !needsName {
+                handleIncomingInvite(incomingInviteURI)
+                handleIncomingTripToken(incomingTripShareToken)
             }
         }
         .task {
@@ -565,26 +583,35 @@ struct OxtopusRootView: View {
     private func handleIncomingInvite(_ uri: String?) {
         guard viewModel.uiState.isLoaded,
               viewModel.uiState.currentUser != nil,
+              !ProfileHelper.needsDisplayName(viewModel.uiState.preferences.userName),
               let uri, !uri.isEmpty else { return }
-        let payload: SharedTripPayload?
-        let error: String?
         switch InviteLinkCodec.decodeFromAnyText(uri) {
         case .success(let decoded):
-            payload = decoded
-            error = nil
+            incomingInviteURI = nil
+            if let existingGroupId = viewModel.findGroupIdByShareToken(decoded.shareToken) {
+                showEditTrip = false
+                showTripSettings = false
+                currentTab = .home
+                selectedTripId = existingGroupId
+            } else {
+                Task { @MainActor in
+                    await Task.yield()
+                    joinSheetRequest = JoinSheetRequest(payload: decoded, error: nil)
+                }
+            }
         case .error(let msg):
-            payload = nil
-            error = msg
-        }
-        incomingInviteURI = nil
-        Task { @MainActor in
-            await Task.yield()
-            joinSheetRequest = JoinSheetRequest(payload: payload, error: error)
+            incomingInviteURI = nil
+            Task { @MainActor in
+                await Task.yield()
+                joinSheetRequest = JoinSheetRequest(payload: nil, error: msg)
+            }
         }
     }
 
     private func handleIncomingTripToken(_ token: String?) {
-        guard viewModel.uiState.isLoaded, let token, !token.isEmpty else { return }
+        guard viewModel.uiState.isLoaded,
+              !ProfileHelper.needsDisplayName(viewModel.uiState.preferences.userName),
+              let token, !token.isEmpty else { return }
         if let targetId = viewModel.findGroupIdByShareToken(token) {
             showEditTrip = false
             showTripSettings = false

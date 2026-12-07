@@ -7,6 +7,8 @@ struct JoinTripLinkSheet: View {
     let initialPayload: SharedTripPayload?
     let defaultUserName: String
     let initialError: String?
+    let findExistingGroupId: (String) -> Int64?
+    let onOpenExistingTrip: (Int64) -> Void
     let onDismiss: () -> Void
     let onJoinTrip: (SharedTripPayload, String?, String?, GroupThemeColor) -> Void
 
@@ -17,6 +19,11 @@ struct JoinTripLinkSheet: View {
     @State private var isNameError = false
     @State private var newNameInput = ""
     @State private var showCancelConfirm = false
+    @State private var isSubmitting = false
+
+    private var existingGroupId: Int64? {
+        decodedPayload.flatMap { findExistingGroupId($0.shareToken) }
+    }
 
     private var configuredName: String? {
         let trimmed = defaultUserName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -30,12 +37,16 @@ struct JoinTripLinkSheet: View {
         initialPayload: SharedTripPayload?,
         defaultUserName: String,
         initialError: String? = nil,
+        findExistingGroupId: @escaping (String) -> Int64? = { _ in nil },
+        onOpenExistingTrip: @escaping (Int64) -> Void = { _ in },
         onDismiss: @escaping () -> Void,
         onJoinTrip: @escaping (SharedTripPayload, String?, String?, GroupThemeColor) -> Void
     ) {
         self.initialPayload = initialPayload
         self.defaultUserName = defaultUserName
         self.initialError = initialError
+        self.findExistingGroupId = findExistingGroupId
+        self.onOpenExistingTrip = onOpenExistingTrip
         self.onDismiss = onDismiss
         self.onJoinTrip = onJoinTrip
         _decodedPayload = State(initialValue: initialPayload)
@@ -95,7 +106,20 @@ struct JoinTripLinkSheet: View {
                                 .stroke(c.mintBorder, lineWidth: 1)
                         )
 
-                        if let configuredName {
+                        if let existingGroupId {
+                            Text("You're already in this trip.")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(c.ink)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 12)
+                                .background(c.bg)
+                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                        .stroke(c.line, lineWidth: 1)
+                                )
+                        } else if let configuredName {
                             let previewMember = Member(id: 0, name: configuredName, isCurrentUser: true)
                             HStack(spacing: 12) {
                                 MemberAvatar(
@@ -138,18 +162,29 @@ struct JoinTripLinkSheet: View {
                                 .foregroundStyle(c.debt)
                         }
 
-                        HStack(spacing: 10) {
-                            OxtopusButton(title: "Cancel", isSecondary: true) {
-                                showCancelConfirm = true
-                            }
-                            OxtopusButton(title: "Join Trip") {
-                                let joinName = (configuredName ?? newNameInput).trimmingCharacters(in: .whitespacesAndNewlines)
-                                if let nameErr = ProfileHelper.validateDisplayName(joinName) {
-                                    errorMessage = nameErr
-                                    isNameError = true
-                                    return
+                        if let existingGroupId {
+                            HStack(spacing: 10) {
+                                OxtopusButton(title: "Close", isSecondary: true, action: onDismiss)
+                                OxtopusButton(title: "Open Trip") {
+                                    onOpenExistingTrip(existingGroupId)
                                 }
-                                onJoinTrip(payload, nil, joinName, .mint)
+                            }
+                        } else {
+                            HStack(spacing: 10) {
+                                OxtopusButton(title: "Cancel", isSecondary: true) {
+                                    showCancelConfirm = true
+                                }
+                                OxtopusButton(title: "Join Trip") {
+                                    guard !isSubmitting else { return }
+                                    let joinName = (configuredName ?? newNameInput).trimmingCharacters(in: .whitespacesAndNewlines)
+                                    if let nameErr = ProfileHelper.validateDisplayName(joinName) {
+                                        errorMessage = nameErr
+                                        isNameError = true
+                                        return
+                                    }
+                                    isSubmitting = true
+                                    onJoinTrip(payload, nil, joinName, .mint)
+                                }
                             }
                         }
                     } else {
@@ -213,7 +248,7 @@ struct JoinTripLinkSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close") {
-                        if decodedPayload != nil {
+                        if decodedPayload != nil && existingGroupId == nil {
                             showCancelConfirm = true
                         } else {
                             onDismiss()
@@ -222,7 +257,7 @@ struct JoinTripLinkSheet: View {
                 }
             }
         }
-        .interactiveDismissDisabled(decodedPayload != nil)
+        .interactiveDismissDisabled(decodedPayload != nil && existingGroupId == nil)
         .alert("Cancel joining?", isPresented: $showCancelConfirm) {
             Button("Stay", role: .cancel) {}
             Button("Cancel joining", role: .destructive) {

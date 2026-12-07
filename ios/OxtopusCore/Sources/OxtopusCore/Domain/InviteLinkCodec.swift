@@ -152,7 +152,13 @@ public enum InviteLinkCodec {
 
     public static func buildShareMessage(_ payload: SharedTripPayload) -> String {
         let link = buildInviteUrl(payload)
-        return "Join \"\(payload.groupName)\" on Oxtopus!\nTap this link to join the trip (if you don't have Oxtopus yet, you'll be prompted to install it and join automatically):\n\(link)"
+        let inviter = payload.sharedByName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let headline = if !ProfileHelper.needsDisplayName(inviter) {
+            "\(inviter) invited you to the trip \"\(payload.groupName)\" on Oxtopus!"
+        } else {
+            "Join the trip \"\(payload.groupName)\" on Oxtopus!"
+        }
+        return "\(headline)\nTap this link to join and split expenses (if you don't have Oxtopus yet, you'll be prompted to install it and join automatically):\n\(link)"
     }
 
     public static func decodeFromAnyText(_ rawInput: String) -> InviteDecodeResult {

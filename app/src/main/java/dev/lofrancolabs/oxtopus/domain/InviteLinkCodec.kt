@@ -133,9 +133,15 @@ object InviteLinkCodec {
 
     fun buildShareMessage(payload: SharedTripPayload): String {
         val link = buildInviteUrl(payload)
+        val inviter = payload.sharedByName.trim()
+        val headline = if (!ProfileHelper.needsDisplayName(inviter)) {
+            "$inviter invited you to the trip \"${payload.groupName}\" on Oxtopus!"
+        } else {
+            "Join the trip \"${payload.groupName}\" on Oxtopus!"
+        }
         return buildString {
-            appendLine("Join \"${payload.groupName}\" on Oxtopus!")
-            appendLine("Tap this link to join the trip (if you don't have Oxtopus yet, you'll be prompted to install it and join automatically):")
+            appendLine(headline)
+            appendLine("Tap this link to join and split expenses (if you don't have Oxtopus yet, you'll be prompted to install it and join automatically):")
             append(link)
         }
     }

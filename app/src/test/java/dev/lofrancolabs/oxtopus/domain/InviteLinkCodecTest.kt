@@ -145,6 +145,31 @@ class InviteLinkCodecTest {
     }
 
     @Test
+    fun buildShareMessage_usesInviterNameAndTripLabel() {
+        val basePayload = SharedTripPayload(
+            shareToken = "trip-china",
+            groupName = "China",
+            iconKey = "PLANE",
+            colorKey = "MINT",
+            currencyCode = "EUR",
+            sharedByName = "Francesco",
+            members = listOf(SharedMemberPayload("m1", "Francesco", "SAND")),
+            expenses = emptyList(),
+            simplifyDebts = true
+        )
+
+        val withInviter = InviteLinkCodec.buildShareMessage(basePayload)
+        assertTrue(withInviter.startsWith("Francesco invited you to the trip \"China\" on Oxtopus!\n"))
+        assertTrue(InviteLinkCodec.decodeFromAnyText(withInviter) is InviteDecodeResult.Success)
+
+        val withYou = InviteLinkCodec.buildShareMessage(basePayload.copy(sharedByName = "You"))
+        assertTrue(withYou.startsWith("Join the trip \"China\" on Oxtopus!\n"))
+
+        val withBlank = InviteLinkCodec.buildShareMessage(basePayload.copy(sharedByName = "   "))
+        assertTrue(withBlank.startsWith("Join the trip \"China\" on Oxtopus!\n"))
+    }
+
+    @Test
     fun decodeFromAnyText_invalidInputReturnsError() {
         assertTrue(InviteLinkCodec.decodeFromAnyText("") is InviteDecodeResult.Error)
         assertTrue(InviteLinkCodec.decodeFromAnyText("https://example.com/hello") is InviteDecodeResult.Error)

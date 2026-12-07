@@ -98,7 +98,7 @@ fun ShareGroupLinkDialog(
 
                 Spacer(modifier = Modifier.height(14.dp))
                 Text(
-                    text = "Send this unique trip link to friends. If they don't have Oxtopus installed yet, opening the link prompts them to install it and join \"${payload.groupName}\" directly.",
+                    text = "Send this unique trip link to friends. If they don't have Oxtopus installed yet, opening the link prompts them to install it and join the trip \"${payload.groupName}\" directly.",
                     style = MaterialTheme.typography.bodySmall,
                     color = c.muted
                 )
@@ -129,7 +129,7 @@ fun ShareGroupLinkDialog(
                     onClick = {
                         val sendIntent = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
-                            putExtra(Intent.EXTRA_SUBJECT, "Join ${payload.groupName} on Oxtopus")
+                            putExtra(Intent.EXTRA_SUBJECT, "Join the trip \"${payload.groupName}\" on Oxtopus")
                             putExtra(Intent.EXTRA_TEXT, shareMessage)
                         }
                         context.startActivity(

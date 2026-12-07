@@ -130,6 +130,54 @@ final class InviteLinkCodecTests: XCTestCase {
         XCTAssertEqual(IconKey.allCases[16], .camera)
     }
 
+    func testBuildShareMessage_usesInviterNameAndTripLabel() {
+        let withInviterPayload = SharedTripPayload(
+            shareToken: "trip-china",
+            groupName: "China",
+            iconKey: "PLANE",
+            colorKey: "MINT",
+            currencyCode: "EUR",
+            sharedByName: "Francesco",
+            members: [SharedMemberPayload(syncKey: "m1", name: "Francesco", avatarColorKey: "SAND")],
+            expenses: [],
+            simplifyDebts: true
+        )
+
+        let withInviter = InviteLinkCodec.buildShareMessage(withInviterPayload)
+        XCTAssertTrue(withInviter.hasPrefix("Francesco invited you to the trip \"China\" on Oxtopus!\n"))
+        if case .error = InviteLinkCodec.decodeFromAnyText(withInviter) {
+            XCTFail("Expected valid decode from share message")
+        }
+
+        let withYouPayload = SharedTripPayload(
+            shareToken: "trip-china",
+            groupName: "China",
+            iconKey: "PLANE",
+            colorKey: "MINT",
+            currencyCode: "EUR",
+            sharedByName: "You",
+            members: [SharedMemberPayload(syncKey: "m1", name: "You", avatarColorKey: "SAND")],
+            expenses: [],
+            simplifyDebts: true
+        )
+        let withYou = InviteLinkCodec.buildShareMessage(withYouPayload)
+        XCTAssertTrue(withYou.hasPrefix("Join the trip \"China\" on Oxtopus!\n"))
+
+        let withBlankPayload = SharedTripPayload(
+            shareToken: "trip-china",
+            groupName: "China",
+            iconKey: "PLANE",
+            colorKey: "MINT",
+            currencyCode: "EUR",
+            sharedByName: "   ",
+            members: [SharedMemberPayload(syncKey: "m1", name: "Alex", avatarColorKey: "SAND")],
+            expenses: [],
+            simplifyDebts: true
+        )
+        let withBlank = InviteLinkCodec.buildShareMessage(withBlankPayload)
+        XCTAssertTrue(withBlank.hasPrefix("Join the trip \"China\" on Oxtopus!\n"))
+    }
+
     func testInvalidInputReturnsError() {
         if case .success = InviteLinkCodec.decodeFromAnyText("") { XCTFail() }
         if case .success = InviteLinkCodec.decodeFromAnyText("https://example.com/hello") { XCTFail() }

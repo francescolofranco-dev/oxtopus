@@ -91,6 +91,21 @@ final class DomainTests: XCTestCase {
         XCTAssertNil(ProfileHelper.validateOptionalEmail(""))
         XCTAssertNil(ProfileHelper.validateOptionalEmail("fra@lofrancolabs.dev"))
         XCTAssertNotNil(ProfileHelper.validateOptionalEmail("not-an-email"))
+
+        XCTAssertTrue(ProfileHelper.needsDisplayName(""))
+        XCTAssertTrue(ProfileHelper.needsDisplayName("   "))
+        XCTAssertTrue(ProfileHelper.needsDisplayName("You"))
+        XCTAssertTrue(ProfileHelper.needsDisplayName("you"))
+        XCTAssertTrue(ProfileHelper.needsDisplayName(" YOU "))
+        XCTAssertFalse(ProfileHelper.needsDisplayName("Alex"))
+        XCTAssertFalse(ProfileHelper.needsDisplayName("Youssef"))
+
+        XCTAssertEqual(ProfileHelper.validateDisplayName(""), "Enter your name")
+        XCTAssertEqual(ProfileHelper.validateDisplayName("   "), "Enter your name")
+        XCTAssertEqual(ProfileHelper.validateDisplayName("You"), "Please choose your own name instead of \"You\"")
+        XCTAssertEqual(ProfileHelper.validateDisplayName(" you "), "Please choose your own name instead of \"You\"")
+        XCTAssertNil(ProfileHelper.validateDisplayName("Alex"))
+        XCTAssertNil(ProfileHelper.validateDisplayName("Youssef"))
     }
 
     func testTripDateFormatterAndNameFormatter() {
