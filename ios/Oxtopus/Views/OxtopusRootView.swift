@@ -12,7 +12,6 @@ struct OxtopusRootView: View {
     @State private var currentTab: MainTab = .home
     @State private var selectedTripId: Int64?
     @State private var showTripSettings = false
-    @State private var showEditTrip = false
     @State private var viewingProfileTarget: ProfileTarget?
 
     @State private var showExpenseScreen = false
@@ -141,26 +140,6 @@ struct OxtopusRootView: View {
                                 )
                                 showExpenseScreen = false
                                 editingExpense = nil
-                            }
-                        )
-                        .preferredColorScheme(preferredColorScheme)
-                        .tint(colors.primary)
-                    }
-                }
-                .fullScreenCover(isPresented: $showEditTrip) {
-                    if let tripId = selectedTripId, let trip = uiState.groupDetails[tripId]?.summary {
-                        EditTripView(
-                            trip: trip,
-                            onDismiss: { showEditTrip = false },
-                            onSave: { name, currency, customPhotoPath in
-                                viewModel.saveGroup(
-                                    groupId: trip.id,
-                                    name: name,
-                                    currency: currency,
-                                    simplifyDebts: trip.simplifyDebts,
-                                    customPhotoPath: customPhotoPath
-                                )
-                                showEditTrip = false
                             }
                         )
                         .preferredColorScheme(preferredColorScheme)
@@ -319,7 +298,6 @@ struct OxtopusRootView: View {
                 findExistingGroupId: viewModel.findGroupIdByShareToken,
                 onOpenExistingTrip: { existingId in
                     joinSheetRequest = nil
-                    showEditTrip = false
                     showTripSettings = false
                     selectedTripId = existingId
                     currentTab = .home
@@ -489,7 +467,15 @@ struct OxtopusRootView: View {
             TripSettingsView(
                 detail: selectedDetail,
                 onBack: { showTripSettings = false },
-                onEditTripDetails: { showEditTrip = true },
+                onSaveTripDetails: { name, currency, customPhotoPath in
+                    viewModel.saveGroup(
+                        groupId: selectedDetail.summary.id,
+                        name: name,
+                        currency: currency,
+                        simplifyDebts: selectedDetail.summary.simplifyDebts,
+                        customPhotoPath: customPhotoPath
+                    )
+                },
                 onInviteViaLink: {
                     shareTripPayload = viewModel.generateSharePayload(groupId: selectedDetail.summary.id)
                 },
@@ -504,13 +490,11 @@ struct OxtopusRootView: View {
                 },
                 onLeaveTrip: {
                     viewModel.leaveGroup(groupId: selectedDetail.summary.id)
-                    showEditTrip = false
                     showTripSettings = false
                     selectedTripId = nil
                 },
                 onDeleteTrip: {
                     viewModel.deleteGroup(groupId: selectedDetail.summary.id)
-                    showEditTrip = false
                     showTripSettings = false
                     selectedTripId = nil
                 }
@@ -554,7 +538,6 @@ struct OxtopusRootView: View {
                         HomeView(
                             uiState: uiState,
                             onOpenTrip: { tripId in
-                                showEditTrip = false
                                 showTripSettings = false
                                 selectedTripId = tripId
                             },
@@ -612,7 +595,6 @@ struct OxtopusRootView: View {
         case .success(let decoded):
             incomingInviteURI = nil
             if let existingGroupId = viewModel.findGroupIdByShareToken(decoded.shareToken) {
-                showEditTrip = false
                 showTripSettings = false
                 currentTab = .home
                 selectedTripId = existingGroupId
@@ -636,7 +618,6 @@ struct OxtopusRootView: View {
               !ProfileHelper.needsDisplayName(viewModel.uiState.preferences.userName),
               let token, !token.isEmpty else { return }
         if let targetId = viewModel.findGroupIdByShareToken(token) {
-            showEditTrip = false
             showTripSettings = false
             currentTab = .home
             selectedTripId = targetId

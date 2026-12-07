@@ -168,11 +168,13 @@ struct MemberProfileView: View {
 
                 VStack(spacing: 16) {
                     VStack(spacing: 3) {
-                        Text(isSelf ? (nameInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? member.name : nameInput) : member.name)
+                        let trimmedName = nameInput.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let trimmedEmail = emailInput.trimmingCharacters(in: .whitespacesAndNewlines)
+                        Text(isSelf ? (trimmedName.isEmpty ? member.name : trimmedName) : member.name)
                             .font(.system(size: 20, weight: .heavy))
                             .foregroundStyle(c.ink)
                         Text(isSelf
-                            ? (emailInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "No email added yet" : emailInput)
+                            ? (trimmedEmail.isEmpty ? "No email added yet" : trimmedEmail)
                             : (contextTripDetail.map { "In \($0.summary.name)" } ?? "Trip member"))
                             .font(.system(size: 13))
                             .foregroundStyle(c.muted)
@@ -393,9 +395,9 @@ struct MemberProfileView: View {
             Button("Remove", role: .destructive) { onRemoveFromTrip?() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Remove \(member.name) from this trip?")
+            Text("Remove \(member.name) from \"\(contextTripDetail?.summary.name ?? "this trip")\"?")
         }
-        .alert("Cannot remove member", isPresented: Binding(
+        .alert("Cannot remove \(member.firstName)", isPresented: Binding(
             get: { removalBlockedReason != nil },
             set: { if !$0 { removalBlockedReason = nil } }
         )) {

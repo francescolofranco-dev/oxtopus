@@ -583,14 +583,22 @@ private struct TripSettlementsSheet: View {
         let trip = detail.summary
         let currency = trip.currency
         let myTransfers = detail.suggestedTransfers.filter { $0.involvesCurrentUser }
+        let otherOpenTransfers = detail.suggestedTransfers.filter { !$0.involvesCurrentUser }
         let canSettleMyPart = !trip.isSettled && !myTransfers.isEmpty
         let canReopen = trip.isSettled && trip.isManuallySettled && (trip.members.count <= 1 || trip.expenseCount == 0)
         let recordedSettlements = detail.activities.filter { $0.isSettlement }
         let membersById = Dictionary(uniqueKeysWithValues: trip.members.map { ($0.id, $0) })
+        let settleStatusSubtitle = trip.isSettled
+            ? "All balances in \(trip.name) are settled"
+            : (trip.simplifyDebts ? "Simplified debts · Fewest payments needed" : "Direct pairwise balances")
 
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    Text(settleStatusSubtitle)
+                        .font(.system(size: 13))
+                        .foregroundStyle(c.muted)
+
                     if trip.isSettled {
                         VStack(alignment: .leading, spacing: 8) {
                             CategoryTile(iconKey: .check, colorTheme: .mint, size: 40, cornerRadius: 12, iconSize: 18)
@@ -664,6 +672,14 @@ private struct TripSettlementsSheet: View {
                                                     size: 36,
                                                     avatarPhotoPath: counterparty.avatarPhotoPath
                                                 )
+                                            } else {
+                                                CategoryTile(
+                                                    iconKey: .transfer,
+                                                    colorTheme: trip.colorTheme,
+                                                    size: 36,
+                                                    cornerRadius: 11,
+                                                    iconSize: 17
+                                                )
                                             }
                                             VStack(alignment: .leading, spacing: 2) {
                                                 Text(transferHeadline(transfer, identityMemberId: trip.identityMemberId))
@@ -722,7 +738,7 @@ private struct TripSettlementsSheet: View {
                     HStack(spacing: 10) {
                         if canReopen {
                             OxtopusButton(title: "Reopen trip", isSecondary: true, action: onReopenTrip)
-                        } else if !trip.isSettled && trip.members.count > 1 {
+                        } else if trip.members.count > 1 {
                             OxtopusButton(title: "Custom payment", isSecondary: true) {
                                 onSettleTransfer(nil)
                             }
@@ -739,13 +755,24 @@ private struct TripSettlementsSheet: View {
                 Button("Confirm", action: onSettleMyPart)
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("This will record settlement entries outside Oxtopus so your balance in \(trip.name) becomes zero.")
+                let lines = myTransfers.map {
+                    "• \(transferHeadline($0, identityMemberId: trip.identityMemberId)): \(CurrencyFormatter.format($0.amountCents, currency: currency))"
+                }.joined(separator: "\n")
+                let extra = otherOpenTransfers.isEmpty ? "" : "\n\nOther members still have open balances in this trip."
+                Text("This will record settlement entries outside Oxtopus so your balance in \(trip.name) becomes zero:\n\n\(lines)\(extra)")
             }
             .alert("Settle whole trip?", isPresented: $showSettleWholeTripConfirm) {
                 Button("Confirm", action: onSettleWholeTrip)
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("This will mark all remaining balances in \(trip.name) as settled outside Oxtopus.")
+                if detail.suggestedTransfers.isEmpty {
+                    Text("This will mark all remaining balances in \(trip.name) as settled outside Oxtopus.")
+                } else {
+                    let lines = detail.suggestedTransfers.map {
+                        "• \(transferHeadline($0, identityMemberId: trip.identityMemberId)): \(CurrencyFormatter.format($0.amountCents, currency: currency))"
+                    }.joined(separator: "\n")
+                    Text("This will mark all remaining balances in \(trip.name) as settled outside Oxtopus:\n\n\(lines)")
+                }
             }
         }
         .presentationDragIndicator(.visible)

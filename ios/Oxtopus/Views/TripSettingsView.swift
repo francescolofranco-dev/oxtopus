@@ -1,11 +1,13 @@
 import OxtopusCore
+import PhotosUI
 import SwiftUI
+import UIKit
 
 struct TripSettingsView: View {
     @Environment(\.oxtopusColors) private var c
     let detail: GroupDetailUiModel
     let onBack: () -> Void
-    let onEditTripDetails: () -> Void
+    let onSaveTripDetails: (String, CurrencyOption, String?) -> Void
     let onInviteViaLink: () -> Void
     let onClickMember: (Member) -> Void
     let onToggleSimplifyDebts: (Bool) -> Void
@@ -13,12 +15,75 @@ struct TripSettingsView: View {
     let onLeaveTrip: () -> Void
     let onDeleteTrip: () -> Void
 
+    @State private var tripName: String
+    @State private var nameError: String?
+    @FocusState private var isNameFocused: Bool
+
+    @State private var selectedPhotoItem: PhotosPickerItem?
+    @State private var showPhotoPicker = false
+    @State private var showPhotoOptions = false
+    @State private var pendingCropImage: UIImage?
+
     @State private var showLearnMore = false
     @State private var showSwitchIdentity = false
     @State private var showLeaveConfirm = false
     @State private var showDeleteConfirm = false
     @State private var blockedTitle: String?
     @State private var blockedMessage: String?
+
+    init(
+        detail: GroupDetailUiModel,
+        onBack: @escaping () -> Void,
+        onSaveTripDetails: @escaping (String, CurrencyOption, String?) -> Void,
+        onInviteViaLink: @escaping () -> Void,
+        onClickMember: @escaping (Member) -> Void,
+        onToggleSimplifyDebts: @escaping (Bool) -> Void,
+        onSwitchIdentity: @escaping (Int64) -> Void,
+        onLeaveTrip: @escaping () -> Void,
+        onDeleteTrip: @escaping () -> Void
+    ) {
+        self.detail = detail
+        self.onBack = onBack
+        self.onSaveTripDetails = onSaveTripDetails
+        self.onInviteViaLink = onInviteViaLink
+        self.onClickMember = onClickMember
+        self.onToggleSimplifyDebts = onToggleSimplifyDebts
+        self.onSwitchIdentity = onSwitchIdentity
+        self.onLeaveTrip = onLeaveTrip
+        self.onDeleteTrip = onDeleteTrip
+        _tripName = State(initialValue: detail.summary.name)
+    }
+
+    private var trimmedName: String {
+        TripNameFormatter.capitalizeWords(tripName.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    private var hasUnsavedName: Bool {
+        trimmedName != detail.summary.name
+    }
+
+    private var currentValidName: String {
+        trimmedName.isEmpty ? detail.summary.name : trimmedName
+    }
+
+    private func saveNameIfValid() {
+        let trip = detail.summary
+        guard !trimmedName.isEmpty else {
+            nameError = "Enter a trip name"
+            isNameFocused = true
+            return
+        }
+        isNameFocused = false
+        onSaveTripDetails(trimmedName, trip.currency, trip.customPhotoPath)
+    }
+
+    private func handleBack() {
+        let trip = detail.summary
+        if hasUnsavedName && !trimmedName.isEmpty {
+            onSaveTripDetails(trimmedName, trip.currency, trip.customPhotoPath)
+        }
+        onBack()
+    }
 
     var body: some View {
         let trip = detail.summary
@@ -37,7 +102,7 @@ struct TripSettingsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 10) {
-                    Button(action: onBack) {
+                    Button(action: handleBack) {
                         Image(systemName: "chevron.left")
                             .font(.system(size: 16, weight: .bold))
                             .foregroundStyle(c.ink)
@@ -51,40 +116,118 @@ struct TripSettingsView: View {
                         .font(.system(size: 20, weight: .semibold))
                         .foregroundStyle(c.ink)
                     Spacer()
+                    if hasUnsavedName {
+                        Button(action: saveNameIfValid) {
+                            Text("Save")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(trimmedName.isEmpty ? c.muted : c.onPrimary)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 8)
+                                .background(trimmedName.isEmpty ? c.mint : c.primary)
+                                .clipShape(Capsule())
+                                .overlay(
+                                    Capsule().stroke(trimmedName.isEmpty ? c.mintBorder : Color.clear, lineWidth: 1)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
                 .padding(.horizontal, 18)
                 .padding(.top, 8)
 
-                Button(action: onEditTripDetails) {
-                    HStack(spacing: 12) {
-                        CategoryTile(
-                            iconKey: trip.icon,
-                            colorTheme: trip.colorTheme,
-                            size: 46,
-                            cornerRadius: 13,
-                            iconSize: 20,
-                            customPhotoPath: trip.customPhotoPath
-                        )
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(trip.name)
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(c.ink)
-                                .lineLimit(1)
-                            Text("\(currency.code) · \(trip.members.count) \(trip.members.count == 1 ? "person" : "people")")
-                                .font(.system(size: 13))
-                                .foregroundStyle(c.muted)
+                // Unified Inline Trip Details Card (cover photo, trip name, currency)
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack(spacing: 16) {
+                        Button {
+                            if trip.customPhotoPath == nil {
+                                showPhotoPicker = true
+                            } else {
+                                showPhotoOptions = true
+                            }
+                        } label: {
+                            ZStack(alignment: .bottomTrailing) {
+                                CategoryTile(
+                                    iconKey: trip.icon,
+                                    colorTheme: trip.colorTheme,
+                                    size: 72,
+                                    cornerRadius: 18,
+                                    iconSize: 28,
+                                    customPhotoPath: trip.customPhotoPath
+                                )
+                                Image(systemName: "camera.fill")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundStyle(c.onPrimary)
+                                    .frame(width: 26, height: 26)
+                                    .background(c.primary)
+                                    .clipShape(Circle())
+                                    .overlay(Circle().stroke(c.card, lineWidth: 2))
+                                    .offset(x: 4, y: 4)
+                            }
                         }
-                        Spacer()
-                        Image(systemName: "pencil")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(c.muted)
+                        .buttonStyle(.plain)
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("TRIP NAME")
+                                .font(.system(size: 10, weight: .bold))
+                                .tracking(0.6)
+                                .foregroundStyle(nameError != nil ? c.debt : (isNameFocused ? c.primary : c.muted))
+
+                            HStack(spacing: 8) {
+                                TextField("Enter trip name", text: $tripName)
+                                    .textInputAutocapitalization(.words)
+                                    .submitLabel(.done)
+                                    .focused($isNameFocused)
+                                    .font(.system(size: 19, weight: .bold))
+                                    .foregroundStyle(c.ink)
+                                    .onChange(of: tripName) { _, newValue in
+                                        let cap = TripNameFormatter.capitalizeWords(newValue)
+                                        if cap != newValue { tripName = cap }
+                                        nameError = nil
+                                    }
+                                    .onSubmit { saveNameIfValid() }
+
+                                Image(systemName: "pencil")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(nameError != nil ? c.debt : (isNameFocused ? c.primary : c.muted))
+                            }
+
+                            Rectangle()
+                                .fill(nameError != nil ? c.debt : (isNameFocused ? c.primary : c.line))
+                                .frame(height: (isNameFocused || nameError != nil) ? 2 : 1.5)
+
+                            if let nameError {
+                                Text(nameError)
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(c.debt)
+                                    .padding(.top, 2)
+                            }
+                        }
                     }
-                    .padding(14)
-                    .background(c.card)
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(c.line, lineWidth: 1))
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Currency")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(c.muted)
+
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 8)], spacing: 8) {
+                            ForEach(CurrencyOption.allCases, id: \.code) { option in
+                                let selected = option == currency
+                                SoftPillBadge(
+                                    text: "\(option.code) \(option.symbol.trimmingCharacters(in: .whitespaces))",
+                                    containerColor: selected ? c.mint : c.bg,
+                                    contentColor: selected ? c.primary : c.muted,
+                                    borderColor: selected ? c.primary : c.line
+                                ) {
+                                    onSaveTripDetails(currentValidName, option, trip.customPhotoPath)
+                                }
+                            }
+                        }
+                    }
                 }
-                .buttonStyle(.plain)
+                .padding(16)
+                .background(c.card)
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(c.line, lineWidth: 1))
                 .padding(.horizontal, 18)
 
                 Text("Trip members")
@@ -263,6 +406,51 @@ struct TripSettingsView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(blockedMessage ?? "")
+        }
+        .onChange(of: trip.name) { _, newName in
+            if !isNameFocused {
+                tripName = newName
+            }
+        }
+        .confirmationDialog("Trip cover photo", isPresented: $showPhotoOptions) {
+            Button("Change photo") { showPhotoPicker = true }
+            if trip.customPhotoPath != nil {
+                Button("Remove photo", role: .destructive) {
+                    PhotoStorageService.deletePhotoIfInternal(trip.customPhotoPath)
+                    onSaveTripDetails(currentValidName, trip.currency, nil)
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+        .photosPicker(isPresented: $showPhotoPicker, selection: $selectedPhotoItem, matching: .images)
+        .onChange(of: selectedPhotoItem) { _, item in
+            guard let item else { return }
+            Task {
+                if let data = try? await item.loadTransferable(type: Data.self),
+                   let image = UIImage(data: data) {
+                    pendingCropImage = image
+                }
+                selectedPhotoItem = nil
+            }
+        }
+        .sheet(item: Binding(
+            get: { pendingCropImage.map { IdentifiableImage(image: $0) } },
+            set: { if $0 == nil { pendingCropImage = nil } }
+        )) { item in
+            PhotoCropSheet(
+                sourceImage: item.image,
+                shape: .coverBanner,
+                previewTitle: currentValidName,
+                filePrefix: "trip",
+                onDismiss: { pendingCropImage = nil },
+                onPhotoSaved: { savedPath in
+                    if trip.customPhotoPath != savedPath {
+                        PhotoStorageService.deletePhotoIfInternal(trip.customPhotoPath)
+                    }
+                    pendingCropImage = nil
+                    onSaveTripDetails(currentValidName, trip.currency, savedPath)
+                }
+            )
         }
     }
 

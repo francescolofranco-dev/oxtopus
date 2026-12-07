@@ -1,12 +1,23 @@
 package dev.lofrancolabs.oxtopus.ui.screens
 
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -15,14 +26,20 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,30 +48,49 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.lofrancolabs.oxtopus.data.PhotoStorageHelper
 import dev.lofrancolabs.oxtopus.domain.CurrencyFormatter
 import dev.lofrancolabs.oxtopus.domain.TripActionCheck
 import dev.lofrancolabs.oxtopus.domain.TripAdminRules
+import dev.lofrancolabs.oxtopus.domain.TripNameFormatter
+import dev.lofrancolabs.oxtopus.model.CurrencyOption
 import dev.lofrancolabs.oxtopus.model.GroupDetailUiModel
 import dev.lofrancolabs.oxtopus.model.Member
-import dev.lofrancolabs.oxtopus.ui.components.CategoryTile
 import dev.lofrancolabs.oxtopus.ui.components.MemberAvatar
+import dev.lofrancolabs.oxtopus.ui.components.ShareMigoButton
+import dev.lofrancolabs.oxtopus.ui.components.rememberLocalPhotoBitmap
+import dev.lofrancolabs.oxtopus.ui.dialogs.PhotoCropAndPreviewDialog
+import dev.lofrancolabs.oxtopus.ui.dialogs.PhotoCropShape
 import dev.lofrancolabs.oxtopus.ui.icons.ShareMigoIcons
+import dev.lofrancolabs.oxtopus.ui.theme.ShareMigoFontFamily
 import dev.lofrancolabs.oxtopus.ui.theme.ShareMigoTheme
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun TripSettingsScreen(
     detail: GroupDetailUiModel,
     onBack: () -> Unit,
-    onEditTripDetails: () -> Unit,
+    onSaveTripDetails: (name: String, currency: CurrencyOption, customPhotoPath: String?) -> Unit,
     onInviteViaLink: () -> Unit,
     onClickMember: (Member) -> Unit,
     onToggleSimplifyDebts: (Boolean) -> Unit,
@@ -64,8 +100,69 @@ fun TripSettingsScreen(
     modifier: Modifier = Modifier
 ) {
     val c = ShareMigoTheme.colors
+    val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
     val trip = detail.summary
     val currency = trip.currency
+
+    var tripName by remember(trip.id, trip.name) { mutableStateOf(trip.name) }
+    var nameError by remember { mutableStateOf<String?>(null) }
+    var isNameFocused by remember { mutableStateOf(false) }
+    var pendingCropUri by remember { mutableStateOf<Uri?>(null) }
+    var showPhotoOptionsSheet by remember { mutableStateOf(false) }
+    val nameFocusRequester = remember { FocusRequester() }
+    val coverBitmap = rememberLocalPhotoBitmap(trip.customPhotoPath)
+
+    val trimmedName = TripNameFormatter.capitalizeWords(tripName).trim()
+    val hasUnsavedName = trimmedName != trip.name
+    val canSaveName = trimmedName.isNotEmpty()
+    val currentValidName = { trimmedName.ifEmpty { trip.name } }
+
+    val saveNameIfValid = {
+        if (trimmedName.isEmpty()) {
+            nameError = "Enter a trip name"
+            nameFocusRequester.requestFocus()
+        } else {
+            focusManager.clearFocus()
+            onSaveTripDetails(trimmedName, trip.currency, trip.customPhotoPath)
+        }
+    }
+
+    val handleBack = {
+        if (hasUnsavedName && canSaveName) {
+            onSaveTripDetails(trimmedName, trip.currency, trip.customPhotoPath)
+        }
+        onBack()
+    }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            pendingCropUri = uri
+        }
+    }
+
+    val launchPhotoPicker = {
+        photoPickerLauncher.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+        )
+    }
+
+    val onPhotoTileClick = {
+        if (trip.customPhotoPath == null) {
+            launchPhotoPicker()
+        } else {
+            showPhotoOptionsSheet = true
+        }
+    }
+
+    BackHandler(enabled = showPhotoOptionsSheet || pendingCropUri != null) {
+        when {
+            pendingCropUri != null -> pendingCropUri = null
+            showPhotoOptionsSheet -> showPhotoOptionsSheet = false
+        }
+    }
 
     var showLearnMoreDialog by remember { mutableStateOf(false) }
     var showSwitchIdentityDialog by remember { mutableStateOf(false) }
@@ -105,7 +202,7 @@ fun TripSettingsScreen(
                 modifier = Modifier
                     .size(40.dp)
                     .clip(CircleShape)
-                    .clickable(onClick = onBack),
+                    .clickable(onClick = handleBack),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -119,57 +216,230 @@ fun TripSettingsScreen(
                 text = "Trip settings",
                 fontSize = 20.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = c.ink
+                color = c.ink,
+                modifier = Modifier.weight(1f)
             )
+            if (hasUnsavedName) {
+                Surface(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .clickable { saveNameIfValid() },
+                    shape = RoundedCornerShape(50),
+                    color = if (canSaveName) c.primary else c.mint,
+                    border = if (canSaveName) null else BorderStroke(1.dp, c.mintBorder)
+                ) {
+                    Text(
+                        text = "Save",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (canSaveName) c.onPrimary else c.muted,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                }
+            }
         }
 
-        // Compact Trip Header Card (edit photo, trip name, currency)
+        // Unified Inline Trip Details Card (cover photo, trip name, currency)
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 6.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .clickable(onClick = onEditTripDetails),
-            shape = RoundedCornerShape(16.dp),
+                .padding(horizontal = 18.dp, vertical = 6.dp),
+            shape = RoundedCornerShape(20.dp),
             color = c.card,
             border = BorderStroke(1.dp, c.line)
         ) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                CategoryTile(
-                    iconKey = trip.icon,
-                    colorTheme = trip.colorTheme,
-                    customPhotoPath = trip.customPhotoPath,
-                    size = 46.dp,
-                    cornerRadius = 13.dp,
-                    iconSize = 22.dp
-                )
-                Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Box(modifier = Modifier.size(76.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .size(72.dp)
+                                .align(Alignment.TopStart)
+                                .clip(RoundedCornerShape(18.dp))
+                                .border(1.dp, c.line, RoundedCornerShape(18.dp))
+                                .background(
+                                    Brush.linearGradient(
+                                        colors = listOf(
+                                            Color(0xFF102A1E),
+                                            Color(0xFF1F5F3D),
+                                            Color(0xFF133323)
+                                        )
+                                    )
+                                )
+                                .clickable(onClick = onPhotoTileClick),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (coverBitmap != null) {
+                                Image(
+                                    bitmap = coverBitmap,
+                                    contentDescription = "Trip cover photo",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = ShareMigoIcons.forKey(trip.icon),
+                                    contentDescription = "Add trip photo",
+                                    tint = Color.White.copy(alpha = 0.85f),
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            }
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .size(26.dp)
+                                .align(Alignment.BottomEnd)
+                                .clip(CircleShape)
+                                .background(c.primary)
+                                .border(2.dp, c.card, CircleShape)
+                                .clickable(onClick = onPhotoTileClick),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = ShareMigoIcons.Camera,
+                                contentDescription = if (trip.customPhotoPath == null) "Add trip photo" else "Change trip photo",
+                                tint = c.onPrimary,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
+                    }
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "TRIP NAME",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.6.sp,
+                            color = when {
+                                nameError != null -> c.debt
+                                isNameFocused -> c.primary
+                                else -> c.muted
+                            }
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { nameFocusRequester.requestFocus() }
+                                .padding(bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(modifier = Modifier.weight(1f)) {
+                                if (tripName.isEmpty()) {
+                                    Text(
+                                        text = "Enter trip name",
+                                        fontSize = 19.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (nameError != null) c.debt.copy(alpha = 0.7f) else c.muted.copy(alpha = 0.55f)
+                                    )
+                                }
+                                BasicTextField(
+                                    value = tripName,
+                                    onValueChange = { next ->
+                                        tripName = TripNameFormatter.capitalizeWords(next)
+                                        nameError = null
+                                    },
+                                    singleLine = true,
+                                    textStyle = TextStyle(
+                                        fontFamily = ShareMigoFontFamily,
+                                        fontSize = 19.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = c.ink
+                                    ),
+                                    cursorBrush = SolidColor(if (nameError != null) c.debt else c.primary),
+                                    keyboardOptions = KeyboardOptions(
+                                        capitalization = KeyboardCapitalization.Words,
+                                        imeAction = ImeAction.Done
+                                    ),
+                                    keyboardActions = KeyboardActions(
+                                        onDone = { saveNameIfValid() }
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .focusRequester(nameFocusRequester)
+                                        .onFocusChanged { isNameFocused = it.isFocused }
+                                )
+                            }
+                            Icon(
+                                imageVector = ShareMigoIcons.Edit,
+                                contentDescription = "Edit trip name",
+                                tint = when {
+                                    nameError != null -> c.debt
+                                    isNameFocused -> c.primary
+                                    else -> c.muted
+                                },
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(if (isNameFocused || nameError != null) 2.dp else 1.5.dp)
+                                .background(
+                                    when {
+                                        nameError != null -> c.debt
+                                        isNameFocused -> c.primary
+                                        else -> c.line
+                                    }
+                                )
+                        )
+                        if (nameError != null) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = nameError!!,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = c.debt
+                            )
+                        }
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = trip.name,
-                        fontSize = 16.sp,
+                        text = "Currency",
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = c.ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "${currency.code} · ${trip.members.size} ${if (trip.members.size == 1) "person" else "people"}",
-                        fontSize = 13.sp,
                         color = c.muted
                     )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CurrencyOption.entries.forEach { option ->
+                            val selected = option == currency
+                            Surface(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable {
+                                        onSaveTripDetails(currentValidName(), option, trip.customPhotoPath)
+                                    },
+                                shape = RoundedCornerShape(50),
+                                color = if (selected) c.mint else c.bg,
+                                border = BorderStroke(1.dp, if (selected) c.primary else c.line)
+                            ) {
+                                Text(
+                                    text = "${option.code} ${option.symbol.trim()}",
+                                    fontSize = 12.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                                    color = if (selected) c.primary else c.muted,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                )
+                            }
+                        }
+                    }
                 }
-                Icon(
-                    imageVector = ShareMigoIcons.Edit,
-                    contentDescription = "Edit trip details",
-                    tint = c.muted,
-                    modifier = Modifier.size(18.dp)
-                )
             }
         }
 
@@ -559,6 +829,96 @@ fun TripSettingsScreen(
                 TextButton(onClick = { blockedNotice = null }) {
                     Text("OK", color = c.primary, fontWeight = FontWeight.Bold)
                 }
+            }
+        )
+    }
+
+    if (showPhotoOptionsSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showPhotoOptionsSheet = false },
+            sheetState = sheetState,
+            containerColor = c.card,
+            contentColor = c.ink
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Trip photo",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = c.ink
+                )
+                Text(
+                    text = "Change or remove the trip cover photo.",
+                    fontSize = 13.sp,
+                    color = c.muted
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                ShareMigoButton(
+                    text = "Change photo",
+                    icon = ShareMigoIcons.Camera,
+                    onClick = {
+                        showPhotoOptionsSheet = false
+                        launchPhotoPicker()
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(15.dp))
+                        .clickable {
+                            PhotoStorageHelper.deletePhotoIfInternal(context, trip.customPhotoPath)
+                            showPhotoOptionsSheet = false
+                            onSaveTripDetails(currentValidName(), trip.currency, null)
+                        },
+                    shape = RoundedCornerShape(15.dp),
+                    color = c.bg,
+                    border = BorderStroke(1.dp, c.line)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+                    ) {
+                        Icon(
+                            imageVector = ShareMigoIcons.Trash,
+                            contentDescription = null,
+                            tint = c.debt,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Remove photo",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = c.debt
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    pendingCropUri?.let { uri ->
+        PhotoCropAndPreviewDialog(
+            sourceUri = uri,
+            shape = PhotoCropShape.COVER_BANNER,
+            previewTitle = currentValidName(),
+            filePrefix = "trip",
+            onDismiss = { pendingCropUri = null },
+            onPhotoSaved = { savedPath ->
+                if (trip.customPhotoPath != savedPath) {
+                    PhotoStorageHelper.deletePhotoIfInternal(context, trip.customPhotoPath)
+                }
+                pendingCropUri = null
+                onSaveTripDetails(currentValidName(), trip.currency, savedPath)
             }
         )
     }

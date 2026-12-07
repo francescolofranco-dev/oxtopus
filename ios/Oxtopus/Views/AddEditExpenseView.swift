@@ -41,6 +41,8 @@ struct AddEditExpenseView: View {
     @State private var isDescriptionError = false
     @State private var isAmountError = false
 
+    private let initialReceiptPath: String?
+
     init(
         trip: GroupSummary,
         editingExpense: ActivityItemUiModel? = nil,
@@ -60,6 +62,7 @@ struct AddEditExpenseView: View {
             CurrencyFormatter.centsToInputString($0.totalAmountCents, currency: currency)
         } ?? "")
         _notes = State(initialValue: editingExpense?.notes ?? "")
+        self.initialReceiptPath = editingExpense?.receiptPhotoPath
         _receiptPhotoPath = State(initialValue: editingExpense?.receiptPhotoPath)
         _categoryIcon = State(initialValue: editingExpense?.categoryIcon ?? .receipt)
         _categoryPinned = State(initialValue: editingExpense != nil)
@@ -149,15 +152,19 @@ struct AddEditExpenseView: View {
 
     var body: some View {
         let includedCount = trip.members.filter { equalIncluded[$0.id] == true }.count
-        let payerName = trip.members.first { $0.id == paidByMemberId }.map {
+        let payerMember = trip.members.first { $0.id == paidByMemberId }
+        let payerName = payerMember.map {
             $0.id == trip.identityMemberId ? "You" : $0.firstName
         } ?? "You"
+        let trimmedDesc = descriptionText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedNotes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        let amountPlaceholder = trip.currency.decimalDigits == 0 ? "0" : "0.00"
 
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     // Quick suggestions
-                    if editingExpense == nil {
+                    if editingExpense == nil && trimmedDesc.isEmpty {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 8) {
                                 ForEach(ExpenseComposerHelper.quickExpenseSuggestions) { suggestion in
@@ -209,7 +216,7 @@ struct AddEditExpenseView: View {
                         Text(trip.currency.symbol.trimmingCharacters(in: .whitespaces))
                             .font(.system(size: 26, weight: .bold))
                             .foregroundStyle(isAmountError ? c.debt : c.primary)
-                        TextField("0.00", text: $amountText)
+                        TextField(amountPlaceholder, text: $amountText)
                             .keyboardType(.decimalPad)
                             .font(.system(size: 30, weight: .heavy))
                             .foregroundStyle(c.ink)
@@ -240,13 +247,25 @@ struct AddEditExpenseView: View {
                     // Payer & Split tiles
                     HStack(spacing: 10) {
                         Button { activeSheet = .payer } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Paid by")
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(c.muted)
-                                Text(payerName)
-                                    .font(.system(size: 15, weight: .bold))
-                                    .foregroundStyle(c.ink)
+                            HStack(spacing: 10) {
+                                if let payerMember {
+                                    MemberAvatar(
+                                        initials: payerMember.initials,
+                                        colorTheme: payerMember.avatarColorKey,
+                                        size: 30,
+                                        avatarPhotoPath: payerMember.avatarPhotoPath
+                                    )
+                                }
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Paid by")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundStyle(c.muted)
+                                    Text(payerName)
+                                        .font(.system(size: 15, weight: .bold))
+                                        .foregroundStyle(c.ink)
+                                        .lineLimit(1)
+                                }
+                                Spacer(minLength: 0)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(14)
@@ -263,7 +282,9 @@ struct AddEditExpenseView: View {
 
                         Button { activeSheet = .split } label: {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(ExpenseComposerHelper.formatSplitTileTitle(splitType: splitType, includedCount: includedCount))
+                                Text(splitHasError
+                                     ? "Check split"
+                                     : ExpenseComposerHelper.formatSplitTileTitle(splitType: splitType, includedCount: includedCount))
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundStyle(splitHasError ? c.debt : c.primary)
                                 Text(ExpenseComposerHelper.formatSplitTileSubtitle(
@@ -307,25 +328,72 @@ struct AddEditExpenseView: View {
                             activeSheet = .receipt
                         }
                         SoftPillBadge(
-                            text: notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Add note" : "Note ✓",
-                            containerColor: notes.isEmpty ? c.card : c.mint,
-                            contentColor: notes.isEmpty ? c.ink : c.primary
+                            text: trimmedNotes.isEmpty ? "Add note" : "Note ✓",
+                            containerColor: trimmedNotes.isEmpty ? c.card : c.mint,
+                            contentColor: trimmedNotes.isEmpty ? c.ink : c.primary
                         ) {
                             activeSheet = .note
                         }
                     }
 
-                    if let receiptPhotoPath, let uiImage = UIImage(contentsOfFile: receiptPhotoPath) {
-                        Button { showReceiptLightbox = true } label: {
-                            Image(uiImage: uiImage)
-                                .resizable()
-                                .scaledToFill()
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 150)
-                                .clipped()
-                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    if !trimmedNotes.isEmpty {
+                        Button { activeSheet = .note } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: "note.text")
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(c.primary)
+                                Text(trimmedNotes)
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(c.ink)
+                                    .lineLimit(1)
+                                Spacer()
+                                Text("Edit")
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundStyle(c.primary)
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            .background(c.card)
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(c.line, lineWidth: 1))
                         }
                         .buttonStyle(.plain)
+                    }
+
+                    if let receiptPhotoPath, let uiImage = UIImage(contentsOfFile: receiptPhotoPath) {
+                        HStack(spacing: 12) {
+                            Button { showReceiptLightbox = true } label: {
+                                HStack(spacing: 12) {
+                                    Image(uiImage: uiImage)
+                                        .resizable()
+                                        .scaledToFill()
+                                        .frame(width: 54, height: 54)
+                                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("Receipt attached")
+                                            .font(.system(size: 14, weight: .semibold))
+                                            .foregroundStyle(c.ink)
+                                        Text("Tap to view")
+                                            .font(.system(size: 12))
+                                            .foregroundStyle(c.muted)
+                                    }
+                                }
+                            }
+                            .buttonStyle(.plain)
+
+                            Spacer()
+
+                            SoftPillBadge(text: "Change", containerColor: c.mint, contentColor: c.primary) {
+                                activeSheet = .receipt
+                            }
+                            SoftPillBadge(text: "Remove", containerColor: c.coralBg, contentColor: c.debt) {
+                                removeAttachedReceipt()
+                            }
+                        }
+                        .padding(12)
+                        .background(c.card)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(c.line, lineWidth: 1))
                     }
 
                     if let errorMessage {
@@ -341,8 +409,23 @@ struct AddEditExpenseView: View {
             .navigationTitle(editingExpense == nil ? "Add expense" : "Edit expense")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .principal) {
+                    VStack(spacing: 1) {
+                        Text(editingExpense == nil ? "Add expense" : "Edit expense")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(c.ink)
+                        Text("\(trip.name) · \(trip.currency.code)")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(c.muted)
+                    }
+                }
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", action: onDismiss)
+                    Button("Cancel") {
+                        if receiptPhotoPath != initialReceiptPath {
+                            PhotoStorageService.deletePhotoIfInternal(receiptPhotoPath)
+                        }
+                        onDismiss()
+                    }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { attemptSave() }
@@ -409,14 +492,12 @@ struct AddEditExpenseView: View {
                 get: { pendingCropImage.map { IdentifiableImage(image: $0) } },
                 set: { if $0 == nil { pendingCropImage = nil } }
             )) { item in
-                PhotoCropSheet(
+                ReceiptCropSheet(
                     sourceImage: item.image,
-                    shape: .receipt,
-                    previewTitle: "Receipt",
                     filePrefix: "receipt",
                     onDismiss: { pendingCropImage = nil },
                     onPhotoSaved: { savedPath in
-                        if receiptPhotoPath != editingExpense?.receiptPhotoPath {
+                        if receiptPhotoPath != initialReceiptPath {
                             PhotoStorageService.deletePhotoIfInternal(receiptPhotoPath)
                         }
                         receiptPhotoPath = savedPath
@@ -455,6 +536,13 @@ struct AddEditExpenseView: View {
             .clipShape(Capsule())
     }
 
+    private func removeAttachedReceipt() {
+        if receiptPhotoPath != initialReceiptPath {
+            PhotoStorageService.deletePhotoIfInternal(receiptPhotoPath)
+        }
+        receiptPhotoPath = nil
+    }
+
     private func attemptSave() {
         let trimmedDesc = descriptionText.trimmingCharacters(in: .whitespacesAndNewlines)
         let descMissing = trimmedDesc.isEmpty
@@ -469,12 +557,17 @@ struct AddEditExpenseView: View {
         guard let cents = validCents else { return }
         guard let splitRes = computedSplits else {
             errorMessage = "Invalid split configuration."
+            activeSheet = .split
             return
         }
         switch splitRes {
         case .error(let msg):
             errorMessage = msg
+            activeSheet = .split
         case .success(let splits):
+            if initialReceiptPath != receiptPhotoPath {
+                PhotoStorageService.deletePhotoIfInternal(initialReceiptPath)
+            }
             let epochMs = Int64(selectedDate.timeIntervalSince1970 * 1000.0)
             onSave(
                 editingExpense?.id,
@@ -485,7 +578,7 @@ struct AddEditExpenseView: View {
                 splitType,
                 categoryIcon,
                 splits,
-                notes,
+                notes.trimmingCharacters(in: .whitespacesAndNewlines),
                 receiptPhotoPath,
                 epochMs
             )
@@ -494,37 +587,42 @@ struct AddEditExpenseView: View {
 
     private var categoryPickerSheet: some View {
         NavigationStack {
-            VStack(spacing: 10) {
-                ForEach(ExpenseComposerHelper.expenseCategoryOptions) { opt in
-                    Button {
-                        categoryIcon = opt.icon
-                        categoryPinned = true
-                        activeSheet = nil
-                    } label: {
-                        HStack(spacing: 12) {
-                            CategoryTile(iconKey: opt.icon, colorTheme: .mint, size: 40, cornerRadius: 12, iconSize: 18)
-                            Text(opt.label)
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(c.ink)
-                            Spacer()
-                            if categoryIcon == opt.icon {
-                                Image(systemName: "checkmark").foregroundStyle(c.primary)
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 10)], spacing: 10) {
+                    ForEach(ExpenseComposerHelper.expenseCategoryOptions) { opt in
+                        let selected = categoryIcon == opt.icon
+                        Button {
+                            categoryIcon = opt.icon
+                            categoryPinned = true
+                            activeSheet = nil
+                        } label: {
+                            VStack(spacing: 8) {
+                                CategoryTile(iconKey: opt.icon, colorTheme: .mint, size: 42, cornerRadius: 12, iconSize: 18)
+                                Text(opt.label)
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(selected ? c.primary : c.ink)
+                                    .lineLimit(1)
                             }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .padding(.horizontal, 8)
+                            .background(selected ? c.mint : c.bg)
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .stroke(selected ? c.primary : c.line, lineWidth: 1)
+                            )
                         }
-                        .padding(12)
-                        .background(categoryIcon == opt.icon ? c.mint : c.bg)
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                 }
-                Spacer()
+                .padding(20)
             }
-            .padding(20)
             .background(c.card.ignoresSafeArea())
             .navigationTitle("Category")
             .navigationBarTitleDisplayMode(.inline)
         }
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .presentationBackground(c.card)
     }
@@ -575,8 +673,24 @@ struct AddEditExpenseView: View {
             if case .error = computedSplits { return true }
             return false
         }()
+        let liveSharesByMember: [Int64: Int64] = {
+            if case let .success(splits) = computedSplits {
+                return splits
+            }
+            return [:]
+        }()
+        let exactPlaceholder = trip.currency.decimalDigits == 0 ? "0" : "0.00"
+
         return NavigationStack {
             VStack(spacing: 14) {
+                Text(
+                    (totalCents ?? 0) > 0
+                    ? "Total \(CurrencyFormatter.format(totalCents ?? 0, currency: trip.currency))"
+                    : "Enter an amount above to preview each share"
+                )
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(c.muted)
+
                 Picker("Split type", selection: $splitType) {
                     ForEach(SplitType.allCases, id: \.rawValue) { mode in
                         Text(mode.label).tag(mode)
@@ -588,11 +702,19 @@ struct AddEditExpenseView: View {
                 ScrollView {
                     VStack(spacing: 8) {
                         ForEach(trip.members) { member in
+                            let shareCents = liveSharesByMember[member.id]
                             HStack(spacing: 12) {
                                 MemberAvatar(initials: member.initials, colorTheme: member.avatarColorKey, size: 34, avatarPhotoPath: member.avatarPhotoPath)
-                                Text(member.id == trip.identityMemberId ? "You" : member.name)
-                                    .font(.system(size: 15, weight: .medium))
-                                    .foregroundStyle(c.ink)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(member.id == trip.identityMemberId ? "You" : member.name)
+                                        .font(.system(size: 15, weight: .medium))
+                                        .foregroundStyle(c.ink)
+                                    if splitType != .exact, let shareCents, shareCents > 0 {
+                                        Text(CurrencyFormatter.format(shareCents, currency: trip.currency))
+                                            .font(.system(size: 12, weight: .semibold))
+                                            .foregroundStyle(c.primary)
+                                    }
+                                }
                                 Spacer()
 
                                 switch splitType {
@@ -604,7 +726,7 @@ struct AddEditExpenseView: View {
                                     .labelsHidden()
                                     .tint(c.primary)
                                 case .exact:
-                                    TextField("0.00", text: Binding(
+                                    TextField(exactPlaceholder, text: Binding(
                                         get: { exactInputs[member.id] ?? "" },
                                         set: { exactInputs[member.id] = $0 }
                                     ))
@@ -649,6 +771,12 @@ struct AddEditExpenseView: View {
                             }
                             .padding(.horizontal, 16)
                             .padding(.vertical, 8)
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                if splitType == .equal {
+                                    equalIncluded[member.id] = !(equalIncluded[member.id] ?? true)
+                                }
+                            }
                         }
                     }
                 }
@@ -679,6 +807,11 @@ struct AddEditExpenseView: View {
     private var receiptSheet: some View {
         NavigationStack {
             VStack(spacing: 12) {
+                Text("Attach a receipt photo for this expense.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(c.muted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
                 OxtopusButton(title: "Choose from library", iconSystemName: "photo") {
                     activeSheet = nil
                     showPhotoPicker = true
@@ -688,8 +821,12 @@ struct AddEditExpenseView: View {
                     showCamera = true
                 }
                 if receiptPhotoPath != nil {
+                    OxtopusButton(title: "View full receipt", iconSystemName: "arrow.up.left.and.arrow.down.right", isSecondary: true) {
+                        activeSheet = nil
+                        showReceiptLightbox = true
+                    }
                     OxtopusButton(title: "Remove receipt", iconSystemName: "trash", isSecondary: true) {
-                        receiptPhotoPath = nil
+                        removeAttachedReceipt()
                         activeSheet = nil
                     }
                 }
@@ -708,28 +845,38 @@ struct AddEditExpenseView: View {
     private var noteSheet: some View {
         NavigationStack {
             VStack(spacing: 14) {
-                TextEditor(text: $notes)
-                    .scrollContentBackground(.hidden)
-                    .font(.system(size: 15))
-                    .foregroundStyle(c.ink)
-                    .frame(minHeight: 120)
-                    .padding(8)
-                    .background(c.bg)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .stroke(c.line, lineWidth: 1)
-                    )
-                if case let .error(msg) = computedSplits {
-                    Text(msg)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(c.debt)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 16)
+                ZStack(alignment: .topLeading) {
+                    TextEditor(text: $notes)
+                        .scrollContentBackground(.hidden)
+                        .font(.system(size: 15))
+                        .foregroundStyle(c.ink)
+                        .frame(minHeight: 120)
+                        .padding(8)
+                    if notes.isEmpty {
+                        Text("Add a note...")
+                            .font(.system(size: 15))
+                            .foregroundStyle(c.muted.opacity(0.65))
+                            .padding(.horizontal, 13)
+                            .padding(.vertical, 16)
+                            .allowsHitTesting(false)
+                    }
                 }
+                .background(c.bg)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(c.line, lineWidth: 1)
+                )
 
-                OxtopusButton(title: "Done") {
-                    activeSheet = nil
+                HStack(spacing: 12) {
+                    if !notes.isEmpty {
+                        OxtopusButton(title: "Clear", isSecondary: true) {
+                            notes = ""
+                        }
+                    }
+                    OxtopusButton(title: "Done") {
+                        activeSheet = nil
+                    }
                 }
                 Spacer()
             }

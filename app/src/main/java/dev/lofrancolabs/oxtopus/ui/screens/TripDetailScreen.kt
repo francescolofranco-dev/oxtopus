@@ -660,7 +660,7 @@ private fun SplitwiseExpenseRow(
         }
 
         CategoryTile(
-            iconKey = if (item.isSettlement) IconKey.CHECK else IconKey.RECEIPT,
+            iconKey = if (item.isSettlement) IconKey.CHECK else item.categoryIcon,
             colorTheme = GroupThemeColor.MINT,
             customPhotoPath = if (item.isSettlement) null else item.receiptPhotoPath,
             size = 44.dp,

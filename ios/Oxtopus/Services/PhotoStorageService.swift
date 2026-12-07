@@ -120,9 +120,29 @@ extension UIImage {
         guard maxSide > maxDimension, maxSide > 0 else { return self }
         let ratio = maxDimension / maxSide
         let targetSize = CGSize(width: floor(size.width * ratio), height: floor(size.height * ratio))
-        let renderer = UIGraphicsImageRenderer(size: targetSize)
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1.0
+        let renderer = UIGraphicsImageRenderer(size: targetSize, format: format)
         return renderer.image { _ in
             draw(in: CGRect(origin: .zero, size: targetSize))
+        }
+    }
+
+    func rotated90(clockwise: Bool) -> UIImage {
+        let base = normalizedOrientation()
+        let targetSize = CGSize(width: base.size.height, height: base.size.width)
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = base.scale
+        let renderer = UIGraphicsImageRenderer(size: targetSize, format: format)
+        return renderer.image { ctx in
+            ctx.cgContext.translateBy(x: targetSize.width / 2, y: targetSize.height / 2)
+            ctx.cgContext.rotate(by: clockwise ? .pi / 2 : -.pi / 2)
+            base.draw(in: CGRect(
+                x: -base.size.width / 2,
+                y: -base.size.height / 2,
+                width: base.size.width,
+                height: base.size.height
+            ))
         }
     }
 }

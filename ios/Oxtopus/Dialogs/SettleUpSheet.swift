@@ -148,6 +148,20 @@ struct SettleUpSheet: View {
                                     }
                                 }
                             }
+                        } else {
+                            Text(activeDetail.summary.expenseCount == 0
+                                 ? "No expenses in this trip yet. You can still record a manual payment below."
+                                 : "This trip is already settled. You can still record a custom payment below.")
+                                .font(.system(size: 13))
+                                .foregroundStyle(c.muted)
+                                .padding(12)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(c.bg)
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .stroke(c.line, lineWidth: 1)
+                                )
                         }
 
                         HStack(spacing: 10) {
@@ -170,7 +184,10 @@ struct SettleUpSheet: View {
                                     RoundedRectangle(cornerRadius: 12, style: .continuous)
                                         .stroke(isMemberError ? c.debt : c.line, lineWidth: isMemberError ? 1.5 : 1)
                                 )
-                                .onChange(of: payerId) { _, _ in
+                                .onChange(of: payerId) { _, newPayer in
+                                    if newPayer == receiverId, let other = members.first(where: { $0.id != newPayer }) {
+                                        receiverId = other.id
+                                    }
                                     isMemberError = false
                                     errorMessage = nil
                                 }
@@ -195,7 +212,10 @@ struct SettleUpSheet: View {
                                     RoundedRectangle(cornerRadius: 12, style: .continuous)
                                         .stroke(isMemberError ? c.debt : c.line, lineWidth: isMemberError ? 1.5 : 1)
                                 )
-                                .onChange(of: receiverId) { _, _ in
+                                .onChange(of: receiverId) { _, newReceiver in
+                                    if newReceiver == payerId, let other = members.first(where: { $0.id != newReceiver }) {
+                                        payerId = other.id
+                                    }
                                     isMemberError = false
                                     errorMessage = nil
                                 }
@@ -244,6 +264,16 @@ struct SettleUpSheet: View {
                                 .foregroundStyle(c.debt)
                         }
 
+                        if let parsedAmount = CurrencyFormatter.parseInputToCents(amountText, currency: currency),
+                           parsedAmount > 0,
+                           let payerMember = members.first(where: { $0.id == payerId }),
+                           let receiverMember = members.first(where: { $0.id == receiverId }),
+                           payerMember.id != receiverMember.id {
+                            Text("Record \(payerMember.firstName) paying \(receiverMember.firstName) \(CurrencyFormatter.format(parsedAmount, currency: currency))")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(c.primary)
+                        }
+
                         HStack(spacing: 10) {
                             OxtopusButton(title: "Cancel", isSecondary: true, action: onDismiss)
                             OxtopusButton(title: "Record payment") {
@@ -257,7 +287,13 @@ struct SettleUpSheet: View {
                                     errorMessage = "Enter a valid amount."
                                     return
                                 }
-                                onConfirmSettlement(activeDetail.summary.id, payerId, receiverId, cents, notes)
+                                onConfirmSettlement(
+                                    activeDetail.summary.id,
+                                    payerId,
+                                    receiverId,
+                                    cents,
+                                    notes.trimmingCharacters(in: .whitespacesAndNewlines)
+                                )
                             }
                         }
                     }

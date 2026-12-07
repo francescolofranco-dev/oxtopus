@@ -17,6 +17,7 @@ struct HomeView: View {
     let onJoinByLink: () -> Void
 
     @State private var selectedFilter: HomeTripFilter = .open
+    @State private var hasInitializedFilter = false
 
     var body: some View {
         let activeTrips = uiState.activeGroups
@@ -155,8 +156,11 @@ struct HomeView: View {
             }
         }
         .onAppear {
-            if activeTrips.isEmpty && !settledTrips.isEmpty {
-                selectedFilter = .settled
+            if !hasInitializedFilter {
+                hasInitializedFilter = true
+                if activeTrips.isEmpty && !settledTrips.isEmpty {
+                    selectedFilter = .settled
+                }
             }
         }
     }

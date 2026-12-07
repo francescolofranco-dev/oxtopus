@@ -15,6 +15,7 @@ struct CreateTripSheet: View {
     @State private var selectedPhotoItem: PhotosPickerItem?
     @State private var showPhotoPicker = false
     @State private var pendingCropImage: UIImage?
+    @State private var didSave = false
 
     var body: some View {
         NavigationStack {
@@ -92,6 +93,7 @@ struct CreateTripSheet: View {
                                 errorMessage = "Enter a trip name."
                                 return
                             }
+                            didSave = true
                             onSave(trimmed, selectedCurrency, customPhotoPath)
                         }
                     }
@@ -134,6 +136,11 @@ struct CreateTripSheet: View {
         }
         .presentationDragIndicator(.visible)
         .presentationBackground(c.card)
+        .onDisappear {
+            if !didSave {
+                PhotoStorageService.deletePhotoIfInternal(customPhotoPath)
+            }
+        }
     }
 }
 
