@@ -49,7 +49,7 @@ final class FirebaseCloudBackendClient: CloudBackendClient, @unchecked Sendable 
             let result = try await auth.signInAnonymously()
             return result.user.uid
         } catch {
-            Self.logger.warning("joinTrip failed for \(shareToken, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            Self.logger.warning("ensureSignedIn failed: \(error.localizedDescription, privacy: .public)")
             return nil
         }
         #else
@@ -64,7 +64,7 @@ final class FirebaseCloudBackendClient: CloudBackendClient, @unchecked Sendable 
             let token = try await Messaging.messaging().token()
             return token.isEmpty ? nil : token
         } catch {
-            Self.logger.warning("joinTrip failed for \(shareToken, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            Self.logger.warning("getCurrentFcmToken failed: \(error.localizedDescription, privacy: .public)")
             return nil
         }
         #else
@@ -81,7 +81,7 @@ final class FirebaseCloudBackendClient: CloudBackendClient, @unchecked Sendable 
                 .document(profile.uid)
                 .setData(profile.toDictionary(), merge: true)
         } catch {
-            Self.logger.warning("syncUserProfile failed for uid=\(uid, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            Self.logger.warning("syncUserProfile failed for uid=\(profile.uid, privacy: .public): \(error.localizedDescription, privacy: .public)")
         }
         #endif
     }
