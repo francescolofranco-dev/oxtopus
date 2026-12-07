@@ -116,8 +116,8 @@ fun MemberProfileScreen(
     val emailFocusRequester = remember { FocusRequester() }
     val photoBitmap = rememberLocalPhotoBitmap(member.avatarPhotoPath)
 
-    val memberTrips = remember(allTrips, member.id) {
-        allTrips.filter { trip -> trip.members.any { it.id == member.id } }
+    val memberTrips = remember(allTrips, member.id, isSelf) {
+        ProfileHelper.tripsForProfile(allTrips, member.id, isSelf)
     }
     val selfStats = remember(memberTrips, isSelf) {
         if (isSelf) ProfileHelper.computeSelfStats(memberTrips) else null

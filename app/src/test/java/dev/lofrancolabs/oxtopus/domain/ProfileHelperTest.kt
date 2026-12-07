@@ -4,6 +4,7 @@ import dev.lofrancolabs.oxtopus.model.CurrencyOption
 import dev.lofrancolabs.oxtopus.model.GroupSummary
 import dev.lofrancolabs.oxtopus.model.GroupThemeColor
 import dev.lofrancolabs.oxtopus.model.IconKey
+import dev.lofrancolabs.oxtopus.model.Member
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -130,5 +131,39 @@ class ProfileHelperTest {
         assertEquals("−$85.00", stats.netValue)
         assertEquals("Net (USD)", stats.netLabel)
         assertEquals(-1, stats.netSign)
+    }
+
+    @Test
+    fun tripsForProfile_selfIncludesJoinedTripsWithDifferentIdentityId() {
+        val localSelf = Member(id = 1L, name = "Francesco", isCurrentUser = true)
+        val friend = Member(id = 2L, name = "Alex", isCurrentUser = false)
+        val joinedSelf = Member(id = 3L, name = "Francesco", isCurrentUser = false)
+
+        val localTrip = trip(10L).copy(members = listOf(localSelf), identityMemberId = 1L)
+        val joinedTrip = trip(20L).copy(members = listOf(friend, joinedSelf), identityMemberId = 3L)
+
+        val result = ProfileHelper.tripsForProfile(
+            allTrips = listOf(localTrip, joinedTrip),
+            memberId = 1L,
+            isSelf = true
+        )
+        assertEquals(listOf(10L, 20L), result.map { it.id })
+    }
+
+    @Test
+    fun tripsForProfile_otherMemberFiltersByMemberId() {
+        val localSelf = Member(id = 1L, name = "Francesco", isCurrentUser = true)
+        val friend = Member(id = 2L, name = "Alex", isCurrentUser = false)
+        val joinedSelf = Member(id = 3L, name = "Francesco", isCurrentUser = false)
+
+        val localTrip = trip(10L).copy(members = listOf(localSelf), identityMemberId = 1L)
+        val joinedTrip = trip(20L).copy(members = listOf(friend, joinedSelf), identityMemberId = 3L)
+
+        val result = ProfileHelper.tripsForProfile(
+            allTrips = listOf(localTrip, joinedTrip),
+            memberId = 2L,
+            isSelf = false
+        )
+        assertEquals(listOf(20L), result.map { it.id })
     }
 }

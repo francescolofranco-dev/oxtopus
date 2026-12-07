@@ -182,4 +182,38 @@ final class DomainTests: XCTestCase {
         let claimedDict = claimed.toDictionary()
         XCTAssertEqual(claimedDict["claimedByUid"] as? String, "uid-2")
     }
+
+    func testTripsForProfile() {
+        let localSelf = Member(id: 1, name: "Francesco", isCurrentUser: true)
+        let friend = Member(id: 2, name: "Alex", isCurrentUser: false)
+        let joinedSelf = Member(id: 3, name: "Francesco", isCurrentUser: false)
+
+        let localTrip = GroupSummary(
+            id: 10,
+            name: "Local Trip",
+            icon: .plane,
+            colorTheme: .mint,
+            members: [localSelf],
+            currentUserBalanceCents: 0,
+            expenseCount: 1,
+            identityMemberId: 1
+        )
+        let joinedTrip = GroupSummary(
+            id: 20,
+            name: "Joined Trip",
+            icon: .plane,
+            colorTheme: .mint,
+            members: [friend, joinedSelf],
+            currentUserBalanceCents: 1650,
+            expenseCount: 1,
+            identityMemberId: 3
+        )
+        let allTrips = [localTrip, joinedTrip]
+
+        let selfTrips = ProfileHelper.tripsForProfile(allTrips: allTrips, memberId: 1, isSelf: true)
+        XCTAssertEqual(selfTrips.map(\.id), [10, 20])
+
+        let friendTrips = ProfileHelper.tripsForProfile(allTrips: allTrips, memberId: 2, isSelf: false)
+        XCTAssertEqual(friendTrips.map(\.id), [20])
+    }
 }

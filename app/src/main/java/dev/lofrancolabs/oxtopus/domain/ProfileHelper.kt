@@ -37,6 +37,15 @@ object ProfileHelper {
         return if (EMAIL_REGEX.matches(trimmed)) null else "Enter a valid email address"
     }
 
+    fun tripsForProfile(
+        allTrips: List<GroupSummary>,
+        memberId: Long,
+        isSelf: Boolean
+    ): List<GroupSummary> {
+        if (isSelf) return allTrips
+        return allTrips.filter { trip -> trip.members.any { it.id == memberId } }
+    }
+
     fun computeSelfStats(trips: List<GroupSummary>): SelfProfileStats {
         val paidByCurrency = trips
             .groupBy { it.currency }

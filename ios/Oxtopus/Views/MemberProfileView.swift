@@ -63,7 +63,11 @@ struct MemberProfileView: View {
     }
 
     var body: some View {
-        let memberTrips = allTrips.filter { trip in trip.members.contains { $0.id == member.id } }
+        let memberTrips = ProfileHelper.tripsForProfile(
+            allTrips: allTrips,
+            memberId: member.id,
+            isSelf: isSelf
+        )
         let selfStats = isSelf ? ProfileHelper.computeSelfStats(trips: memberTrips) : nil
         let canSave = !nameInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
 

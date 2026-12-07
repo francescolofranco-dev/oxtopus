@@ -53,6 +53,19 @@ public enum ProfileHelper {
         return "Enter a valid email address"
     }
 
+    public static func tripsForProfile(
+        allTrips: [GroupSummary],
+        memberId: Int64,
+        isSelf: Bool
+    ) -> [GroupSummary] {
+        if isSelf {
+            return allTrips
+        }
+        return allTrips.filter { trip in
+            trip.members.contains { $0.id == memberId }
+        }
+    }
+
     public static func computeSelfStats(trips: [GroupSummary]) -> SelfProfileStats {
         var paidByCurrency: [CurrencyOption: Int64] = [:]
         for trip in trips {
