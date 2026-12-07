@@ -294,8 +294,6 @@ struct OxtopusRootView: View {
                 }
             }
         }
-        .environment(\.oxtopusColors, colors)
-        .preferredColorScheme(preferredColorScheme)
         .sheet(item: $joinSheetRequest) { request in
             JoinTripLinkSheet(
                 initialPayload: request.payload,
@@ -325,7 +323,11 @@ struct OxtopusRootView: View {
                     }
                 }
             )
+            .environment(\.oxtopusColors, colors)
+            .preferredColorScheme(preferredColorScheme)
         }
+        .environment(\.oxtopusColors, colors)
+        .preferredColorScheme(preferredColorScheme)
         .onChange(of: incomingInviteURI, initial: true) { _, uri in
             handleIncomingInvite(uri)
         }

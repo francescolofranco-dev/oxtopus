@@ -62,10 +62,6 @@ struct JoinTripLinkSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     if let payload = decodedPayload {
-                        Text("Join Trip")
-                            .font(.system(size: 19, weight: .bold))
-                            .foregroundStyle(c.ink)
-
                         let peopleLabel = payload.members.count == 1 ? "1 person" : "\(payload.members.count) people"
                         let expenseLabel = payload.expenses.count == 1 ? "1 expense" : "\(payload.expenses.count) expenses"
 
@@ -142,6 +138,7 @@ struct JoinTripLinkSheet: View {
                             )
                         } else {
                             TextField("Your name", text: $newNameInput)
+                                .foregroundStyle(c.ink)
                                 .textInputAutocapitalization(.words)
                                 .padding(12)
                                 .background(c.bg)
@@ -188,26 +185,38 @@ struct JoinTripLinkSheet: View {
                             }
                         }
                     } else {
-                        Text("Join Trip")
-                            .font(.system(size: 19, weight: .bold))
-                            .foregroundStyle(c.ink)
                         Text("Paste an Oxtopus invite link sent by a friend.")
                             .font(.system(size: 13))
                             .foregroundStyle(c.muted)
 
-                        TextEditor(text: $rawLinkInput)
-                            .frame(minHeight: 84)
-                            .padding(8)
-                            .background(c.bg)
-                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    .stroke(isLinkError ? c.debt : c.line, lineWidth: isLinkError ? 1.5 : 1)
-                            )
-                            .onChange(of: rawLinkInput) { _, _ in
-                                errorMessage = nil
-                                isLinkError = false
+                        ZStack(alignment: .topLeading) {
+                            if rawLinkInput.isEmpty {
+                                Text("https://lofrancolabs.dev/o?...")
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(c.muted.opacity(0.6))
+                                    .padding(.horizontal, 13)
+                                    .padding(.vertical, 16)
+                                    .allowsHitTesting(false)
                             }
+                            TextEditor(text: $rawLinkInput)
+                                .scrollContentBackground(.hidden)
+                                .font(.system(size: 14))
+                                .foregroundStyle(c.ink)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .frame(minHeight: 88, maxHeight: 140)
+                                .padding(8)
+                        }
+                        .background(c.bg)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .stroke(isLinkError ? c.debt : c.line, lineWidth: isLinkError ? 1.5 : 1)
+                        )
+                        .onChange(of: rawLinkInput) { _, _ in
+                            errorMessage = nil
+                            isLinkError = false
+                        }
 
                         SoftPillBadge(text: "Paste from clipboard", containerColor: c.mint, contentColor: c.primary) {
                             if let clip = UIPasteboard.general.string, !clip.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -244,19 +253,12 @@ struct JoinTripLinkSheet: View {
                 .padding(20)
             }
             .background(c.card.ignoresSafeArea())
+            .navigationTitle("Join Trip")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") {
-                        if decodedPayload != nil && existingGroupId == nil {
-                            showCancelConfirm = true
-                        } else {
-                            onDismiss()
-                        }
-                    }
-                }
-            }
         }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .presentationBackground(c.card)
         .interactiveDismissDisabled(decodedPayload != nil && existingGroupId == nil)
         .alert("Cancel joining?", isPresented: $showCancelConfirm) {
             Button("Stay", role: .cancel) {}
