@@ -17,6 +17,8 @@ extension Notification.Name {
 @MainActor
 final class OxtopusAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
 
+    private(set) var latestFcmToken: String?
+
     func application(
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
@@ -46,6 +48,17 @@ final class OxtopusAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
         #if canImport(FirebaseMessaging)
         if Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist") != nil {
             Messaging.messaging().apnsToken = deviceToken
+            Messaging.messaging().token { [weak self] token, _ in
+                guard let token, !token.isEmpty else { return }
+                Task { @MainActor [weak self] in
+                    self?.latestFcmToken = token
+                    NotificationCenter.default.post(
+                        name: .oxtopusDidReceiveFcmToken,
+                        object: nil,
+                        userInfo: ["token": token]
+                    )
+                }
+            }
         }
         #endif
     }
@@ -78,7 +91,8 @@ final class OxtopusAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
 extension OxtopusAppDelegate: MessagingDelegate {
     nonisolated func messaging(_ messaging: Messaging, didReceiveRegistrationToken fcmToken: String?) {
         guard let token = fcmToken, !token.isEmpty else { return }
-        Task { @MainActor in
+        Task { @MainActor [weak self] in
+            self?.latestFcmToken = token
             NotificationCenter.default.post(
                 name: .oxtopusDidReceiveFcmToken,
                 object: nil,

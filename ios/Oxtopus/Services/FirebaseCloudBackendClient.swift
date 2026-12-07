@@ -1,4 +1,5 @@
 import Foundation
+import os
 import OxtopusCore
 
 #if canImport(FirebaseCore)
@@ -22,6 +23,7 @@ import FirebaseStorage
 
 final class FirebaseCloudBackendClient: CloudBackendClient, @unchecked Sendable {
 
+    private static let logger = Logger(subsystem: "dev.lofrancolabs.oxtopus", category: "OxtopusSync")
     private static let functionsRegion = "us-central1"
     private static let collectionUsers = "users"
     private static let collectionTrips = "trips"
@@ -47,6 +49,7 @@ final class FirebaseCloudBackendClient: CloudBackendClient, @unchecked Sendable 
             let result = try await auth.signInAnonymously()
             return result.user.uid
         } catch {
+            Self.logger.warning("joinTrip failed for \(shareToken, privacy: .public): \(error.localizedDescription, privacy: .public)")
             return nil
         }
         #else
@@ -61,6 +64,7 @@ final class FirebaseCloudBackendClient: CloudBackendClient, @unchecked Sendable 
             let token = try await Messaging.messaging().token()
             return token.isEmpty ? nil : token
         } catch {
+            Self.logger.warning("joinTrip failed for \(shareToken, privacy: .public): \(error.localizedDescription, privacy: .public)")
             return nil
         }
         #else
@@ -77,7 +81,7 @@ final class FirebaseCloudBackendClient: CloudBackendClient, @unchecked Sendable 
                 .document(profile.uid)
                 .setData(profile.toDictionary(), merge: true)
         } catch {
-            // Firestore offline persistence handles retries
+            Self.logger.warning("syncUserProfile failed for uid=\(uid, privacy: .public): \(error.localizedDescription, privacy: .public)")
         }
         #endif
     }
@@ -96,7 +100,7 @@ final class FirebaseCloudBackendClient: CloudBackendClient, @unchecked Sendable 
                     "updatedAtEpochMs": now
                 ], merge: true)
         } catch {
-            // Ignore transient token sync errors
+            Self.logger.warning("registerFcmToken failed for uid=\(uid, privacy: .public): \(error.localizedDescription, privacy: .public)")
         }
         #endif
     }
@@ -107,9 +111,15 @@ final class FirebaseCloudBackendClient: CloudBackendClient, @unchecked Sendable 
         let db = Firestore.firestore()
         let tripRef = db.collection(Self.collectionTrips).document(snapshot.trip.shareToken)
         do {
-            let existingSnap = try await tripRef.getDocument()
+            let existingSnap: DocumentSnapshot?
+            do {
+                existingSnap = try await tripRef.getDocument()
+            } catch {
+                Self.logger.warning("pushTripSnapshot getDocument failed for \(snapshot.trip.shareToken, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                existingSnap = nil
+            }
             var mergedUids: [String]
-            if existingSnap.exists, let existing = existingSnap.data()?["memberUids"] as? [String] {
+            if let existingSnap, existingSnap.exists, let existing = existingSnap.data()?["memberUids"] as? [String] {
                 mergedUids = existing
                 if !mergedUids.contains(actorUid) {
                     mergedUids.append(actorUid)
@@ -134,19 +144,22 @@ final class FirebaseCloudBackendClient: CloudBackendClient, @unchecked Sendable 
                 lastActorName: snapshot.trip.lastActorName
             )
 
-            let batch = db.batch()
-            batch.setData(updatedTrip.toDictionary(), forDocument: tripRef, merge: true)
-            for member in snapshot.members {
-                let memberRef = tripRef.collection(Self.subcollectionMembers).document(member.syncKey)
-                batch.setData(member.toDictionary(), forDocument: memberRef, merge: true)
+            try await tripRef.setData(updatedTrip.toDictionary(), merge: true)
+
+            if !snapshot.members.isEmpty || !snapshot.expenses.isEmpty {
+                let batch = db.batch()
+                for member in snapshot.members {
+                    let memberRef = tripRef.collection(Self.subcollectionMembers).document(member.syncKey)
+                    batch.setData(member.toDictionary(), forDocument: memberRef, merge: true)
+                }
+                for expense in snapshot.expenses {
+                    let expRef = tripRef.collection(Self.subcollectionExpenses).document(expense.syncKey)
+                    batch.setData(expense.toDictionary(), forDocument: expRef, merge: true)
+                }
+                try await batch.commit()
             }
-            for expense in snapshot.expenses {
-                let expRef = tripRef.collection(Self.subcollectionExpenses).document(expense.syncKey)
-                batch.setData(expense.toDictionary(), forDocument: expRef, merge: true)
-            }
-            try await batch.commit()
         } catch {
-            // Offline persistence queues writes
+            Self.logger.warning("pushTripSnapshot failed for \(snapshot.trip.shareToken, privacy: .public): \(error.localizedDescription, privacy: .public)")
         }
         #endif
     }
@@ -156,9 +169,15 @@ final class FirebaseCloudBackendClient: CloudBackendClient, @unchecked Sendable 
         guard isAvailable else { return }
         let tripRef = Firestore.firestore().collection(Self.collectionTrips).document(trip.shareToken)
         do {
-            let existingSnap = try await tripRef.getDocument()
+            let existingSnap: DocumentSnapshot?
+            do {
+                existingSnap = try await tripRef.getDocument()
+            } catch {
+                Self.logger.warning("pushTripMetadata getDocument failed for \(trip.shareToken, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                existingSnap = nil
+            }
             var mergedUids: [String]
-            if existingSnap.exists, let existing = existingSnap.data()?["memberUids"] as? [String] {
+            if let existingSnap, existingSnap.exists, let existing = existingSnap.data()?["memberUids"] as? [String] {
                 mergedUids = existing
                 if !mergedUids.contains(actorUid) {
                     mergedUids.append(actorUid)
@@ -183,7 +202,7 @@ final class FirebaseCloudBackendClient: CloudBackendClient, @unchecked Sendable 
             )
             try await tripRef.setData(updatedTrip.toDictionary(), merge: true)
         } catch {
-            // Ignore transient failures
+            Self.logger.warning("pushTripMetadata failed for \(trip.shareToken, privacy: .public): \(error.localizedDescription, privacy: .public)")
         }
         #endif
     }
@@ -199,7 +218,7 @@ final class FirebaseCloudBackendClient: CloudBackendClient, @unchecked Sendable 
                 .document(member.syncKey)
                 .setData(member.toDictionary(), merge: true)
         } catch {
-            // Ignore transient failures
+            Self.logger.warning("upsertMember failed for \(shareToken, privacy: .public)/\(member.syncKey, privacy: .public): \(error.localizedDescription, privacy: .public)")
         }
         #endif
     }
@@ -215,7 +234,7 @@ final class FirebaseCloudBackendClient: CloudBackendClient, @unchecked Sendable 
                 .document(memberSyncKey)
                 .delete()
         } catch {
-            // Ignore transient failures
+            Self.logger.warning("removeMember failed for \(shareToken, privacy: .public)/\(memberSyncKey, privacy: .public): \(error.localizedDescription, privacy: .public)")
         }
         #endif
     }
@@ -231,7 +250,7 @@ final class FirebaseCloudBackendClient: CloudBackendClient, @unchecked Sendable 
                 .document(expense.syncKey)
                 .setData(expense.toDictionary(), merge: true)
         } catch {
-            // Ignore transient failures
+            Self.logger.warning("pushExpense failed for \(shareToken, privacy: .public)/\(expense.syncKey, privacy: .public): \(error.localizedDescription, privacy: .public)")
         }
         #endif
     }
@@ -272,7 +291,7 @@ final class FirebaseCloudBackendClient: CloudBackendClient, @unchecked Sendable 
                 .document(expense.syncKey)
                 .setData(tombstone.toDictionary(), merge: true)
         } catch {
-            // Ignore transient failures
+            Self.logger.warning("softDeleteExpense failed for \(shareToken, privacy: .public)/\(expense.syncKey, privacy: .public): \(error.localizedDescription, privacy: .public)")
         }
         #endif
     }
@@ -308,6 +327,7 @@ final class FirebaseCloudBackendClient: CloudBackendClient, @unchecked Sendable 
                 .compactMap { CloudExpenseDoc.fromDictionary($0) } ?? []
             return CloudTripSnapshot(trip: tripDoc, members: members, expenses: expenses)
         } catch {
+            Self.logger.warning("joinTrip failed for \(shareToken, privacy: .public): \(error.localizedDescription, privacy: .public)")
             return nil
         }
         #else
@@ -323,7 +343,7 @@ final class FirebaseCloudBackendClient: CloudBackendClient, @unchecked Sendable 
                 .httpsCallable("leaveTrip")
                 .call(["shareToken": shareToken])
         } catch {
-            // Ignore transient failures
+            Self.logger.warning("leaveTrip failed for \(shareToken, privacy: .public): \(error.localizedDescription, privacy: .public)")
         }
         #endif
     }
@@ -337,7 +357,7 @@ final class FirebaseCloudBackendClient: CloudBackendClient, @unchecked Sendable 
                 .document(shareToken)
                 .delete()
         } catch {
-            // Ignore transient failures
+            Self.logger.warning("deleteTrip failed for \(shareToken, privacy: .public): \(error.localizedDescription, privacy: .public)")
         }
         #endif
     }

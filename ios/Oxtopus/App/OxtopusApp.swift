@@ -38,6 +38,11 @@ struct OxtopusApp: App {
                     viewModel.registerFcmToken(token)
                 }
             }
+            .task {
+                if let token = appDelegate.latestFcmToken {
+                    viewModel.registerFcmToken(token)
+                }
+            }
         }
     }
 }

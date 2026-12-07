@@ -172,4 +172,14 @@ final class DomainTests: XCTestCase {
         let decoded = CloudTripDoc.fromDictionary(trip.toDictionary())
         XCTAssertEqual(decoded, trip)
     }
+
+    func testCloudMemberDocToDictionaryOmitsNilClaimedByUid() {
+        let unclaimed = CloudMemberDoc(syncKey: "m-1", name: "Alex", claimedByUid: nil)
+        let unclaimedDict = unclaimed.toDictionary()
+        XCTAssertNil(unclaimedDict["claimedByUid"])
+
+        let claimed = CloudMemberDoc(syncKey: "m-2", name: "Sofia", claimedByUid: "uid-2")
+        let claimedDict = claimed.toDictionary()
+        XCTAssertEqual(claimedDict["claimedByUid"] as? String, "uid-2")
+    }
 }

@@ -8,7 +8,14 @@ service cloud.firestore {
 
     function isTripMember(shareToken) {
       return isSignedIn() &&
+        exists(/databases/$(database)/documents/trips/$(shareToken)) &&
         request.auth.uid in get(/databases/$(database)/documents/trips/$(shareToken)).data.memberUids;
+    }
+
+    function isTripMemberAfter(shareToken) {
+      return isSignedIn() &&
+        existsAfter(/databases/$(database)/documents/trips/$(shareToken)) &&
+        request.auth.uid in getAfter(/databases/$(database)/documents/trips/$(shareToken)).data.memberUids;
     }
 
     match /users/{uid} {
@@ -32,7 +39,7 @@ service cloud.firestore {
 
     match /trips/{shareToken} {
       allow list: if false;
-      allow get: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+      allow get: if isSignedIn() && (resource == null || request.auth.uid in resource.data.memberUids);
       allow create: if isSignedIn()
         && shareToken.size() >= 10
         && request.resource.data.shareToken == shareToken
@@ -49,16 +56,16 @@ service cloud.firestore {
         && resource.data.memberUids.size() <= 1;
 
       match /members/{syncKey} {
-        allow read, create, update, delete: if isTripMember(shareToken);
+        allow read, delete: if isTripMember(shareToken);
+        allow create, update: if isTripMemberAfter(shareToken);
       }
 
       match /expenses/{syncKey} {
-        allow read: if isTripMember(shareToken);
-        allow create, update: if isTripMember(shareToken)
+        allow read, delete: if isTripMember(shareToken);
+        allow create, update: if isTripMemberAfter(shareToken)
           && request.resource.data.totalAmountCents is int
           && request.resource.data.totalAmountCents >= 0
           && request.resource.data.splits is list;
-        allow delete: if isTripMember(shareToken);
       }
     }
   }

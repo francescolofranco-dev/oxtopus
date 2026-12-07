@@ -1,8 +1,10 @@
 package dev.lofrancolabs.oxtopus.data.cloud
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CloudSyncModelsTest {
@@ -46,6 +48,24 @@ class CloudSyncModelsTest {
         assertEquals(member, parsed)
 
         assertNull(CloudMemberDoc.fromMap(mapOf("name" to "NoSyncKey")))
+    }
+
+    @Test
+    fun `CloudMemberDoc toMap omits claimedByUid when null and includes it when set`() {
+        val unclaimed = CloudMemberDoc(
+            syncKey = "memUnclaimed",
+            name = "Alex",
+            claimedByUid = null
+        )
+        assertFalse(unclaimed.toMap().containsKey("claimedByUid"))
+
+        val claimed = CloudMemberDoc(
+            syncKey = "memClaimed",
+            name = "Elena",
+            claimedByUid = "uid-2"
+        )
+        assertTrue(claimed.toMap().containsKey("claimedByUid"))
+        assertEquals("uid-2", claimed.toMap()["claimedByUid"])
     }
 
     @Test

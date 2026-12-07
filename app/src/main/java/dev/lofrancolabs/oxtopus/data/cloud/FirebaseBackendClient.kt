@@ -1,6 +1,7 @@
 package dev.lofrancolabs.oxtopus.data.cloud
 
 import android.content.Context
+import android.util.Log
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
@@ -61,7 +62,8 @@ class FirebaseBackendClient(context: Context) : CloudBackendClient {
         firebaseAuth.currentUser?.uid?.let { return it }
         return try {
             firebaseAuth.signInAnonymously().await().user?.uid
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w(TAG, "ensureSignedIn failed", e)
             null
         }
     }
@@ -70,7 +72,8 @@ class FirebaseBackendClient(context: Context) : CloudBackendClient {
         val fcm = messaging ?: return null
         return try {
             fcm.token.await()?.takeIf { it.isNotBlank() }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w(TAG, "getCurrentFcmToken failed", e)
             null
         }
     }
@@ -82,8 +85,8 @@ class FirebaseBackendClient(context: Context) : CloudBackendClient {
                 .document(profile.uid)
                 .set(profile.toMap(), SetOptions.merge())
                 .await()
-        } catch (_: Exception) {
-            // Offline persistence queues writes automatically when online; ignore transient errors
+        } catch (e: Exception) {
+            Log.w(TAG, "syncUserProfile failed for uid=${profile.uid}", e)
         }
     }
 
@@ -102,8 +105,8 @@ class FirebaseBackendClient(context: Context) : CloudBackendClient {
                     SetOptions.merge()
                 )
                 .await()
-        } catch (_: Exception) {
-            // Ignore transient token sync failures
+        } catch (e: Exception) {
+            Log.w(TAG, "registerFcmToken failed for uid=$uid", e)
         }
     }
 
@@ -111,8 +114,13 @@ class FirebaseBackendClient(context: Context) : CloudBackendClient {
         val db = firestore ?: return
         val tripRef = db.collection(COLLECTION_TRIPS).document(snapshot.trip.shareToken)
         try {
-            val existingSnap = tripRef.get().await()
-            val mergedUids = if (existingSnap.exists()) {
+            val existingSnap = try {
+                tripRef.get().await()
+            } catch (e: Exception) {
+                Log.w(TAG, "pushTripSnapshot: tripRef.get() failed for ${snapshot.trip.shareToken}, falling back to [actorUid]", e)
+                null
+            }
+            val mergedUids = if (existingSnap != null && existingSnap.exists()) {
                 val existing = (existingSnap.get("memberUids") as? List<*>)
                     ?.mapNotNull { it as? String }
                     .orEmpty()
@@ -122,20 +130,22 @@ class FirebaseBackendClient(context: Context) : CloudBackendClient {
             }
 
             val tripMap = snapshot.trip.copy(memberUids = mergedUids).toMap()
-            val batch = db.batch()
-            batch.set(tripRef, tripMap, SetOptions.merge())
+            tripRef.set(tripMap, SetOptions.merge()).await()
 
-            for (member in snapshot.members) {
-                val memberRef = tripRef.collection(SUBCOLLECTION_MEMBERS).document(member.syncKey)
-                batch.set(memberRef, member.toMap(), SetOptions.merge())
+            if (snapshot.members.isNotEmpty() || snapshot.expenses.isNotEmpty()) {
+                val batch = db.batch()
+                for (member in snapshot.members) {
+                    val memberRef = tripRef.collection(SUBCOLLECTION_MEMBERS).document(member.syncKey)
+                    batch.set(memberRef, member.toMap(), SetOptions.merge())
+                }
+                for (expense in snapshot.expenses) {
+                    val expRef = tripRef.collection(SUBCOLLECTION_EXPENSES).document(expense.syncKey)
+                    batch.set(expRef, expense.toMap(), SetOptions.merge())
+                }
+                batch.commit().await()
             }
-            for (expense in snapshot.expenses) {
-                val expRef = tripRef.collection(SUBCOLLECTION_EXPENSES).document(expense.syncKey)
-                batch.set(expRef, expense.toMap(), SetOptions.merge())
-            }
-            batch.commit().await()
-        } catch (_: Exception) {
-            // Firestore caches offline mutations locally when already a member
+        } catch (e: Exception) {
+            Log.w(TAG, "pushTripSnapshot failed for ${snapshot.trip.shareToken}", e)
         }
     }
 
@@ -143,8 +153,13 @@ class FirebaseBackendClient(context: Context) : CloudBackendClient {
         val db = firestore ?: return
         val tripRef = db.collection(COLLECTION_TRIPS).document(trip.shareToken)
         try {
-            val existingSnap = tripRef.get().await()
-            val mergedUids = if (existingSnap.exists()) {
+            val existingSnap = try {
+                tripRef.get().await()
+            } catch (e: Exception) {
+                Log.w(TAG, "pushTripMetadata: tripRef.get() failed for ${trip.shareToken}, falling back to [actorUid]", e)
+                null
+            }
+            val mergedUids = if (existingSnap != null && existingSnap.exists()) {
                 val existing = (existingSnap.get("memberUids") as? List<*>)
                     ?.mapNotNull { it as? String }
                     .orEmpty()
@@ -153,8 +168,8 @@ class FirebaseBackendClient(context: Context) : CloudBackendClient {
                 listOf(actorUid)
             }
             tripRef.set(trip.copy(memberUids = mergedUids).toMap(), SetOptions.merge()).await()
-        } catch (_: Exception) {
-            // Ignore transient sync failures
+        } catch (e: Exception) {
+            Log.w(TAG, "pushTripMetadata failed for ${trip.shareToken}", e)
         }
     }
 
@@ -167,8 +182,8 @@ class FirebaseBackendClient(context: Context) : CloudBackendClient {
                 .document(member.syncKey)
                 .set(member.toMap(), SetOptions.merge())
                 .await()
-        } catch (_: Exception) {
-            // Ignore transient sync failures
+        } catch (e: Exception) {
+            Log.w(TAG, "upsertMember failed for $shareToken/${member.syncKey}", e)
         }
     }
 
@@ -181,8 +196,8 @@ class FirebaseBackendClient(context: Context) : CloudBackendClient {
                 .document(memberSyncKey)
                 .delete()
                 .await()
-        } catch (_: Exception) {
-            // Ignore transient sync failures
+        } catch (e: Exception) {
+            Log.w(TAG, "removeMember failed for $shareToken/$memberSyncKey", e)
         }
     }
 
@@ -195,8 +210,8 @@ class FirebaseBackendClient(context: Context) : CloudBackendClient {
                 .document(expense.syncKey)
                 .set(expense.toMap(), SetOptions.merge())
                 .await()
-        } catch (_: Exception) {
-            // Ignore transient sync failures
+        } catch (e: Exception) {
+            Log.w(TAG, "pushExpense failed for $shareToken/${expense.syncKey}", e)
         }
     }
 
@@ -222,8 +237,8 @@ class FirebaseBackendClient(context: Context) : CloudBackendClient {
                 .document(expense.syncKey)
                 .set(tombstone.toMap(), SetOptions.merge())
                 .await()
-        } catch (_: Exception) {
-            // Ignore transient sync failures
+        } catch (e: Exception) {
+            Log.w(TAG, "softDeleteExpense failed for $shareToken/${expense.syncKey}", e)
         }
     }
 
@@ -254,7 +269,8 @@ class FirebaseBackendClient(context: Context) : CloudBackendClient {
                 ?.mapNotNull { (it as? Map<*, *>)?.let { e -> CloudExpenseDoc.fromMap(e) } }
                 .orEmpty()
             CloudTripSnapshot(trip = tripDoc, members = membersList, expenses = expensesList)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w(TAG, "joinTrip failed for $shareToken", e)
             null
         }
     }
@@ -263,8 +279,8 @@ class FirebaseBackendClient(context: Context) : CloudBackendClient {
         val fn = functions ?: return
         try {
             fn.getHttpsCallable("leaveTrip").call(mapOf("shareToken" to shareToken)).await()
-        } catch (_: Exception) {
-            // Ignore transient failure
+        } catch (e: Exception) {
+            Log.w(TAG, "leaveTrip failed for $shareToken", e)
         }
     }
 
@@ -272,8 +288,8 @@ class FirebaseBackendClient(context: Context) : CloudBackendClient {
         val db = firestore ?: return
         try {
             db.collection(COLLECTION_TRIPS).document(shareToken).delete().await()
-        } catch (_: Exception) {
-            // Ignore transient failure
+        } catch (e: Exception) {
+            Log.w(TAG, "deleteTrip failed for $shareToken", e)
         }
     }
 
@@ -357,6 +373,7 @@ class FirebaseBackendClient(context: Context) : CloudBackendClient {
     }
 
     companion object {
+        private const val TAG = "OxtopusSync"
         private const val FUNCTIONS_REGION = "us-central1"
         private const val COLLECTION_USERS = "users"
         private const val COLLECTION_TRIPS = "trips"

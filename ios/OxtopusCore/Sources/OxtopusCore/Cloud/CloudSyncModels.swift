@@ -181,7 +181,9 @@ public struct CloudMemberDoc: Equatable, Codable, Sendable {
             "updatedAtEpochMs": updatedAtEpochMs
         ]
         dict["avatarStoragePath"] = avatarStoragePath ?? NSNull()
-        dict["claimedByUid"] = claimedByUid ?? NSNull()
+        if let claimedByUid {
+            dict["claimedByUid"] = claimedByUid
+        }
         return dict
     }
 

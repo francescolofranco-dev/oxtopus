@@ -112,9 +112,12 @@ data class CloudMemberDoc(
         "name" to name,
         "avatarColorKey" to avatarColorKey,
         "avatarStoragePath" to avatarStoragePath,
-        "claimedByUid" to claimedByUid,
         "updatedAtEpochMs" to updatedAtEpochMs
-    )
+    ).apply {
+        if (claimedByUid != null) {
+            put("claimedByUid", claimedByUid)
+        }
+    }
 
     companion object {
         fun fromMap(map: Map<*, *>, fallbackSyncKey: String = ""): CloudMemberDoc? {
