@@ -484,6 +484,9 @@ private struct TripTotalsSheet: View {
             .navigationTitle("Trip totals")
             .navigationBarTitleDisplayMode(.inline)
         }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .presentationBackground(c.card)
     }
 
     private func totalRow(_ label: String, _ value: String, _ color: Color) -> some View {
@@ -557,6 +560,9 @@ private struct TripMembersSheet: View {
             .navigationTitle("People in \(trip.name)")
             .navigationBarTitleDisplayMode(.inline)
         }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .presentationBackground(c.card)
     }
 }
 
@@ -742,6 +748,8 @@ private struct TripSettlementsSheet: View {
                 Text("This will mark all remaining balances in \(trip.name) as settled outside Oxtopus.")
             }
         }
+        .presentationDragIndicator(.visible)
+        .presentationBackground(c.card)
     }
 
     private func transferHeadline(_ transfer: SuggestedTransfer, identityMemberId: Int64) -> String {

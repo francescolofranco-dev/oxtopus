@@ -37,6 +37,7 @@ struct CreateTripSheet: View {
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(hasNameError ? c.debt : c.muted)
                         TextField("Weekend In Lisbon, Alps Ski…", text: $tripName)
+                            .foregroundStyle(c.ink)
                             .textInputAutocapitalization(.words)
                             .padding(14)
                             .background(c.bg)
@@ -131,6 +132,8 @@ struct CreateTripSheet: View {
                 )
             }
         }
+        .presentationDragIndicator(.visible)
+        .presentationBackground(c.card)
     }
 }
 

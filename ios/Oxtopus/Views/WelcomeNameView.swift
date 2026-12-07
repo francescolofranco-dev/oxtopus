@@ -41,6 +41,7 @@ struct WelcomeNameView: View {
                             .foregroundStyle(c.muted)
 
                         TextField("e.g. Alex", text: $nameInput)
+                            .foregroundStyle(c.ink)
                             .textInputAutocapitalization(.words)
                             .submitLabel(.done)
                             .onSubmit { submit() }

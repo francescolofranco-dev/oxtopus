@@ -209,6 +209,8 @@ struct SettingsView: View {
                 }
             }
             .presentationDetents([.medium])
+            .presentationDragIndicator(.visible)
+            .presentationBackground(c.card)
         }
         .sheet(isPresented: $showDefaultSplitDialog) {
             NavigationStack {
@@ -262,6 +264,8 @@ struct SettingsView: View {
                 }
             }
             .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+            .presentationBackground(c.card)
         }
         .alert("Notifications Disabled", isPresented: $showNotificationsDeniedAlert) {
             Button("Open Settings") {

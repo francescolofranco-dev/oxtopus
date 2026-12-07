@@ -79,6 +79,8 @@ struct OxtopusRootView: View {
 
                 TabView(selection: $currentTab) {
                     homeTabContent(uiState: uiState, currentUser: currentUser, selectedDetail: selectedDetail, colors: colors)
+                        .toolbarBackground(colors.card, for: .tabBar)
+                        .toolbarBackground(.visible, for: .tabBar)
                         .tabItem {
                             Label("Trips", systemImage: "airplane")
                         }
@@ -105,12 +107,13 @@ struct OxtopusRootView: View {
                         .padding(.vertical, 18)
                     }
                     .background(colors.bg.ignoresSafeArea())
+                    .toolbarBackground(colors.card, for: .tabBar)
+                    .toolbarBackground(.visible, for: .tabBar)
                     .tabItem {
                         Label("Settings", systemImage: "gearshape.fill")
                     }
                     .tag(MainTab.settings)
                 }
-                .tint(colors.primary)
                 .fullScreenCover(isPresented: $showExpenseScreen) {
                     if let targetId = editingExpense?.groupId ?? expenseInitialGroupId ?? selectedTripId,
                        let trip = uiState.groupDetails[targetId]?.summary {
@@ -140,6 +143,8 @@ struct OxtopusRootView: View {
                                 editingExpense = nil
                             }
                         )
+                        .preferredColorScheme(preferredColorScheme)
+                        .tint(colors.primary)
                     }
                 }
                 .fullScreenCover(isPresented: $showEditTrip) {
@@ -158,6 +163,8 @@ struct OxtopusRootView: View {
                                 showEditTrip = false
                             }
                         )
+                        .preferredColorScheme(preferredColorScheme)
+                        .tint(colors.primary)
                     }
                 }
                 .fullScreenCover(item: $viewingProfileTarget) { target in
@@ -207,6 +214,8 @@ struct OxtopusRootView: View {
                             viewingProfileTarget = nil
                         } : nil
                     )
+                    .preferredColorScheme(preferredColorScheme)
+                    .tint(colors.primary)
                 }
                 .sheet(isPresented: $showCreateTripSheet) {
                     CreateTripSheet(
@@ -225,6 +234,8 @@ struct OxtopusRootView: View {
                             showCreateTripSheet = false
                         }
                     )
+                    .preferredColorScheme(preferredColorScheme)
+                    .tint(colors.primary)
                 }
                 .sheet(isPresented: $showSettleSheet) {
                     if !uiState.groups.isEmpty {
@@ -253,6 +264,8 @@ struct OxtopusRootView: View {
                                 settleInitialTransfer = nil
                             }
                         )
+                        .preferredColorScheme(preferredColorScheme)
+                        .tint(colors.primary)
                     }
                 }
                 .sheet(item: Binding(
@@ -267,6 +280,8 @@ struct OxtopusRootView: View {
                             joinSheetRequest = JoinSheetRequest(payload: previewPayload, error: nil)
                         }
                     )
+                    .preferredColorScheme(preferredColorScheme)
+                    .tint(colors.primary)
                 }
                 .sheet(item: $selectedActivityDetail) { detail in
                     let liveDetail = uiState.groupDetails[detail.groupId]?
@@ -291,6 +306,8 @@ struct OxtopusRootView: View {
                             viewingProfileTarget = ProfileTarget(member: member, contextTripId: liveDetail.groupId)
                         }
                     )
+                    .preferredColorScheme(preferredColorScheme)
+                    .tint(colors.primary)
                 }
             }
         }
@@ -325,9 +342,11 @@ struct OxtopusRootView: View {
             )
             .environment(\.oxtopusColors, colors)
             .preferredColorScheme(preferredColorScheme)
+            .tint(colors.primary)
         }
         .environment(\.oxtopusColors, colors)
         .preferredColorScheme(preferredColorScheme)
+        .tint(colors.primary)
         .onChange(of: incomingInviteURI, initial: true) { _, uri in
             handleIncomingInvite(uri)
         }

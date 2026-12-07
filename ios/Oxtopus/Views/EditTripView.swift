@@ -113,6 +113,7 @@ struct EditTripView: View {
                 .padding(20)
             }
             .background(c.bg.ignoresSafeArea())
+            .toolbarBackground(c.bg, for: .navigationBar)
             .navigationTitle("Edit trip")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

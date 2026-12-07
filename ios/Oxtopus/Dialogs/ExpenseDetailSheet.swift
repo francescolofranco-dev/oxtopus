@@ -153,12 +153,8 @@ struct ExpenseDetailSheet: View {
                 .padding(20)
             }
             .background(c.card.ignoresSafeArea())
+            .navigationTitle(item.isSettlement ? "Settlement" : "Expense")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close", action: onDismiss)
-                }
-            }
             .alert(item.isSettlement ? "Delete settlement?" : "Delete expense?", isPresented: $showDeleteConfirm) {
                 Button("Delete", role: .destructive, action: onDelete)
                 Button("Cancel", role: .cancel) {}
@@ -173,5 +169,7 @@ struct ExpenseDetailSheet: View {
                 }
             }
         }
+        .presentationDragIndicator(.visible)
+        .presentationBackground(c.card)
     }
 }

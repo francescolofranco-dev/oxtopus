@@ -80,10 +80,15 @@ struct SettleUpSheet: View {
                             }
                         }
                         .pickerStyle(.menu)
+                        .tint(c.primary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(10)
                         .background(c.bg)
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(c.line, lineWidth: 1)
+                        )
                         .onChange(of: selectedGroupId) { _, _ in
                             let detail = activeDetail
                             if let first = detail.suggestedTransfers.first {
@@ -156,13 +161,14 @@ struct SettleUpSheet: View {
                                     }
                                 }
                                 .pickerStyle(.menu)
+                                .tint(c.primary)
                                 .padding(8)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .background(c.bg)
                                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .stroke(isMemberError ? c.debt : Color.clear, lineWidth: 1.5)
+                                        .stroke(isMemberError ? c.debt : c.line, lineWidth: isMemberError ? 1.5 : 1)
                                 )
                                 .onChange(of: payerId) { _, _ in
                                     isMemberError = false
@@ -180,13 +186,14 @@ struct SettleUpSheet: View {
                                     }
                                 }
                                 .pickerStyle(.menu)
+                                .tint(c.primary)
                                 .padding(8)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .background(c.bg)
                                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .stroke(isMemberError ? c.debt : Color.clear, lineWidth: 1.5)
+                                        .stroke(isMemberError ? c.debt : c.line, lineWidth: isMemberError ? 1.5 : 1)
                                 )
                                 .onChange(of: receiverId) { _, _ in
                                     isMemberError = false
@@ -202,12 +209,13 @@ struct SettleUpSheet: View {
                             TextField("0.00", text: $amountText)
                                 .keyboardType(.decimalPad)
                                 .font(.system(size: 20, weight: .bold))
+                                .foregroundStyle(c.ink)
                                 .padding(12)
                                 .background(c.bg)
                                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .stroke(isAmountError ? c.debt : Color.clear, lineWidth: 1.5)
+                                        .stroke(isAmountError ? c.debt : c.line, lineWidth: isAmountError ? 1.5 : 1)
                                 )
                                 .onChange(of: amountText) { _, _ in
                                     isAmountError = false
@@ -220,9 +228,14 @@ struct SettleUpSheet: View {
                                 .font(.system(size: 12, weight: .semibold))
                                 .foregroundStyle(c.muted)
                             TextField("Cash, bank transfer…", text: $notes)
+                                .foregroundStyle(c.ink)
                                 .padding(12)
                                 .background(c.bg)
                                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .stroke(c.line, lineWidth: 1)
+                                )
                         }
 
                         if let errorMessage {
@@ -255,5 +268,7 @@ struct SettleUpSheet: View {
             .navigationTitle("Record a settlement")
             .navigationBarTitleDisplayMode(.inline)
         }
+        .presentationDragIndicator(.visible)
+        .presentationBackground(c.card)
     }
 }

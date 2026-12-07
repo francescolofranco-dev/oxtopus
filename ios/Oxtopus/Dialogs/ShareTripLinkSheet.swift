@@ -100,12 +100,11 @@ struct ShareTripLinkSheet: View {
                 .padding(20)
             }
             .background(c.card.ignoresSafeArea())
+            .navigationTitle("Share trip")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close", action: onDismiss)
-                }
-            }
         }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .presentationBackground(c.card)
     }
 }

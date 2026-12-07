@@ -337,6 +337,7 @@ struct AddEditExpenseView: View {
                 .padding(20)
             }
             .background(c.bg.ignoresSafeArea())
+            .toolbarBackground(c.bg, for: .navigationBar)
             .navigationTitle(editingExpense == nil ? "Add expense" : "Edit expense")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -364,18 +365,26 @@ struct AddEditExpenseView: View {
             }
             .sheet(isPresented: $showDatePicker) {
                 NavigationStack {
-                    DatePicker("Expense date", selection: $selectedDate, displayedComponents: .date)
-                        .datePickerStyle(.graphical)
-                        .padding()
-                        .navigationTitle("Select date")
-                        .navigationBarTitleDisplayMode(.inline)
-                        .toolbar {
-                            ToolbarItem(placement: .confirmationAction) {
-                                Button("Done") { showDatePicker = false }
-                            }
+                    VStack {
+                        DatePicker("Expense date", selection: $selectedDate, displayedComponents: .date)
+                            .datePickerStyle(.graphical)
+                            .tint(c.primary)
+                            .padding()
+                        Spacer()
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(c.card.ignoresSafeArea())
+                    .navigationTitle("Select date")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { showDatePicker = false }
                         }
+                    }
                 }
                 .presentationDetents([.medium])
+                .presentationDragIndicator(.visible)
+                .presentationBackground(c.card)
             }
             .photosPicker(isPresented: $showPhotoPicker, selection: $selectedPhotoItem, matching: .images)
             .onChange(of: selectedPhotoItem) { _, item in
@@ -516,32 +525,49 @@ struct AddEditExpenseView: View {
             .navigationBarTitleDisplayMode(.inline)
         }
         .presentationDetents([.medium])
+        .presentationDragIndicator(.visible)
+        .presentationBackground(c.card)
     }
 
     private var payerPickerSheet: some View {
         NavigationStack {
-            List {
-                ForEach(trip.members) { member in
-                    Button {
-                        paidByMemberId = member.id
-                        activeSheet = nil
-                    } label: {
-                        HStack(spacing: 12) {
-                            MemberAvatar(initials: member.initials, colorTheme: member.avatarColorKey, size: 36, avatarPhotoPath: member.avatarPhotoPath)
-                            Text(member.id == trip.identityMemberId ? "You (\(member.firstName))" : member.name)
-                                .foregroundStyle(c.ink)
-                            Spacer()
-                            if paidByMemberId == member.id {
-                                Image(systemName: "checkmark").foregroundStyle(c.primary)
+            ScrollView {
+                VStack(spacing: 10) {
+                    ForEach(trip.members) { member in
+                        Button {
+                            paidByMemberId = member.id
+                            activeSheet = nil
+                        } label: {
+                            HStack(spacing: 12) {
+                                MemberAvatar(initials: member.initials, colorTheme: member.avatarColorKey, size: 36, avatarPhotoPath: member.avatarPhotoPath)
+                                Text(member.id == trip.identityMemberId ? "You (\(member.firstName))" : member.name)
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(c.ink)
+                                Spacer()
+                                if paidByMemberId == member.id {
+                                    Image(systemName: "checkmark").foregroundStyle(c.primary)
+                                }
                             }
+                            .padding(12)
+                            .background(paidByMemberId == member.id ? c.mint : c.bg)
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .stroke(paidByMemberId == member.id ? c.primary : c.line, lineWidth: 1)
+                            )
                         }
+                        .buttonStyle(.plain)
                     }
                 }
+                .padding(20)
             }
+            .background(c.card.ignoresSafeArea())
             .navigationTitle("Who paid?")
             .navigationBarTitleDisplayMode(.inline)
         }
         .presentationDetents([.medium])
+        .presentationDragIndicator(.visible)
+        .presentationBackground(c.card)
     }
 
     private var splitEditorSheet: some View {
@@ -584,13 +610,14 @@ struct AddEditExpenseView: View {
                                     ))
                                     .keyboardType(.decimalPad)
                                     .multilineTextAlignment(.trailing)
+                                    .foregroundStyle(c.ink)
                                     .frame(width: 90)
                                     .padding(8)
                                     .background(c.bg)
                                     .clipShape(RoundedRectangle(cornerRadius: 8))
                                     .overlay(
                                         RoundedRectangle(cornerRadius: 8)
-                                            .stroke(splitHasError ? c.debt : Color.clear, lineWidth: 1.5)
+                                            .stroke(splitHasError ? c.debt : c.line, lineWidth: splitHasError ? 1.5 : 1)
                                     )
                                 case .percent:
                                     HStack(spacing: 4) {
@@ -600,13 +627,14 @@ struct AddEditExpenseView: View {
                                         ))
                                         .keyboardType(.decimalPad)
                                         .multilineTextAlignment(.trailing)
+                                        .foregroundStyle(c.ink)
                                         .frame(width: 64)
                                         .padding(8)
                                         .background(c.bg)
                                         .clipShape(RoundedRectangle(cornerRadius: 8))
                                         .overlay(
                                             RoundedRectangle(cornerRadius: 8)
-                                                .stroke(splitHasError ? c.debt : Color.clear, lineWidth: 1.5)
+                                                .stroke(splitHasError ? c.debt : c.line, lineWidth: splitHasError ? 1.5 : 1)
                                         )
                                         Text("%").foregroundStyle(c.muted)
                                     }
@@ -644,6 +672,8 @@ struct AddEditExpenseView: View {
             .navigationBarTitleDisplayMode(.inline)
         }
         .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .presentationBackground(c.card)
     }
 
     private var receiptSheet: some View {
@@ -671,16 +701,25 @@ struct AddEditExpenseView: View {
             .navigationBarTitleDisplayMode(.inline)
         }
         .presentationDetents([.medium])
+        .presentationDragIndicator(.visible)
+        .presentationBackground(c.card)
     }
 
     private var noteSheet: some View {
         NavigationStack {
             VStack(spacing: 14) {
                 TextEditor(text: $notes)
+                    .scrollContentBackground(.hidden)
+                    .font(.system(size: 15))
+                    .foregroundStyle(c.ink)
                     .frame(minHeight: 120)
                     .padding(8)
                     .background(c.bg)
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(c.line, lineWidth: 1)
+                    )
                 if case let .error(msg) = computedSplits {
                     Text(msg)
                         .font(.system(size: 12, weight: .semibold))
@@ -700,5 +739,7 @@ struct AddEditExpenseView: View {
             .navigationBarTitleDisplayMode(.inline)
         }
         .presentationDetents([.medium])
+        .presentationDragIndicator(.visible)
+        .presentationBackground(c.card)
     }
 }
