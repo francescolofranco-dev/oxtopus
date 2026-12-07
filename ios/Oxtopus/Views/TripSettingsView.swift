@@ -143,99 +143,7 @@ struct TripSettingsView: View {
                 .padding(.top, 8)
 
                 // Unified Inline Trip Details Card (cover photo, trip name, currency)
-                VStack(alignment: .leading, spacing: 16) {
-                    HStack(spacing: 16) {
-                        Button {
-                            if trip.customPhotoPath == nil {
-                                showPhotoPicker = true
-                            } else {
-                                showPhotoOptions = true
-                            }
-                        } label: {
-                            ZStack(alignment: .bottomTrailing) {
-                                CategoryTile(
-                                    iconKey: trip.icon,
-                                    colorTheme: trip.colorTheme,
-                                    size: 72,
-                                    cornerRadius: 18,
-                                    iconSize: 28,
-                                    customPhotoPath: trip.customPhotoPath
-                                )
-                                Image(systemName: "camera.fill")
-                                    .font(.system(size: 11, weight: .bold))
-                                    .foregroundStyle(c.onPrimary)
-                                    .frame(width: 26, height: 26)
-                                    .background(c.primary)
-                                    .clipShape(Circle())
-                                    .overlay(Circle().stroke(c.card, lineWidth: 2))
-                                    .offset(x: 4, y: 4)
-                            }
-                        }
-                        .buttonStyle(.plain)
-
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("TRIP NAME")
-                                .font(.system(size: 10, weight: .bold))
-                                .tracking(0.6)
-                                .foregroundStyle(nameError != nil ? c.debt : (isNameFocused ? c.primary : c.muted))
-
-                            HStack(spacing: 8) {
-                                TextField("Enter trip name", text: $tripName)
-                                    .textInputAutocapitalization(.words)
-                                    .submitLabel(.done)
-                                    .focused($isNameFocused)
-                                    .font(.system(size: 19, weight: .bold))
-                                    .foregroundStyle(c.ink)
-                                    .onChange(of: tripName) { _, newValue in
-                                        let cap = TripNameFormatter.capitalizeWords(newValue)
-                                        if cap != newValue { tripName = cap }
-                                        nameError = nil
-                                    }
-                                    .onSubmit { saveNameIfValid() }
-
-                                Image(systemName: "pencil")
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundStyle(nameError != nil ? c.debt : (isNameFocused ? c.primary : c.muted))
-                            }
-
-                            Rectangle()
-                                .fill(nameError != nil ? c.debt : (isNameFocused ? c.primary : c.line))
-                                .frame(height: (isNameFocused || nameError != nil) ? 2 : 1.5)
-
-                            if let nameError {
-                                Text(nameError)
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundStyle(c.debt)
-                                    .padding(.top, 2)
-                            }
-                        }
-                    }
-
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Currency")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(c.muted)
-
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 8)], spacing: 8) {
-                            ForEach(CurrencyOption.allCases, id: \.code) { option in
-                                let selected = option == currency
-                                SoftPillBadge(
-                                    text: "\(option.code) \(option.symbol.trimmingCharacters(in: .whitespaces))",
-                                    containerColor: selected ? c.mint : c.bg,
-                                    contentColor: selected ? c.primary : c.muted,
-                                    borderColor: selected ? c.primary : c.line
-                                ) {
-                                    onSaveTripDetails(currentValidName, option, trip.customPhotoPath)
-                                }
-                            }
-                        }
-                    }
-                }
-                .padding(16)
-                .background(c.card)
-                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(c.line, lineWidth: 1))
-                .padding(.horizontal, 18)
+                tripDetailsCard(trip: trip, currency: currency)
 
                 Text("Trip members")
                     .font(.system(size: 13, weight: .semibold))
@@ -550,5 +458,108 @@ struct TripSettingsView: View {
             .padding(.vertical, 12)
         }
         .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private func tripDetailsCard(trip: GroupSummary, currency: CurrencyOption) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 16) {
+                Button {
+                    if trip.customPhotoPath == nil {
+                        showPhotoPicker = true
+                    } else {
+                        showPhotoOptions = true
+                    }
+                } label: {
+                    ZStack(alignment: .bottomTrailing) {
+                        CategoryTile(
+                            iconKey: trip.icon,
+                            colorTheme: trip.colorTheme,
+                            size: 72,
+                            cornerRadius: 18,
+                            iconSize: 28,
+                            customPhotoPath: trip.customPhotoPath
+                        )
+                        Image(systemName: "camera.fill")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(c.onPrimary)
+                            .frame(width: 26, height: 26)
+                            .background(c.primary)
+                            .clipShape(Circle())
+                            .overlay(Circle().stroke(c.card, lineWidth: 2))
+                            .offset(x: 4, y: 4)
+                    }
+                }
+                .buttonStyle(.plain)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("TRIP NAME")
+                        .font(.system(size: 10, weight: .bold))
+                        .tracking(0.6)
+                        .foregroundStyle(nameError != nil ? c.debt : (isNameFocused ? c.primary : c.muted))
+
+                    HStack(spacing: 8) {
+                        TextField("Enter trip name", text: $tripName)
+                            .textInputAutocapitalization(.words)
+                            .submitLabel(.done)
+                            .focused($isNameFocused)
+                            .font(.system(size: 19, weight: .bold))
+                            .foregroundStyle(c.ink)
+                            .onChange(of: tripName) { _, newValue in
+                                let cap = TripNameFormatter.capitalizeWords(newValue)
+                                if cap != newValue { tripName = cap }
+                                nameError = nil
+                            }
+                            .onSubmit { saveNameIfValid() }
+
+                        Image(systemName: "pencil")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(nameError != nil ? c.debt : (isNameFocused ? c.primary : c.muted))
+                    }
+
+                    Rectangle()
+                        .fill(nameError != nil ? c.debt : (isNameFocused ? c.primary : c.line))
+                        .frame(height: (isNameFocused || nameError != nil) ? 2 : 1.5)
+
+                    if let nameError {
+                        Text(nameError)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(c.debt)
+                            .padding(.top, 2)
+                    }
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Currency")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(c.muted)
+
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 8)], spacing: 8) {
+                    ForEach(CurrencyOption.allCases, id: \.code) { option in
+                        let selected = option == currency
+                        Button {
+                            onSaveTripDetails(currentValidName, option, trip.customPhotoPath)
+                        } label: {
+                            Text("\(option.code) \(option.symbol.trimmingCharacters(in: .whitespaces))")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(selected ? c.primary : c.muted)
+                                .frame(maxWidth: .infinity)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 7)
+                                .background(selected ? c.mint : c.bg)
+                                .clipShape(Capsule())
+                                .overlay(Capsule().stroke(selected ? c.primary : c.line, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .background(c.card)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(c.line, lineWidth: 1))
+        .padding(.horizontal, 18)
     }
 }
