@@ -6,6 +6,7 @@ import UserNotifications
 struct SettingsView: View {
     @Environment(\.oxtopusColors) private var c
     @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
     let uiState: OxtopusUiState
     let onUpdateTheme: (ThemeMode) -> Void
     let onUpdateDefaultSplit: (SplitType) -> Void
@@ -15,6 +16,8 @@ struct SettingsView: View {
 
     @State private var showThemeDialog = false
     @State private var showDefaultSplitDialog = false
+    @State private var showNotificationsDeniedAlert = false
+    @State private var pendingEnableFromSystemSettings = false
 
     private var appVersion: String {
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0"
@@ -87,15 +90,39 @@ struct SettingsView: View {
                             if enabled {
                                 Task {
                                     let center = UNUserNotificationCenter.current()
-                                    let granted = (try? await center.requestAuthorization(options: [.alert, .badge, .sound])) ?? false
-                                    await MainActor.run {
-                                        if granted {
-                                            UIApplication.shared.registerForRemoteNotifications()
+                                    let settings = await center.notificationSettings()
+                                    switch settings.authorizationStatus {
+                                    case .notDetermined:
+                                        let granted = (try? await center.requestAuthorization(options: [.alert, .badge, .sound])) ?? false
+                                        await MainActor.run {
+                                            if granted {
+                                                UIApplication.shared.registerForRemoteNotifications()
+                                            }
+                                            onTogglePushNotifications(granted)
                                         }
-                                        onTogglePushNotifications(granted)
+                                    case .authorized, .provisional, .ephemeral:
+                                        await MainActor.run {
+                                            UIApplication.shared.registerForRemoteNotifications()
+                                            onTogglePushNotifications(true)
+                                        }
+                                    case .denied:
+                                        await MainActor.run {
+                                            onTogglePushNotifications(false)
+                                            pendingEnableFromSystemSettings = true
+                                            showNotificationsDeniedAlert = true
+                                        }
+                                    @unknown default:
+                                        let granted = (try? await center.requestAuthorization(options: [.alert, .badge, .sound])) ?? false
+                                        await MainActor.run {
+                                            if granted {
+                                                UIApplication.shared.registerForRemoteNotifications()
+                                            }
+                                            onTogglePushNotifications(granted)
+                                        }
                                     }
                                 }
                             } else {
+                                pendingEnableFromSystemSettings = false
                                 onTogglePushNotifications(false)
                             }
                         }
@@ -235,6 +262,51 @@ struct SettingsView: View {
                 }
             }
             .presentationDetents([.medium, .large])
+        }
+        .alert("Notifications Disabled", isPresented: $showNotificationsDeniedAlert) {
+            Button("Open Settings") {
+                if let url = URL(string: UIApplication.openNotificationSettingsURLString)
+                    ?? URL(string: UIApplication.openSettingsURLString) {
+                    openURL(url)
+                }
+            }
+            Button("Cancel", role: .cancel) {
+                pendingEnableFromSystemSettings = false
+            }
+        } message: {
+            Text("Push notifications are turned off for Oxtopus in iOS Settings. Enable them there to receive real-time trip alerts.")
+        }
+        .task {
+            await syncNotificationPermissionStatus()
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .active {
+                Task {
+                    await syncNotificationPermissionStatus()
+                }
+            }
+        }
+    }
+
+    @MainActor
+    private func syncNotificationPermissionStatus() async {
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        switch settings.authorizationStatus {
+        case .denied:
+            pendingEnableFromSystemSettings = false
+            if uiState.preferences.pushNotificationsEnabled {
+                onTogglePushNotifications(false)
+            }
+        case .authorized, .provisional, .ephemeral:
+            if pendingEnableFromSystemSettings {
+                pendingEnableFromSystemSettings = false
+                UIApplication.shared.registerForRemoteNotifications()
+                onTogglePushNotifications(true)
+            }
+        case .notDetermined:
+            break
+        @unknown default:
+            break
         }
     }
 

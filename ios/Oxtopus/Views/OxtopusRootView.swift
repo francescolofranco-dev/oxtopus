@@ -378,7 +378,9 @@ struct OxtopusRootView: View {
                 UIApplication.shared.registerForRemoteNotifications()
             }
         case .denied:
-            break
+            if viewModel.uiState.preferences.pushNotificationsEnabled {
+                viewModel.updatePushNotificationsEnabled(false)
+            }
         @unknown default:
             break
         }
