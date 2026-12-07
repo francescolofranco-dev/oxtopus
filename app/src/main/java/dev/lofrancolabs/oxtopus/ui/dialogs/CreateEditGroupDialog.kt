@@ -128,6 +128,7 @@ fun CreateEditGroupDialog(
                     },
                     label = { Text("Trip name") },
                     placeholder = { Text("Weekend In Lisbon, Alps Ski…") },
+                    isError = errorMessage != null,
                     keyboardOptions = KeyboardOptions(
                         capitalization = KeyboardCapitalization.Words,
                         imeAction = ImeAction.Done

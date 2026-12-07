@@ -38,6 +38,8 @@ struct AddEditExpenseView: View {
     @State private var selectedPhotoItem: PhotosPickerItem?
     @State private var pendingCropImage: UIImage?
     @State private var errorMessage: String?
+    @State private var isDescriptionError = false
+    @State private var isAmountError = false
 
     init(
         trip: GroupSummary,
@@ -167,6 +169,7 @@ struct AddEditExpenseView: View {
                                         descriptionText = suggestion.label
                                         categoryIcon = suggestion.icon
                                         categoryPinned = true
+                                        isDescriptionError = false
                                         errorMessage = nil
                                     }
                                 }
@@ -188,11 +191,15 @@ struct AddEditExpenseView: View {
                             .padding(12)
                             .background(c.card)
                             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(c.line, lineWidth: 1))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .stroke(isDescriptionError ? c.debt : c.line, lineWidth: isDescriptionError ? 1.5 : 1)
+                            )
                             .onChange(of: descriptionText) { _, newValue in
                                 if !categoryPinned {
                                     categoryIcon = ExpenseComposerHelper.inferCategoryIcon(description: newValue)
                                 }
+                                isDescriptionError = false
                                 errorMessage = nil
                             }
                     }
@@ -201,17 +208,23 @@ struct AddEditExpenseView: View {
                     HStack(spacing: 10) {
                         Text(trip.currency.symbol.trimmingCharacters(in: .whitespaces))
                             .font(.system(size: 26, weight: .bold))
-                            .foregroundStyle(c.primary)
+                            .foregroundStyle(isAmountError ? c.debt : c.primary)
                         TextField("0.00", text: $amountText)
                             .keyboardType(.decimalPad)
                             .font(.system(size: 30, weight: .heavy))
                             .foregroundStyle(c.ink)
-                            .onChange(of: amountText) { _, _ in errorMessage = nil }
+                            .onChange(of: amountText) { _, _ in
+                                isAmountError = false
+                                errorMessage = nil
+                            }
                     }
                     .padding(16)
                     .background(c.card)
                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(c.line, lineWidth: 1))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .stroke(isAmountError ? c.debt : c.line, lineWidth: isAmountError ? 1.5 : 1)
+                    )
 
                     // Live balance impact pill
                     if let totalCents, totalCents > 0, case let .success(splits) = computedSplits {
@@ -243,11 +256,16 @@ struct AddEditExpenseView: View {
                         }
                         .buttonStyle(.plain)
 
+                        let splitHasError: Bool = {
+                            if case .error = computedSplits { return true }
+                            return false
+                        }()
+
                         Button { activeSheet = .split } label: {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(ExpenseComposerHelper.formatSplitTileTitle(splitType: splitType, includedCount: includedCount))
                                     .font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(c.primary)
+                                    .foregroundStyle(splitHasError ? c.debt : c.primary)
                                 Text(ExpenseComposerHelper.formatSplitTileSubtitle(
                                     splitType: splitType,
                                     totalCents: totalCents,
@@ -263,7 +281,10 @@ struct AddEditExpenseView: View {
                             .padding(14)
                             .background(c.card)
                             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(c.line, lineWidth: 1))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                    .stroke(splitHasError ? c.debt : c.line, lineWidth: splitHasError ? 1.5 : 1)
+                            )
                         }
                         .buttonStyle(.plain)
                     }
@@ -427,14 +448,16 @@ struct AddEditExpenseView: View {
 
     private func attemptSave() {
         let trimmedDesc = descriptionText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedDesc.isEmpty else {
-            errorMessage = "Enter a description."
+        let descMissing = trimmedDesc.isEmpty
+        let validCents = totalCents.flatMap { $0 > 0 ? $0 : nil }
+        let amountInvalid = validCents == nil
+        if descMissing || amountInvalid {
+            isDescriptionError = descMissing
+            isAmountError = amountInvalid
+            errorMessage = descMissing ? "Enter a description." : "Enter an amount greater than zero."
             return
         }
-        guard let cents = totalCents, cents > 0 else {
-            errorMessage = "Enter an amount greater than zero."
-            return
-        }
+        guard let cents = validCents else { return }
         guard let splitRes = computedSplits else {
             errorMessage = "Invalid split configuration."
             return
@@ -522,7 +545,11 @@ struct AddEditExpenseView: View {
     }
 
     private var splitEditorSheet: some View {
-        NavigationStack {
+        let splitHasError: Bool = {
+            if case .error = computedSplits { return true }
+            return false
+        }()
+        return NavigationStack {
             VStack(spacing: 14) {
                 Picker("Split type", selection: $splitType) {
                     ForEach(SplitType.allCases, id: \.rawValue) { mode in
@@ -561,6 +588,10 @@ struct AddEditExpenseView: View {
                                     .padding(8)
                                     .background(c.bg)
                                     .clipShape(RoundedRectangle(cornerRadius: 8))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 8)
+                                            .stroke(splitHasError ? c.debt : Color.clear, lineWidth: 1.5)
+                                    )
                                 case .percent:
                                     HStack(spacing: 4) {
                                         TextField("0", text: Binding(
@@ -573,6 +604,10 @@ struct AddEditExpenseView: View {
                                         .padding(8)
                                         .background(c.bg)
                                         .clipShape(RoundedRectangle(cornerRadius: 8))
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 8)
+                                                .stroke(splitHasError ? c.debt : Color.clear, lineWidth: 1.5)
+                                        )
                                         Text("%").foregroundStyle(c.muted)
                                     }
                                 case .shares:
@@ -588,6 +623,14 @@ struct AddEditExpenseView: View {
                             .padding(.vertical, 8)
                         }
                     }
+                }
+
+                if case let .error(msg) = computedSplits {
+                    Text(msg)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(c.debt)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
                 }
 
                 OxtopusButton(title: "Done") {
@@ -638,6 +681,14 @@ struct AddEditExpenseView: View {
                     .padding(8)
                     .background(c.bg)
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                if case let .error(msg) = computedSplits {
+                    Text(msg)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(c.debt)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                }
+
                 OxtopusButton(title: "Done") {
                     activeSheet = nil
                 }

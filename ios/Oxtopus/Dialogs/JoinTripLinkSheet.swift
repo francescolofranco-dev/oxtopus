@@ -13,6 +13,8 @@ struct JoinTripLinkSheet: View {
     @State private var decodedPayload: SharedTripPayload?
     @State private var rawLinkInput = ""
     @State private var errorMessage: String?
+    @State private var isLinkError: Bool
+    @State private var isNameError = false
     @State private var newNameInput = ""
     @State private var showCancelConfirm = false
 
@@ -38,6 +40,7 @@ struct JoinTripLinkSheet: View {
         self.onJoinTrip = onJoinTrip
         _decodedPayload = State(initialValue: initialPayload)
         _errorMessage = State(initialValue: initialError)
+        _isLinkError = State(initialValue: initialError != nil && initialPayload == nil)
         let trimmed = defaultUserName.trimmingCharacters(in: .whitespacesAndNewlines)
         let prefill = (!trimmed.isEmpty && trimmed.caseInsensitiveCompare("You") != .orderedSame) ? trimmed : ""
         _newNameInput = State(initialValue: prefill)
@@ -121,9 +124,12 @@ struct JoinTripLinkSheet: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .stroke(c.line, lineWidth: 1)
+                                        .stroke(isNameError ? c.debt : c.line, lineWidth: isNameError ? 1.5 : 1)
                                 )
-                                .onChange(of: newNameInput) { _, _ in errorMessage = nil }
+                                .onChange(of: newNameInput) { _, _ in
+                                    errorMessage = nil
+                                    isNameError = false
+                                }
                         }
 
                         if let errorMessage {
@@ -138,8 +144,9 @@ struct JoinTripLinkSheet: View {
                             }
                             OxtopusButton(title: "Join Trip") {
                                 let joinName = (configuredName ?? newNameInput).trimmingCharacters(in: .whitespacesAndNewlines)
-                                guard !joinName.isEmpty else {
-                                    errorMessage = "Enter your name to join the trip."
+                                if let nameErr = ProfileHelper.validateDisplayName(joinName) {
+                                    errorMessage = nameErr
+                                    isNameError = true
                                     return
                                 }
                                 onJoinTrip(payload, nil, joinName, .mint)
@@ -160,14 +167,18 @@ struct JoinTripLinkSheet: View {
                             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                             .overlay(
                                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    .stroke(c.line, lineWidth: 1)
+                                    .stroke(isLinkError ? c.debt : c.line, lineWidth: isLinkError ? 1.5 : 1)
                             )
-                            .onChange(of: rawLinkInput) { _, _ in errorMessage = nil }
+                            .onChange(of: rawLinkInput) { _, _ in
+                                errorMessage = nil
+                                isLinkError = false
+                            }
 
                         SoftPillBadge(text: "Paste from clipboard", containerColor: c.mint, contentColor: c.primary) {
                             if let clip = UIPasteboard.general.string, !clip.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                                 rawLinkInput = clip
                                 errorMessage = nil
+                                isLinkError = false
                             } else {
                                 errorMessage = "Clipboard is empty."
                             }
@@ -186,8 +197,10 @@ struct JoinTripLinkSheet: View {
                                 case .success(let payload):
                                     decodedPayload = payload
                                     errorMessage = nil
+                                    isLinkError = false
                                 case .error(let msg):
                                     errorMessage = msg
+                                    isLinkError = true
                                 }
                             }
                         }

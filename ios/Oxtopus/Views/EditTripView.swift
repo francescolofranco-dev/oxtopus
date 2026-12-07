@@ -32,7 +32,7 @@ struct EditTripView: View {
     }
 
     var body: some View {
-        let canSave = !tripName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let hasNameError = errorText != nil
 
         NavigationStack {
             ScrollView {
@@ -70,7 +70,7 @@ struct EditTripView: View {
                             Text("TRIP NAME")
                                 .font(.system(size: 10, weight: .bold))
                                 .tracking(0.6)
-                                .foregroundStyle(c.muted)
+                                .foregroundStyle(hasNameError ? c.debt : c.muted)
                             TextField("Trip name", text: $tripName)
                                 .textInputAutocapitalization(.words)
                                 .font(.system(size: 18, weight: .bold))
@@ -80,7 +80,9 @@ struct EditTripView: View {
                                     if cap != newValue { tripName = cap }
                                     errorText = nil
                                 }
-                            Divider().overlay(c.line)
+                            Rectangle()
+                                .fill(hasNameError ? c.debt : c.line)
+                                .frame(height: hasNameError ? 2 : 1)
                         }
                     }
 
@@ -135,7 +137,6 @@ struct EditTripView: View {
                         onSave(trimmed, selectedCurrency, customPhotoPath)
                     }
                     .fontWeight(.bold)
-                    .disabled(!canSave)
                 }
             }
             .confirmationDialog("Trip cover photo", isPresented: $showPhotoOptions) {

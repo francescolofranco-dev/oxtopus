@@ -36,6 +36,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import dev.lofrancolabs.oxtopus.domain.InviteDecodeResult
 import dev.lofrancolabs.oxtopus.domain.InviteLinkCodec
+import dev.lofrancolabs.oxtopus.domain.ProfileHelper
 import dev.lofrancolabs.oxtopus.domain.SharedTripPayload
 import dev.lofrancolabs.oxtopus.model.GroupThemeColor
 import dev.lofrancolabs.oxtopus.model.IconKey
@@ -51,6 +52,8 @@ fun JoinTripLinkDialog(
     initialPayload: SharedTripPayload?,
     defaultUserName: String,
     initialError: String? = null,
+    findExistingGroupId: (String) -> Long? = { null },
+    onOpenExistingTrip: (Long) -> Unit = {},
     onDismiss: () -> Unit,
     onJoinTrip: (
         payload: SharedTripPayload,
@@ -65,7 +68,13 @@ fun JoinTripLinkDialog(
     var decodedPayload by remember(initialPayload) { mutableStateOf(initialPayload) }
     var rawLinkInput by remember { mutableStateOf("") }
     var errorMessage by remember(initialError) { mutableStateOf(initialError) }
+    var isLinkError by remember(initialError, initialPayload) {
+        mutableStateOf(initialError != null && initialPayload == null)
+    }
+    var isNameError by remember(decodedPayload) { mutableStateOf(false) }
     var showCancelConfirm by remember { mutableStateOf(false) }
+    var isSubmitting by remember(decodedPayload) { mutableStateOf(false) }
+    val existingGroupId = decodedPayload?.let { findExistingGroupId(it.shareToken) }
 
     val configuredName = remember(defaultUserName) {
         defaultUserName.trim().takeIf { it.isNotBlank() && !it.equals("You", ignoreCase = true) }
@@ -76,7 +85,7 @@ fun JoinTripLinkDialog(
 
     Dialog(
         onDismissRequest = {
-            if (decodedPayload != null) {
+            if (decodedPayload != null && existingGroupId == null) {
                 showCancelConfirm = true
             } else {
                 onDismiss()
@@ -117,9 +126,11 @@ fun JoinTripLinkDialog(
                         onValueChange = {
                             rawLinkInput = it
                             errorMessage = null
+                            isLinkError = false
                         },
                         label = { Text("Invite link") },
                         placeholder = { Text("https://lofrancolabs.dev/o?…") },
+                        isError = isLinkError,
                         minLines = 2,
                         maxLines = 4,
                         modifier = Modifier.fillMaxWidth()
@@ -137,6 +148,7 @@ fun JoinTripLinkDialog(
                             if (clipText.isNotBlank()) {
                                 rawLinkInput = clipText
                                 errorMessage = null
+                                isLinkError = false
                             } else {
                                 errorMessage = "Clipboard is empty."
                             }
@@ -172,9 +184,11 @@ fun JoinTripLinkDialog(
                                     is InviteDecodeResult.Success -> {
                                         decodedPayload = result.payload
                                         errorMessage = null
+                                        isLinkError = false
                                     }
                                     is InviteDecodeResult.Error -> {
                                         errorMessage = result.message
+                                        isLinkError = true
                                     }
                                 }
                             },
@@ -244,7 +258,22 @@ fun JoinTripLinkDialog(
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    if (configuredName != null) {
+                    if (existingGroupId != null) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = c.bg,
+                            border = BorderStroke(1.dp, c.line),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "You're already in this trip.",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = c.ink,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                            )
+                        }
+                    } else if (configuredName != null) {
                         val previewMember = Member(
                             id = 0L,
                             name = configuredName,
@@ -280,9 +309,11 @@ fun JoinTripLinkDialog(
                             onValueChange = {
                                 newNameInput = it
                                 errorMessage = null
+                                isNameError = false
                             },
                             label = { Text("Your name") },
                             placeholder = { Text("e.g. Elena") },
+                            isError = isNameError,
                             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
@@ -301,33 +332,56 @@ fun JoinTripLinkDialog(
 
                     Spacer(modifier = Modifier.height(18.dp))
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        ShareMigoButton(
-                            text = "Cancel",
-                            isSecondary = true,
-                            onClick = { showCancelConfirm = true },
-                            modifier = Modifier.weight(1f)
-                        )
-                        ShareMigoButton(
-                            text = "Join Trip",
-                            onClick = {
-                                val joinName = (configuredName ?: newNameInput).trim()
-                                if (joinName.isBlank()) {
-                                    errorMessage = "Enter your name to join the trip."
-                                    return@ShareMigoButton
-                                }
-                                onJoinTrip(
-                                    payload,
-                                    null,
-                                    joinName,
-                                    GroupThemeColor.MINT
-                                )
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
+                    if (existingGroupId != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            ShareMigoButton(
+                                text = "Close",
+                                isSecondary = true,
+                                onClick = onDismiss,
+                                modifier = Modifier.weight(1f)
+                            )
+                            ShareMigoButton(
+                                text = "Open Trip",
+                                onClick = { onOpenExistingTrip(existingGroupId) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            ShareMigoButton(
+                                text = "Cancel",
+                                isSecondary = true,
+                                onClick = { showCancelConfirm = true },
+                                modifier = Modifier.weight(1f)
+                            )
+                            ShareMigoButton(
+                                text = "Join Trip",
+                                onClick = {
+                                    if (isSubmitting) return@ShareMigoButton
+                                    val joinName = (configuredName ?: newNameInput).trim()
+                                    val nameError = ProfileHelper.validateDisplayName(joinName)
+                                    if (nameError != null) {
+                                        errorMessage = nameError
+                                        isNameError = true
+                                        return@ShareMigoButton
+                                    }
+                                    isSubmitting = true
+                                    onJoinTrip(
+                                        payload,
+                                        null,
+                                        joinName,
+                                        GroupThemeColor.MINT
+                                    )
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
             }

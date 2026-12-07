@@ -135,6 +135,7 @@ fun EditTripScreen(
         val trimmed = TripNameFormatter.capitalizeWords(tripName).trim()
         if (trimmed.isEmpty()) {
             errorText = "Enter a trip name"
+            nameFocusRequester.requestFocus()
         } else {
             if (initialPhotoPath != customPhotoPath) {
                 PhotoStorageHelper.deletePhotoIfInternal(context, initialPhotoPath)
@@ -299,7 +300,11 @@ fun EditTripScreen(
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             letterSpacing = 0.6.sp,
-                            color = if (isNameFocused) c.primary else c.muted
+                            color = when {
+                                errorText != null -> c.debt
+                                isNameFocused -> c.primary
+                                else -> c.muted
+                            }
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Row(
@@ -316,7 +321,7 @@ fun EditTripScreen(
                                         text = "Enter trip name",
                                         fontSize = 20.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = c.muted.copy(alpha = 0.55f)
+                                        color = if (errorText != null) c.debt.copy(alpha = 0.7f) else c.muted.copy(alpha = 0.55f)
                                     )
                                 }
                                 BasicTextField(
@@ -332,7 +337,7 @@ fun EditTripScreen(
                                         fontWeight = FontWeight.Bold,
                                         color = c.ink
                                     ),
-                                    cursorBrush = SolidColor(c.primary),
+                                    cursorBrush = SolidColor(if (errorText != null) c.debt else c.primary),
                                     keyboardOptions = KeyboardOptions(
                                         capitalization = KeyboardCapitalization.Words,
                                         imeAction = ImeAction.Done
@@ -349,14 +354,18 @@ fun EditTripScreen(
                             Icon(
                                 imageVector = ShareMigoIcons.Edit,
                                 contentDescription = "Edit trip name",
-                                tint = if (isNameFocused) c.primary else c.muted,
+                                tint = when {
+                                    errorText != null -> c.debt
+                                    isNameFocused -> c.primary
+                                    else -> c.muted
+                                },
                                 modifier = Modifier.size(18.dp)
                             )
                         }
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(if (isNameFocused) 2.dp else 1.5.dp)
+                                .height(if (isNameFocused || errorText != null) 2.dp else 1.5.dp)
                                 .background(
                                     when {
                                         errorText != null -> c.debt

@@ -20,6 +20,8 @@ struct MemberProfileView: View {
     @State private var nameInput: String
     @State private var emailInput: String
     @State private var errorText: String?
+    @State private var isNameError = false
+    @State private var isEmailError = false
 
     @State private var selectedPhotoItem: PhotosPickerItem?
     @State private var showPhotoPicker = false
@@ -194,15 +196,20 @@ struct MemberProfileView: View {
                                     Text("NAME")
                                         .font(.system(size: 10, weight: .semibold))
                                         .tracking(0.6)
-                                        .foregroundStyle(c.muted)
+                                        .foregroundStyle(isNameError ? c.debt : c.muted)
                                     TextField("Your name", text: $nameInput)
                                         .textInputAutocapitalization(.words)
                                         .font(.system(size: 15, weight: .bold))
                                         .foregroundStyle(c.ink)
-                                        .onChange(of: nameInput) { _, _ in errorText = nil }
+                                        .onChange(of: nameInput) { _, _ in
+                                            isNameError = false
+                                            errorText = nil
+                                        }
                                 }
+                                .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.horizontal, 16)
                                 .padding(.vertical, 13)
+                                .background(isNameError ? c.coralBg.opacity(0.45) : Color.clear)
 
                                 Divider().overlay(c.line)
 
@@ -210,18 +217,27 @@ struct MemberProfileView: View {
                                     Text("EMAIL (OPTIONAL)")
                                         .font(.system(size: 10, weight: .semibold))
                                         .tracking(0.6)
-                                        .foregroundStyle(c.muted)
+                                        .foregroundStyle(isEmailError ? c.debt : c.muted)
                                     TextField("Add email for expense updates", text: $emailInput)
                                         .keyboardType(.emailAddress)
                                         .textInputAutocapitalization(.never)
                                         .autocorrectionDisabled()
                                         .font(.system(size: 14, weight: .semibold))
                                         .foregroundStyle(c.ink)
-                                        .onChange(of: emailInput) { _, _ in errorText = nil }
+                                        .onChange(of: emailInput) { _, _ in
+                                            isEmailError = false
+                                            errorText = nil
+                                        }
                                 }
+                                .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.horizontal, 16)
                                 .padding(.vertical, 13)
+                                .background(isEmailError ? c.coralBg.opacity(0.45) : Color.clear)
                             }
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                    .stroke((isNameError || isEmailError) ? c.debt : Color.clear, lineWidth: 1.5)
+                            )
 
                             if let errorText {
                                 Text(errorText)
@@ -388,11 +404,15 @@ struct MemberProfileView: View {
     private func attemptSave() {
         let trimmedName = nameInput.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedEmail = emailInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmedName.isEmpty {
-            errorText = "Enter a display name"
+        if let nameErr = ProfileHelper.validateDisplayName(trimmedName) {
+            isNameError = true
+            isEmailError = false
+            errorText = nameErr
             return
         }
         if let emailErr = ProfileHelper.validateOptionalEmail(trimmedEmail) {
+            isEmailError = true
+            isNameError = false
             errorText = emailErr
             return
         }

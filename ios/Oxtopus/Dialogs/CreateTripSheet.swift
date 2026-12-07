@@ -31,10 +31,11 @@ struct CreateTripSheet: View {
                         } : nil
                     )
 
+                    let hasNameError = errorMessage != nil
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Trip name")
                             .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(c.muted)
+                            .foregroundStyle(hasNameError ? c.debt : c.muted)
                         TextField("Weekend In Lisbon, Alps Ski…", text: $tripName)
                             .textInputAutocapitalization(.words)
                             .padding(14)
@@ -42,7 +43,7 @@ struct CreateTripSheet: View {
                             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                             .overlay(
                                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    .stroke(c.line, lineWidth: 1)
+                                    .stroke(hasNameError ? c.debt : c.line, lineWidth: hasNameError ? 1.5 : 1)
                             )
                             .onChange(of: tripName) { _, newValue in
                                 let cap = TripNameFormatter.capitalizeWords(newValue)

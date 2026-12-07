@@ -16,6 +16,8 @@ struct SettleUpSheet: View {
     @State private var amountText: String
     @State private var notes = ""
     @State private var errorMessage: String?
+    @State private var isMemberError = false
+    @State private var isAmountError = false
 
     init(
         groupDetails: [GroupDetailUiModel],
@@ -95,6 +97,8 @@ struct SettleUpSheet: View {
                                 amountText = ""
                             }
                             errorMessage = nil
+                            isMemberError = false
+                            isAmountError = false
                         }
                     }
 
@@ -133,6 +137,8 @@ struct SettleUpSheet: View {
                                             receiverId = transfer.toMemberId
                                             amountText = CurrencyFormatter.centsToInputString(transfer.amountCents, currency: currency)
                                             errorMessage = nil
+                                            isMemberError = false
+                                            isAmountError = false
                                         }
                                     }
                                 }
@@ -143,7 +149,7 @@ struct SettleUpSheet: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("Who paid")
                                     .font(.system(size: 12, weight: .semibold))
-                                    .foregroundStyle(c.muted)
+                                    .foregroundStyle(isMemberError ? c.debt : c.muted)
                                 Picker("Payer", selection: $payerId) {
                                     ForEach(members) { m in
                                         Text(m.id == activeDetail.summary.identityMemberId ? "You" : m.name).tag(m.id)
@@ -154,12 +160,20 @@ struct SettleUpSheet: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .background(c.bg)
                                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .stroke(isMemberError ? c.debt : Color.clear, lineWidth: 1.5)
+                                )
+                                .onChange(of: payerId) { _, _ in
+                                    isMemberError = false
+                                    errorMessage = nil
+                                }
                             }
 
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("Who received")
                                     .font(.system(size: 12, weight: .semibold))
-                                    .foregroundStyle(c.muted)
+                                    .foregroundStyle(isMemberError ? c.debt : c.muted)
                                 Picker("Receiver", selection: $receiverId) {
                                     ForEach(members) { m in
                                         Text(m.id == activeDetail.summary.identityMemberId ? "You" : m.name).tag(m.id)
@@ -170,19 +184,35 @@ struct SettleUpSheet: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .background(c.bg)
                                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .stroke(isMemberError ? c.debt : Color.clear, lineWidth: 1.5)
+                                )
+                                .onChange(of: receiverId) { _, _ in
+                                    isMemberError = false
+                                    errorMessage = nil
+                                }
                             }
                         }
 
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Amount (\(currency.code))")
                                 .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(c.muted)
+                                .foregroundStyle(isAmountError ? c.debt : c.muted)
                             TextField("0.00", text: $amountText)
                                 .keyboardType(.decimalPad)
                                 .font(.system(size: 20, weight: .bold))
                                 .padding(12)
                                 .background(c.bg)
                                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .stroke(isAmountError ? c.debt : Color.clear, lineWidth: 1.5)
+                                )
+                                .onChange(of: amountText) { _, _ in
+                                    isAmountError = false
+                                    errorMessage = nil
+                                }
                         }
 
                         VStack(alignment: .leading, spacing: 4) {
@@ -205,10 +235,12 @@ struct SettleUpSheet: View {
                             OxtopusButton(title: "Cancel", isSecondary: true, action: onDismiss)
                             OxtopusButton(title: "Record payment") {
                                 guard payerId != receiverId else {
+                                    isMemberError = true
                                     errorMessage = "Payer and receiver must be different."
                                     return
                                 }
                                 guard let cents = CurrencyFormatter.parseInputToCents(amountText, currency: currency), cents > 0 else {
+                                    isAmountError = true
                                     errorMessage = "Enter a valid amount."
                                     return
                                 }

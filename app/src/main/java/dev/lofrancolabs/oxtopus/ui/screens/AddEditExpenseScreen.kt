@@ -221,6 +221,8 @@ fun AddEditExpenseScreen(
     var activeSheet by remember { mutableStateOf<ExpenseSheet?>(null) }
     var showDatePicker by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var isDescriptionError by remember { mutableStateOf(false) }
+    var isAmountError by remember { mutableStateOf(false) }
 
     val descriptionFocusRequester = remember { FocusRequester() }
     val amountFocusRequester = remember { FocusRequester() }
@@ -332,14 +334,19 @@ fun AddEditExpenseScreen(
         livePreviewResult is SplitCalculationResult.Success
 
     val attemptSave = {
+        val descMissing = description.isBlank()
+        val amountInvalid = parsedTotalCents == null
         when {
-            description.isBlank() -> {
-                errorMessage = "Enter a description."
-                descriptionFocusRequester.requestFocus()
-            }
-            parsedTotalCents == null -> {
-                errorMessage = "Enter a valid amount greater than zero."
-                amountFocusRequester.requestFocus()
+            descMissing || amountInvalid -> {
+                isDescriptionError = descMissing
+                isAmountError = amountInvalid
+                if (descMissing) {
+                    errorMessage = "Enter a description."
+                    descriptionFocusRequester.requestFocus()
+                } else {
+                    errorMessage = "Enter a valid amount greater than zero."
+                    amountFocusRequester.requestFocus()
+                }
             }
             livePreviewResult is SplitCalculationResult.Error -> {
                 errorMessage = livePreviewResult.message
@@ -463,12 +470,18 @@ fun AddEditExpenseScreen(
                 Surface(
                     shape = RoundedCornerShape(22.dp),
                     color = c.card,
-                    border = BorderStroke(1.dp, c.line),
+                    border = BorderStroke(
+                        width = if (isDescriptionError || isAmountError) 1.5.dp else 1.dp,
+                        color = if (isDescriptionError || isAmountError) c.debt else c.line
+                    ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Column(
-                            modifier = Modifier.padding(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(if (isDescriptionError) c.coralBg.copy(alpha = 0.45f) else Color.Transparent)
+                                .padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Row(
@@ -501,13 +514,14 @@ fun AddEditExpenseScreen(
                                             text = "Enter a description",
                                             fontSize = 16.sp,
                                             fontWeight = FontWeight.Medium,
-                                            color = c.muted.copy(alpha = 0.7f)
+                                            color = if (isDescriptionError) c.debt else c.muted.copy(alpha = 0.7f)
                                         )
                                     }
                                     BasicTextField(
                                         value = description,
                                         onValueChange = { next ->
                                             description = next
+                                            isDescriptionError = false
                                             errorMessage = null
                                             if (!categoryPinned) {
                                                 categoryIcon = ExpenseComposerHelper.inferCategoryIcon(next)
@@ -520,7 +534,7 @@ fun AddEditExpenseScreen(
                                             fontWeight = FontWeight.SemiBold,
                                             color = c.ink
                                         ),
-                                        cursorBrush = SolidColor(c.primary),
+                                        cursorBrush = SolidColor(if (isDescriptionError) c.debt else c.primary),
                                         keyboardOptions = KeyboardOptions(
                                             capitalization = KeyboardCapitalization.Sentences,
                                             imeAction = ImeAction.Next
@@ -550,6 +564,7 @@ fun AddEditExpenseScreen(
                                                     description = suggestion.label
                                                     categoryIcon = suggestion.icon
                                                     categoryPinned = true
+                                                    isDescriptionError = false
                                                     errorMessage = null
                                                     amountFocusRequester.requestFocus()
                                                 },
@@ -570,12 +585,16 @@ fun AddEditExpenseScreen(
                             }
                         }
 
-                        HorizontalDivider(thickness = 1.dp, color = c.line)
+                        HorizontalDivider(
+                            thickness = 1.dp,
+                            color = if (isDescriptionError || isAmountError) c.debt.copy(alpha = 0.5f) else c.line
+                        )
 
                         // Amount Row + Live Balance Impact Badge
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .background(if (isAmountError) c.coralBg.copy(alpha = 0.45f) else Color.Transparent)
                                 .padding(horizontal = 14.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -584,7 +603,7 @@ fun AddEditExpenseScreen(
                                 text = currency.symbol.trim(),
                                 fontSize = 24.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = c.muted
+                                color = if (isAmountError) c.debt else c.muted
                             )
 
                             Box(modifier = Modifier.weight(1f)) {
@@ -593,13 +612,14 @@ fun AddEditExpenseScreen(
                                         text = if (currency.decimalDigits == 0) "0" else "0.00",
                                         fontSize = 30.sp,
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = c.muted.copy(alpha = 0.5f)
+                                        color = if (isAmountError) c.debt.copy(alpha = 0.7f) else c.muted.copy(alpha = 0.5f)
                                     )
                                 }
                                 BasicTextField(
                                     value = amountText,
                                     onValueChange = { next ->
                                         amountText = next
+                                        isAmountError = false
                                         errorMessage = null
                                     },
                                     singleLine = true,
@@ -610,7 +630,7 @@ fun AddEditExpenseScreen(
                                         color = c.ink,
                                         fontFeatureSettings = "tnum"
                                     ),
-                                    cursorBrush = SolidColor(c.primary),
+                                    cursorBrush = SolidColor(if (isAmountError) c.debt else c.primary),
                                     keyboardOptions = KeyboardOptions(
                                         keyboardType = KeyboardType.Decimal,
                                         imeAction = ImeAction.Done
@@ -1356,6 +1376,7 @@ private fun SplitOptionsSheetContent(
 ) {
     val c = ShareMigoTheme.colors
     val previewSplits = (livePreviewResult as? SplitCalculationResult.Success)?.splits
+    val splitHasError = livePreviewResult is SplitCalculationResult.Error
 
     Column(
         modifier = Modifier
@@ -1530,6 +1551,7 @@ private fun SplitOptionsSheetContent(
                                         exactInputs[member.id] = it
                                         onClearError()
                                     },
+                                    isError = splitHasError,
                                     placeholder = { Text("0.00") },
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -1575,6 +1597,7 @@ private fun SplitOptionsSheetContent(
                                         percentInputs[member.id] = it
                                         onClearError()
                                     },
+                                    isError = splitHasError,
                                     suffix = { Text("%") },
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),

@@ -17,6 +17,20 @@ object ProfileHelper {
 
     private val EMAIL_REGEX = Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$")
 
+    fun needsDisplayName(userName: String): Boolean {
+        val trimmed = userName.trim()
+        return trimmed.isEmpty() || trimmed.equals("You", ignoreCase = true)
+    }
+
+    fun validateDisplayName(input: String): String? {
+        val trimmed = input.trim()
+        return when {
+            trimmed.isEmpty() -> "Enter your name"
+            trimmed.equals("You", ignoreCase = true) -> "Please choose your own name instead of \"You\""
+            else -> null
+        }
+    }
+
     fun validateOptionalEmail(input: String): String? {
         val trimmed = input.trim()
         if (trimmed.isEmpty()) return null

@@ -96,6 +96,8 @@ fun SettleUpDialog(
     var payerMenuExpanded by remember { mutableStateOf(false) }
     var receiverMenuExpanded by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var isMemberError by remember { mutableStateOf(false) }
+    var isAmountError by remember { mutableStateOf(false) }
 
     val parsedAmount = CurrencyFormatter.parseInputToCents(amountText, currency)
 
@@ -166,6 +168,8 @@ fun SettleUpDialog(
                                     }
                                     groupMenuExpanded = false
                                     errorMessage = null
+                                    isMemberError = false
+                                    isAmountError = false
                                 }
                             )
                         }
@@ -227,6 +231,8 @@ fun SettleUpDialog(
                                         receiverId = transfer.toMemberId
                                         amountText = CurrencyFormatter.centsToInputString(transfer.amountCents, currency)
                                         errorMessage = null
+                                        isMemberError = false
+                                        isAmountError = false
                                     }
                                 )
                             }
@@ -263,6 +269,7 @@ fun SettleUpDialog(
                             value = if (payerMember?.id == groupSelfId) "You (${payerMember.name})" else payerMember?.name.orEmpty(),
                             onValueChange = {},
                             readOnly = true,
+                            isError = isMemberError,
                             label = { Text("Who paid") },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = payerMenuExpanded) },
                             modifier = Modifier
@@ -282,6 +289,8 @@ fun SettleUpDialog(
                                             receiverId = members.firstOrNull { it.id != payerId }?.id ?: payerId
                                         }
                                         payerMenuExpanded = false
+                                        errorMessage = null
+                                        isMemberError = false
                                     }
                                 )
                             }
@@ -299,6 +308,7 @@ fun SettleUpDialog(
                             value = if (receiverMember?.id == groupSelfId) "You (${receiverMember.name})" else receiverMember?.name.orEmpty(),
                             onValueChange = {},
                             readOnly = true,
+                            isError = isMemberError,
                             label = { Text("Paid to") },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = receiverMenuExpanded) },
                             modifier = Modifier
@@ -315,6 +325,8 @@ fun SettleUpDialog(
                                     onClick = {
                                         receiverId = member.id
                                         receiverMenuExpanded = false
+                                        errorMessage = null
+                                        isMemberError = false
                                     }
                                 )
                             }
@@ -328,7 +340,9 @@ fun SettleUpDialog(
                         onValueChange = {
                             amountText = it
                             errorMessage = null
+                            isAmountError = false
                         },
+                        isError = isAmountError,
                         label = { Text("Amount (${currency.symbol.trim()})") },
                         placeholder = { Text("0.00") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -383,10 +397,12 @@ fun SettleUpDialog(
                             text = "Record settlement",
                             onClick = {
                                 if (payerId == receiverId) {
+                                    isMemberError = true
                                     errorMessage = "Payer and recipient must be different people."
                                     return@ShareMigoButton
                                 }
                                 if (parsedAmount == null) {
+                                    isAmountError = true
                                     errorMessage = "Enter a valid amount greater than zero."
                                     return@ShareMigoButton
                                 }

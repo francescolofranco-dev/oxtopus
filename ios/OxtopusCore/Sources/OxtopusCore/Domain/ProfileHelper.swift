@@ -27,6 +27,22 @@ public struct SelfProfileStats: Equatable, Sendable {
 
 public enum ProfileHelper {
 
+    public static func needsDisplayName(_ userName: String) -> Bool {
+        let trimmed = userName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty || trimmed.caseInsensitiveCompare("You") == .orderedSame
+    }
+
+    public static func validateDisplayName(_ input: String) -> String? {
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            return "Enter your name"
+        }
+        if trimmed.caseInsensitiveCompare("You") == .orderedSame {
+            return "Please choose your own name instead of \"You\""
+        }
+        return nil
+    }
+
     public static func validateOptionalEmail(_ input: String) -> String? {
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty { return nil }

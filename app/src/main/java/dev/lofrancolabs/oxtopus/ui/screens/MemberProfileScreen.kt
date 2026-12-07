@@ -103,6 +103,8 @@ fun MemberProfileScreen(
     var isNameFocused by remember { mutableStateOf(false) }
     var isEmailFocused by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
+    var isNameError by remember { mutableStateOf(false) }
+    var isEmailError by remember { mutableStateOf(false) }
 
     var showPhotoOptionsSheet by remember { mutableStateOf(false) }
     var showFullPhotoPreview by remember { mutableStateOf(false) }
@@ -126,10 +128,21 @@ fun MemberProfileScreen(
     val attemptSave = {
         val trimmedName = nameInput.trim()
         val trimmedEmail = emailInput.trim()
+        val nameError = ProfileHelper.validateDisplayName(trimmedName)
         val emailError = ProfileHelper.validateOptionalEmail(trimmedEmail)
         when {
-            trimmedName.isEmpty() -> errorText = "Enter a display name"
-            emailError != null -> errorText = emailError
+            nameError != null -> {
+                isNameError = true
+                isEmailError = false
+                errorText = nameError
+                nameFocusRequester.requestFocus()
+            }
+            emailError != null -> {
+                isEmailError = true
+                isNameError = false
+                errorText = emailError
+                emailFocusRequester.requestFocus()
+            }
             else -> {
                 onSaveSelfProfile?.invoke(trimmedName, trimmedEmail)
                 onDismiss()
@@ -464,12 +477,16 @@ fun MemberProfileScreen(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(20.dp),
                             color = c.card,
-                            border = BorderStroke(1.dp, c.line)
+                            border = BorderStroke(
+                                width = if (isNameError || isEmailError) 1.5.dp else 1.dp,
+                                color = if (isNameError || isEmailError) c.debt else c.line
+                            )
                         ) {
                             Column(modifier = Modifier.fillMaxWidth()) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .background(if (isNameError) c.coralBg.copy(alpha = 0.45f) else Color.Transparent)
                                         .clickable { nameFocusRequester.requestFocus() }
                                         .padding(horizontal = 16.dp, vertical = 13.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -481,7 +498,11 @@ fun MemberProfileScreen(
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             letterSpacing = 0.6.sp,
-                                            color = if (isNameFocused) c.primary else c.muted
+                                            color = when {
+                                                isNameError -> c.debt
+                                                isNameFocused -> c.primary
+                                                else -> c.muted
+                                            }
                                         )
                                         Spacer(modifier = Modifier.height(4.dp))
                                         Box {
@@ -490,13 +511,14 @@ fun MemberProfileScreen(
                                                     text = "Your name",
                                                     fontSize = 15.sp,
                                                     fontWeight = FontWeight.Bold,
-                                                    color = c.muted.copy(alpha = 0.55f)
+                                                    color = if (isNameError) c.debt.copy(alpha = 0.7f) else c.muted.copy(alpha = 0.55f)
                                                 )
                                             }
                                             BasicTextField(
                                                 value = nameInput,
                                                 onValueChange = {
                                                     nameInput = it
+                                                    isNameError = false
                                                     errorText = null
                                                 },
                                                 singleLine = true,
@@ -506,7 +528,7 @@ fun MemberProfileScreen(
                                                     fontWeight = FontWeight.Bold,
                                                     color = c.ink
                                                 ),
-                                                cursorBrush = SolidColor(c.primary),
+                                                cursorBrush = SolidColor(if (isNameError) c.debt else c.primary),
                                                 keyboardOptions = KeyboardOptions(
                                                     capitalization = KeyboardCapitalization.Words,
                                                     imeAction = ImeAction.Next
@@ -524,7 +546,11 @@ fun MemberProfileScreen(
                                     Icon(
                                         imageVector = ShareMigoIcons.Edit,
                                         contentDescription = "Edit display name",
-                                        tint = if (isNameFocused) c.primary else c.muted,
+                                        tint = when {
+                                            isNameError -> c.debt
+                                            isNameFocused -> c.primary
+                                            else -> c.muted
+                                        },
                                         modifier = Modifier.size(16.dp)
                                     )
                                 }
@@ -534,6 +560,7 @@ fun MemberProfileScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .background(if (isEmailError) c.coralBg.copy(alpha = 0.45f) else Color.Transparent)
                                         .clickable { emailFocusRequester.requestFocus() }
                                         .padding(horizontal = 16.dp, vertical = 13.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -545,7 +572,11 @@ fun MemberProfileScreen(
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             letterSpacing = 0.6.sp,
-                                            color = if (isEmailFocused) c.primary else c.muted
+                                            color = when {
+                                                isEmailError -> c.debt
+                                                isEmailFocused -> c.primary
+                                                else -> c.muted
+                                            }
                                         )
                                         Spacer(modifier = Modifier.height(4.dp))
                                         Box {
@@ -554,13 +585,14 @@ fun MemberProfileScreen(
                                                     text = "Add email for expense updates",
                                                     fontSize = 14.sp,
                                                     fontWeight = FontWeight.SemiBold,
-                                                    color = c.muted.copy(alpha = 0.55f)
+                                                    color = if (isEmailError) c.debt.copy(alpha = 0.7f) else c.muted.copy(alpha = 0.55f)
                                                 )
                                             }
                                             BasicTextField(
                                                 value = emailInput,
                                                 onValueChange = {
                                                     emailInput = it
+                                                    isEmailError = false
                                                     errorText = null
                                                 },
                                                 singleLine = true,
@@ -570,7 +602,7 @@ fun MemberProfileScreen(
                                                     fontWeight = FontWeight.SemiBold,
                                                     color = c.ink
                                                 ),
-                                                cursorBrush = SolidColor(c.primary),
+                                                cursorBrush = SolidColor(if (isEmailError) c.debt else c.primary),
                                                 keyboardOptions = KeyboardOptions(
                                                     keyboardType = KeyboardType.Email,
                                                     imeAction = ImeAction.Done
@@ -588,7 +620,11 @@ fun MemberProfileScreen(
                                     Icon(
                                         imageVector = ShareMigoIcons.Edit,
                                         contentDescription = "Edit optional email",
-                                        tint = if (isEmailFocused) c.primary else c.muted,
+                                        tint = when {
+                                            isEmailError -> c.debt
+                                            isEmailFocused -> c.primary
+                                            else -> c.muted
+                                        },
                                         modifier = Modifier.size(16.dp)
                                     )
                                 }
