@@ -261,10 +261,12 @@ struct TripCoverPickerCard: View {
             )
 
             if let customPhotoPath, !customPhotoPath.isEmpty, let uiImage = UIImage(contentsOfFile: customPhotoPath) {
-                Image(uiImage: uiImage)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                Color.clear
+                    .overlay {
+                        Image(uiImage: uiImage)
+                            .resizable()
+                            .scaledToFill()
+                    }
                     .clipped()
             } else {
                 Image(systemName: "airplane")

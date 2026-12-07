@@ -37,10 +37,12 @@ struct TripDetailView: View {
                         )
 
                         if let path = trip.customPhotoPath, !path.isEmpty, let uiImage = UIImage(contentsOfFile: path) {
-                            Image(uiImage: uiImage)
-                                .resizable()
-                                .scaledToFill()
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            Color.clear
+                                .overlay {
+                                    Image(uiImage: uiImage)
+                                        .resizable()
+                                        .scaledToFill()
+                                }
                                 .clipped()
                         } else {
                             Image(systemName: "airplane")
@@ -112,6 +114,7 @@ struct TripDetailView: View {
                         .padding(.bottom, 16)
                     }
                     .frame(height: 248)
+                    .clipped()
 
                     // Balance headline
                     VStack(alignment: .leading, spacing: 6) {

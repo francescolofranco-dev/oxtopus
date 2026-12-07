@@ -488,6 +488,8 @@ struct OxtopusRootView: View {
                 onSwitchIdentity: { memberId in
                     viewModel.switchGroupIdentity(groupId: selectedDetail.summary.id, memberId: memberId)
                 },
+                onSettleWholeTrip: { viewModel.settleWholeTrip(groupId: selectedDetail.summary.id) },
+                onReopenTrip: { viewModel.reopenTrip(groupId: selectedDetail.summary.id) },
                 onLeaveTrip: {
                     viewModel.leaveGroup(groupId: selectedDetail.summary.id)
                     showTripSettings = false

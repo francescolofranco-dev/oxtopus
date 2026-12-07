@@ -95,6 +95,8 @@ fun TripSettingsScreen(
     onClickMember: (Member) -> Unit,
     onToggleSimplifyDebts: (Boolean) -> Unit,
     onSwitchIdentity: (Long) -> Unit,
+    onSettleWholeTrip: () -> Unit,
+    onReopenTrip: () -> Unit,
     onLeaveTrip: () -> Unit,
     onDeleteTrip: () -> Unit,
     modifier: Modifier = Modifier
@@ -166,6 +168,7 @@ fun TripSettingsScreen(
 
     var showLearnMoreDialog by remember { mutableStateOf(false) }
     var showSwitchIdentityDialog by remember { mutableStateOf(false) }
+    var showSettleWholeTripDialog by remember { mutableStateOf(false) }
     var showLeaveConfirmDialog by remember { mutableStateOf(false) }
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
     var blockedNotice by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -632,6 +635,118 @@ fun TripSettingsScreen(
             }
         }
 
+        val canReopen = trip.isSettled && trip.isManuallySettled && (trip.members.size <= 1 || trip.expenseCount == 0)
+        when {
+            !trip.isSettled -> {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showSettleWholeTripDialog = true }
+                        .padding(horizontal = 18.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Box(
+                        modifier = Modifier.width(40.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        Icon(
+                            imageVector = ShareMigoIcons.Check,
+                            contentDescription = null,
+                            tint = c.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Settle whole trip",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = c.primary
+                        )
+                        Text(
+                            text = if (detail.suggestedTransfers.isEmpty()) {
+                                "Mark this trip as settled once all payments are sorted out"
+                            } else {
+                                "Mark all ${detail.suggestedTransfers.size} remaining ${if (detail.suggestedTransfers.size == 1) "payment" else "payments"} as settled outside Oxtopus"
+                            },
+                            fontSize = 13.sp,
+                            color = c.muted
+                        )
+                    }
+                }
+            }
+            canReopen -> {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onReopenTrip)
+                        .padding(horizontal = 18.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Box(
+                        modifier = Modifier.width(40.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        Icon(
+                            imageVector = ShareMigoIcons.Transfer,
+                            contentDescription = null,
+                            tint = c.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Reopen trip",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = c.primary
+                        )
+                        Text(
+                            text = "Move this trip back to Open trips",
+                            fontSize = 13.sp,
+                            color = c.muted
+                        )
+                    }
+                }
+            }
+            else -> {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Box(
+                        modifier = Modifier.width(40.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        Icon(
+                            imageVector = ShareMigoIcons.Check,
+                            contentDescription = null,
+                            tint = c.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Trip settled",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = c.ink
+                        )
+                        Text(
+                            text = "All balances in this trip are settled",
+                            fontSize = 13.sp,
+                            color = c.muted
+                        )
+                    }
+                }
+            }
+        }
+
         SettingsActionRow(
             icon = ShareMigoIcons.LogOut,
             iconTint = c.debt,
@@ -738,6 +853,41 @@ fun TripSettingsScreen(
             confirmButton = {
                 TextButton(onClick = { showSwitchIdentityDialog = false }) {
                     Text("Close", color = c.primary)
+                }
+            }
+        )
+    }
+
+    if (showSettleWholeTripDialog) {
+        AlertDialog(
+            onDismissRequest = { showSettleWholeTripDialog = false },
+            containerColor = c.card,
+            title = {
+                Text(
+                    text = "Settle whole trip?",
+                    color = c.ink,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = "This will mark all remaining balances in ${trip.name} as settled outside Oxtopus.",
+                    color = c.muted
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showSettleWholeTripDialog = false
+                        onSettleWholeTrip()
+                    }
+                ) {
+                    Text("Confirm", color = c.primary, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSettleWholeTripDialog = false }) {
+                    Text("Cancel", color = c.primary)
                 }
             }
         )

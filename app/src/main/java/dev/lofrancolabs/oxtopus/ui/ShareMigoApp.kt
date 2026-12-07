@@ -295,6 +295,12 @@ fun ShareMigoApp(
                             onSwitchIdentity = { memberId ->
                                 viewModel.switchGroupIdentity(selectedDetail.summary.id, memberId)
                             },
+                            onSettleWholeTrip = {
+                                viewModel.settleWholeTrip(selectedDetail.summary.id)
+                            },
+                            onReopenTrip = {
+                                viewModel.reopenTrip(selectedDetail.summary.id)
+                            },
                             onLeaveTrip = {
                                 viewModel.leaveGroup(selectedDetail.summary.id)
                                 showTripSettings = false

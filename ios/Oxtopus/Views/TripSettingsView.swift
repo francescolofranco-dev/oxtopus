@@ -12,6 +12,8 @@ struct TripSettingsView: View {
     let onClickMember: (Member) -> Void
     let onToggleSimplifyDebts: (Bool) -> Void
     let onSwitchIdentity: (Int64) -> Void
+    let onSettleWholeTrip: () -> Void
+    let onReopenTrip: () -> Void
     let onLeaveTrip: () -> Void
     let onDeleteTrip: () -> Void
 
@@ -26,6 +28,7 @@ struct TripSettingsView: View {
 
     @State private var showLearnMore = false
     @State private var showSwitchIdentity = false
+    @State private var showSettleWholeTripConfirm = false
     @State private var showLeaveConfirm = false
     @State private var showDeleteConfirm = false
     @State private var blockedTitle: String?
@@ -39,6 +42,8 @@ struct TripSettingsView: View {
         onClickMember: @escaping (Member) -> Void,
         onToggleSimplifyDebts: @escaping (Bool) -> Void,
         onSwitchIdentity: @escaping (Int64) -> Void,
+        onSettleWholeTrip: @escaping () -> Void,
+        onReopenTrip: @escaping () -> Void,
         onLeaveTrip: @escaping () -> Void,
         onDeleteTrip: @escaping () -> Void
     ) {
@@ -49,6 +54,8 @@ struct TripSettingsView: View {
         self.onClickMember = onClickMember
         self.onToggleSimplifyDebts = onToggleSimplifyDebts
         self.onSwitchIdentity = onSwitchIdentity
+        self.onSettleWholeTrip = onSettleWholeTrip
+        self.onReopenTrip = onReopenTrip
         self.onLeaveTrip = onLeaveTrip
         self.onDeleteTrip = onDeleteTrip
         _tripName = State(initialValue: detail.summary.name)
@@ -353,6 +360,73 @@ struct TripSettingsView: View {
                     .buttonStyle(.plain)
                 }
 
+                let canReopen = trip.isSettled && trip.isManuallySettled && (trip.members.count <= 1 || trip.expenseCount == 0)
+                if !trip.isSettled {
+                    Button {
+                        showSettleWholeTripConfirm = true
+                    } label: {
+                        HStack(spacing: 14) {
+                            Image(systemName: "checkmark.circle")
+                                .font(.system(size: 18))
+                                .foregroundStyle(c.primary)
+                                .frame(width: 40, alignment: .leading)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Settle whole trip")
+                                    .font(.system(size: 16, weight: .medium))
+                                    .foregroundStyle(c.primary)
+                                Text(detail.suggestedTransfers.isEmpty
+                                    ? "Mark this trip as settled once all payments are sorted out"
+                                    : "Mark all \(detail.suggestedTransfers.count) remaining \(detail.suggestedTransfers.count == 1 ? "payment" : "payments") as settled outside Oxtopus")
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(c.muted)
+                            }
+                            Spacer()
+                        }
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 10)
+                    }
+                    .buttonStyle(.plain)
+                } else if canReopen {
+                    Button(action: onReopenTrip) {
+                        HStack(spacing: 14) {
+                            Image(systemName: "arrow.uturn.backward.circle")
+                                .font(.system(size: 18))
+                                .foregroundStyle(c.primary)
+                                .frame(width: 40, alignment: .leading)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Reopen trip")
+                                    .font(.system(size: 16, weight: .medium))
+                                    .foregroundStyle(c.primary)
+                                Text("Move this trip back to Open trips")
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(c.muted)
+                            }
+                            Spacer()
+                        }
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 10)
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    HStack(spacing: 14) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 18))
+                            .foregroundStyle(c.primary)
+                            .frame(width: 40, alignment: .leading)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Trip settled")
+                                .font(.system(size: 16, weight: .medium))
+                                .foregroundStyle(c.ink)
+                            Text("All balances in this trip are settled")
+                                .font(.system(size: 13))
+                                .foregroundStyle(c.muted)
+                        }
+                        Spacer()
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 10)
+                }
+
                 actionRow(icon: "rectangle.portrait.and.arrow.right", tint: c.debt, label: "Leave trip") {
                     switch TripAdminRules.checkCanLeaveTrip(detail: detail) {
                     case .allowed: showLeaveConfirm = true
@@ -386,6 +460,12 @@ struct TripSettingsView: View {
                 }
             }
             Button("Cancel", role: .cancel) {}
+        }
+        .alert("Settle whole trip?", isPresented: $showSettleWholeTripConfirm) {
+            Button("Confirm", action: onSettleWholeTrip)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This will mark all remaining balances in \(trip.name) as settled outside Oxtopus.")
         }
         .alert("Leave trip?", isPresented: $showLeaveConfirm) {
             Button("Leave", role: .destructive, action: onLeaveTrip)
