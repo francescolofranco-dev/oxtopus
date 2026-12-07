@@ -123,6 +123,7 @@ class InviteLinkCodecTest {
 
         val token = InviteLinkCodec.encodeToToken(payload)
         assertTrue(InviteLinkCodec.decodeFromAnyText("https://lofrancolabs.dev/o?$token") is InviteDecodeResult.Success)
+        assertTrue(InviteLinkCodec.decodeFromAnyText("https://lofrancolabs.dev/o/?$token") is InviteDecodeResult.Success)
         assertTrue(InviteLinkCodec.decodeFromAnyText("https://lofrancolabs.dev/oxtopus/join?d=$token") is InviteDecodeResult.Success)
         assertTrue(InviteLinkCodec.decodeFromAnyText("oxtopus://join?d=$token") is InviteDecodeResult.Success)
         assertTrue(InviteLinkCodec.decodeFromAnyText("d=$token") is InviteDecodeResult.Success)

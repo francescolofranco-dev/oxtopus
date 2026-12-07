@@ -35,6 +35,10 @@ targets:
           - "Oxtopus.entitlements"
     entitlements:
       path: Oxtopus/Oxtopus.entitlements
+      properties:
+        aps-environment: development
+        com.apple.developer.associated-domains:
+          - applinks:lofrancolabs.dev
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.lofrancolabs.oxtopus

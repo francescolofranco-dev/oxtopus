@@ -75,7 +75,7 @@ object InviteLinkCodec {
     private val secureRandom = SecureRandom()
 
     private val SHORT_LINK_REGEX = Regex(
-        """https?://lofrancolabs\.dev/o\?(?:[^\s]*&)?(?:d=)?([A-Za-z0-9_-]{12,})"""
+        """https?://lofrancolabs\.dev/o/?\?(?:[^\s]*&)?(?:d=)?([A-Za-z0-9_-]{12,})"""
     )
     private val LEGACY_LINK_REGEX = Regex(
         """(?:oxtopus://join|https?://lofrancolabs\.dev/oxtopus/join|sharemigo://join|https?://sharemigo\.app/join)\?[^\s]*\bd=([A-Za-z0-9_-]+)"""

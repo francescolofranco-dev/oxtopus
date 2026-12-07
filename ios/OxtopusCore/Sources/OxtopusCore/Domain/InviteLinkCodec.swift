@@ -168,7 +168,7 @@ public enum InviteLinkCodec {
 
     private static func extractToken(_ input: String) -> String? {
         let patterns = [
-            #"https?://lofrancolabs\.dev/o\?(?:[^\s]*&)?(?:d=)?([A-Za-z0-9_-]{12,})"#,
+            #"https?://lofrancolabs\.dev/o/?\?(?:[^\s]*&)?(?:d=)?([A-Za-z0-9_-]{12,})"#,
             #"(?:oxtopus://join|https?://lofrancolabs\.dev/oxtopus/join|sharemigo://join|https?://sharemigo\.app/join)\?[^\s]*\bd=([A-Za-z0-9_-]+)"#,
             #"(?:^|[?&])d=([A-Za-z0-9_-]+)"#
         ]

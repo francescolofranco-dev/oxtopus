@@ -18,6 +18,30 @@ object OxtopusNotificationHelper {
 
     const val CHANNEL_ID_TRIP_ACTIVITY = "oxtopus_trip_activity"
     const val EXTRA_TRIP_SHARE_TOKEN = "extra_trip_share_token"
+    private const val PREFS_NAME = "oxtopus_notifications"
+    private const val KEY_INITIAL_PERMISSION_REQUESTED = "initial_permission_requested"
+
+    fun shouldRequestInitialPermission(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (prefs.getBoolean(KEY_INITIAL_PERMISSION_REQUESTED, false)) return false
+        if (ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+        ) {
+            markInitialPermissionRequested(context)
+            return false
+        }
+        return true
+    }
+
+    fun markInitialPermissionRequested(context: Context) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_INITIAL_PERMISSION_REQUESTED, true)
+            .apply()
+    }
 
     fun ensureNotificationChannel(context: Context) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return

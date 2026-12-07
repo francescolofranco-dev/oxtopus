@@ -107,6 +107,7 @@ final class InviteLinkCodecTests: XCTestCase {
 
         let token = InviteLinkCodec.encodeToToken(payload)
         XCTAssertEqual(InviteLinkCodec.decodeFromAnyText("https://lofrancolabs.dev/o?\(token)"), .success(payload))
+        XCTAssertEqual(InviteLinkCodec.decodeFromAnyText("https://lofrancolabs.dev/o/?\(token)"), .success(payload))
         XCTAssertEqual(InviteLinkCodec.decodeFromAnyText("https://lofrancolabs.dev/oxtopus/join?d=\(token)"), .success(payload))
         XCTAssertEqual(InviteLinkCodec.decodeFromAnyText("oxtopus://join?d=\(token)"), .success(payload))
         XCTAssertEqual(InviteLinkCodec.decodeFromAnyText("d=\(token)"), .success(payload))

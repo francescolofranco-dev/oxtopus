@@ -1,5 +1,7 @@
 import OxtopusCore
 import SwiftUI
+import UIKit
+import UserNotifications
 
 struct OxtopusRootView: View {
     @Environment(\.colorScheme) private var systemColorScheme
@@ -25,10 +27,15 @@ struct OxtopusRootView: View {
     @State private var selectedActivityDetail: ActivityItemUiModel?
     @State private var shareTripPayload: SharedTripPayload?
 
-    @State private var showJoinTripSheet = false
-    @State private var joinInitialPayload: SharedTripPayload?
-    @State private var joinInitialError: String?
+    @State private var joinSheetRequest: JoinSheetRequest?
     @State private var didApplyScreenshotRoute = false
+
+    private struct JoinSheetRequest: Identifiable {
+        let id = UUID()
+        let payload: SharedTripPayload?
+        let error: String?
+    }
+    @State private var didCheckInitialNotificationPermission = false
 
     struct ProfileTarget: Identifiable {
         let id = UUID()
@@ -253,35 +260,7 @@ struct OxtopusRootView: View {
                         onDismiss: { shareTripPayload = nil },
                         onPreviewJoinFlow: { previewPayload in
                             shareTripPayload = nil
-                            joinInitialPayload = previewPayload
-                            joinInitialError = nil
-                            showJoinTripSheet = true
-                        }
-                    )
-                }
-                .sheet(isPresented: $showJoinTripSheet) {
-                    JoinTripLinkSheet(
-                        initialPayload: joinInitialPayload,
-                        defaultUserName: uiState.preferences.userName,
-                        initialError: joinInitialError,
-                        onDismiss: {
-                            showJoinTripSheet = false
-                            joinInitialPayload = nil
-                            joinInitialError = nil
-                        },
-                        onJoinTrip: { payload, claimedSyncKey, newName, newColor in
-                            viewModel.joinSharedTrip(
-                                payload: payload,
-                                claimedMemberSyncKey: claimedSyncKey,
-                                newMemberName: newName,
-                                newMemberColor: newColor
-                            ) { joinedId in
-                                showJoinTripSheet = false
-                                joinInitialPayload = nil
-                                joinInitialError = nil
-                                selectedTripId = joinedId
-                                currentTab = .home
-                            }
+                            joinSheetRequest = JoinSheetRequest(payload: previewPayload, error: nil)
                         }
                     )
                 }
@@ -313,7 +292,29 @@ struct OxtopusRootView: View {
         }
         .environment(\.oxtopusColors, colors)
         .preferredColorScheme(preferredColorScheme)
-        .onChange(of: incomingInviteURI) { _, uri in
+        .sheet(item: $joinSheetRequest) { request in
+            JoinTripLinkSheet(
+                initialPayload: request.payload,
+                defaultUserName: uiState.preferences.userName,
+                initialError: request.error,
+                onDismiss: {
+                    joinSheetRequest = nil
+                },
+                onJoinTrip: { payload, claimedSyncKey, newName, newColor in
+                    viewModel.joinSharedTrip(
+                        payload: payload,
+                        claimedMemberSyncKey: claimedSyncKey,
+                        newMemberName: newName,
+                        newMemberColor: newColor
+                    ) { joinedId in
+                        joinSheetRequest = nil
+                        selectedTripId = joinedId
+                        currentTab = .home
+                    }
+                }
+            )
+        }
+        .onChange(of: incomingInviteURI, initial: true) { _, uri in
             handleIncomingInvite(uri)
         }
         .onChange(of: incomingTripShareToken) { _, token in
@@ -323,11 +324,43 @@ struct OxtopusRootView: View {
             if loaded {
                 handleIncomingInvite(incomingInviteURI)
                 handleIncomingTripToken(incomingTripShareToken)
-                Task { await applyScreenshotRouteIfNeeded() }
+                Task {
+                    await applyScreenshotRouteIfNeeded()
+                    await requestInitialNotificationPermissionIfNeeded()
+                }
             }
         }
         .task {
             await applyScreenshotRouteIfNeeded()
+            await requestInitialNotificationPermissionIfNeeded()
+        }
+    }
+
+    @MainActor
+    private func requestInitialNotificationPermissionIfNeeded() async {
+        guard !didCheckInitialNotificationPermission, viewModel.uiState.isLoaded else { return }
+        #if DEBUG
+        guard ScreenshotDemoConfig.fromProcessArguments() == nil else { return }
+        #endif
+        didCheckInitialNotificationPermission = true
+
+        let center = UNUserNotificationCenter.current()
+        let settings = await center.notificationSettings()
+        switch settings.authorizationStatus {
+        case .notDetermined:
+            let granted = (try? await center.requestAuthorization(options: [.alert, .badge, .sound])) ?? false
+            if granted {
+                UIApplication.shared.registerForRemoteNotifications()
+            }
+            viewModel.updatePushNotificationsEnabled(granted)
+        case .authorized, .provisional, .ephemeral:
+            if viewModel.uiState.preferences.pushNotificationsEnabled {
+                UIApplication.shared.registerForRemoteNotifications()
+            }
+        case .denied:
+            break
+        @unknown default:
+            break
         }
     }
 
@@ -495,9 +528,7 @@ struct OxtopusRootView: View {
                             },
                             onNewTrip: { showCreateTripSheet = true },
                             onJoinByLink: {
-                                joinInitialPayload = nil
-                                joinInitialError = nil
-                                showJoinTripSheet = true
+                                joinSheetRequest = JoinSheetRequest(payload: nil, error: nil)
                             }
                         )
                     }
@@ -532,17 +563,24 @@ struct OxtopusRootView: View {
     }
 
     private func handleIncomingInvite(_ uri: String?) {
-        guard viewModel.uiState.isLoaded, let uri, !uri.isEmpty else { return }
+        guard viewModel.uiState.isLoaded,
+              viewModel.uiState.currentUser != nil,
+              let uri, !uri.isEmpty else { return }
+        let payload: SharedTripPayload?
+        let error: String?
         switch InviteLinkCodec.decodeFromAnyText(uri) {
-        case .success(let payload):
-            joinInitialPayload = payload
-            joinInitialError = nil
+        case .success(let decoded):
+            payload = decoded
+            error = nil
         case .error(let msg):
-            joinInitialPayload = nil
-            joinInitialError = msg
+            payload = nil
+            error = msg
         }
-        showJoinTripSheet = true
         incomingInviteURI = nil
+        Task { @MainActor in
+            await Task.yield()
+            joinSheetRequest = JoinSheetRequest(payload: payload, error: error)
+        }
     }
 
     private func handleIncomingTripToken(_ token: String?) {

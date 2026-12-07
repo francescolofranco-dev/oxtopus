@@ -1,6 +1,8 @@
 package dev.lofrancolabs.oxtopus.ui
 
+import android.Manifest
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -48,6 +50,7 @@ import dev.lofrancolabs.oxtopus.model.ActivityItemUiModel
 import dev.lofrancolabs.oxtopus.model.MainTab
 import dev.lofrancolabs.oxtopus.model.Member
 import dev.lofrancolabs.oxtopus.model.SuggestedTransfer
+import dev.lofrancolabs.oxtopus.notifications.OxtopusNotificationHelper
 import dev.lofrancolabs.oxtopus.ui.components.BottomNavBar
 import dev.lofrancolabs.oxtopus.ui.components.TopBrandBar
 import dev.lofrancolabs.oxtopus.ui.dialogs.CreateEditGroupDialog
@@ -138,6 +141,22 @@ fun ShareMigoApp(
         ) { uri ->
             if (uri != null) {
                 pendingSelfPhotoCropUri = uri
+            }
+        }
+
+        val notificationPermissionLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.RequestPermission()
+        ) { granted ->
+            viewModel.updatePushNotificationsEnabled(granted)
+        }
+
+        LaunchedEffect(uiState.isLoaded) {
+            if (uiState.isLoaded &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                OxtopusNotificationHelper.shouldRequestInitialPermission(context)
+            ) {
+                OxtopusNotificationHelper.markInitialPermissionRequested(context)
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
 
