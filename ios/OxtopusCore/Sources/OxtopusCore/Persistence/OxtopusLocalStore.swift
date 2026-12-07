@@ -423,6 +423,10 @@ public actor OxtopusLocalStore {
         newMemberName: String?,
         newMemberColor: GroupThemeColor
     ) -> Int64 {
+        if let existingGroup = getGroupRecord(shareToken: payload.shareToken) {
+            return existingGroup.id
+        }
+
         var memberIdsBySyncKey: [String: Int64] = [:]
         for sharedMember in payload.members {
             if let idx = snapshot.members.firstIndex(where: { $0.syncKey == sharedMember.syncKey }) {
@@ -471,8 +475,7 @@ public actor OxtopusLocalStore {
             }
         }
 
-        let existingGroup = getGroupRecord(shareToken: payload.shareToken)
-        let groupIdentityId = chosenIdentityId ?? existingGroup?.identityMemberId ?? currentUser?.id
+        let groupIdentityId = chosenIdentityId ?? currentUser?.id
         let resolvedTripName = payload.groupName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? "Shared trip"
             : payload.groupName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -484,29 +487,25 @@ public actor OxtopusLocalStore {
         }
 
         let now = Self.nowEpochMs()
-        let localGroupId = existingGroup?.id ?? allocateGroupId()
+        let localGroupId = allocateGroupId()
         let groupRecord = ExpenseGroupRecord(
             id: localGroupId,
             name: resolvedTripName,
             iconKey: TripIconResolver.resolveFromName(resolvedTripName).rawValue,
             colorKey: GroupThemeColor.mint.rawValue,
-            createdAtEpochMs: existingGroup?.createdAtEpochMs ?? now,
+            createdAtEpochMs: now,
             shareToken: payload.shareToken,
             identityMemberId: groupIdentityId,
             currencyCode: resolvedCurrency,
             simplifyDebts: payload.simplifyDebts,
-            customPhotoPath: existingGroup?.customPhotoPath,
-            coverPhotoStoragePath: existingGroup?.coverPhotoStoragePath,
-            isManuallySettled: existingGroup?.isManuallySettled ?? false,
+            customPhotoPath: nil,
+            coverPhotoStoragePath: nil,
+            isManuallySettled: false,
             updatedAtEpochMs: now,
             memberIds: allGroupMemberIds
         )
 
-        if let idx = snapshot.groups.firstIndex(where: { $0.id == localGroupId }) {
-            snapshot.groups[idx] = groupRecord
-        } else {
-            snapshot.groups.append(groupRecord)
-        }
+        snapshot.groups.append(groupRecord)
 
         for sharedExpense in payload.expenses {
             guard let payerId = memberIdsBySyncKey[sharedExpense.paidByMemberSyncKey] else { continue }

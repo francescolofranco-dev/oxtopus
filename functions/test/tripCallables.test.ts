@@ -1,0 +1,195 @@
+import { describe, expect, it } from "vitest";
+import {
+  executeJoinTripTransaction,
+  JoinTripTransactionStore,
+} from "../src/callables/tripCallables";
+import { MemberDoc, TripDoc } from "../src/types";
+
+function createInMemoryStore(initialTrip: TripDoc | null, initialMembers: MemberDoc[] = []) {
+  let trip: TripDoc | null = initialTrip ? { ...initialTrip, memberUids: [...initialTrip.memberUids] } : null;
+  const members = new Map<string, Partial<MemberDoc>>(
+    initialMembers.map((m) => [m.syncKey, { ...m }])
+  );
+  let tripUpdates = 0;
+
+  const store: JoinTripTransactionStore = {
+    async getTrip() {
+      return trip;
+    },
+    async findClaimedMemberByUid(uid: string) {
+      for (const member of members.values()) {
+        if (member.claimedByUid === uid) {
+          return member;
+        }
+      }
+      return null;
+    },
+    async getMemberBySyncKey(syncKey: string) {
+      return members.get(syncKey) ?? null;
+    },
+    setMember(syncKey: string, data: Partial<MemberDoc>) {
+      const existing = members.get(syncKey) ?? {};
+      members.set(syncKey, { ...existing, ...data });
+    },
+    updateTrip(data: Partial<TripDoc>) {
+      tripUpdates += 1;
+      if (trip) {
+        trip = { ...trip, ...data };
+      }
+    },
+  };
+
+  return {
+    store,
+    getTrip: () => trip,
+    getMembers: () => Array.from(members.values()),
+    getTripUpdates: () => tripUpdates,
+  };
+}
+
+function makeBaseTrip(memberUids: string[] = ["creator-uid"]): TripDoc {
+  return {
+    shareToken: "trip-share-token-123",
+    name: "Rome Weekend",
+    iconKey: "PLANE",
+    colorKey: "MINT",
+    currencyCode: "EUR",
+    simplifyDebts: true,
+    isManuallySettled: false,
+    createdAtEpochMs: 1_700_000_000_000,
+    updatedAtEpochMs: 1_700_000_000_000,
+    memberUids,
+  };
+}
+
+describe("executeJoinTripTransaction", () => {
+  it("creates member doc, adds uid, and sets shouldNotify=true on first-time join", async () => {
+    const mem = createInMemoryStore(makeBaseTrip(["creator-uid"]), [
+      { syncKey: "m-creator", name: "Alex", avatarColorKey: "SAND", claimedByUid: "creator-uid" },
+    ]);
+
+    const result = await executeJoinTripTransaction(
+      mem.store,
+      {
+        uid: "elena-uid",
+        shareToken: "trip-share-token-123",
+        claimedMemberSyncKey: null,
+        newMemberName: "Elena",
+        newMemberColor: "MINT",
+        newMemberSyncKey: "m-elena-1",
+      },
+      1_700_000_010_000
+    );
+
+    expect(result.shouldNotify).toBe(true);
+    expect(result.joinedMemberName).toBe("Elena");
+    expect(result.updatedMemberUids).toEqual(["creator-uid", "elena-uid"]);
+    expect(mem.getMembers()).toHaveLength(2);
+    expect(mem.getMembers().find((m) => m.syncKey === "m-elena-1")?.claimedByUid).toBe("elena-uid");
+    expect(mem.getTripUpdates()).toBe(1);
+  });
+
+  it("does not create a second member doc or update tripRef when already joined with claimedByUid", async () => {
+    const mem = createInMemoryStore(makeBaseTrip(["creator-uid", "elena-uid"]), [
+      { syncKey: "m-creator", name: "Alex", avatarColorKey: "SAND", claimedByUid: "creator-uid" },
+      { syncKey: "m-elena-1", name: "Elena", avatarColorKey: "MINT", claimedByUid: "elena-uid" },
+    ]);
+
+    const result = await executeJoinTripTransaction(
+      mem.store,
+      {
+        uid: "elena-uid",
+        shareToken: "trip-share-token-123",
+        claimedMemberSyncKey: null,
+        newMemberName: "Elena",
+        newMemberColor: "MINT",
+        newMemberSyncKey: "m-elena-2",
+      },
+      1_700_000_020_000
+    );
+
+    expect(result.shouldNotify).toBe(false);
+    expect(result.joinedMemberName).toBe("Elena");
+    expect(result.updatedMemberUids).toEqual(["creator-uid", "elena-uid"]);
+    expect(mem.getMembers()).toHaveLength(2);
+    expect(mem.getMembers().find((m) => m.syncKey === "m-elena-2")).toBeUndefined();
+    expect(mem.getTripUpdates()).toBe(0);
+  });
+
+  it("does not claim a second member doc when uid already owns a member doc", async () => {
+    const mem = createInMemoryStore(makeBaseTrip(["creator-uid", "elena-uid"]), [
+      { syncKey: "m-creator", name: "Alex", avatarColorKey: "SAND", claimedByUid: "creator-uid" },
+      { syncKey: "m-elena-1", name: "Elena", avatarColorKey: "MINT", claimedByUid: "elena-uid" },
+      { syncKey: "m-unclaimed", name: "Marco", avatarColorKey: "CORAL" },
+    ]);
+
+    const result = await executeJoinTripTransaction(
+      mem.store,
+      {
+        uid: "elena-uid",
+        shareToken: "trip-share-token-123",
+        claimedMemberSyncKey: "m-unclaimed",
+        newMemberName: null,
+        newMemberColor: "MINT",
+        newMemberSyncKey: null,
+      },
+      1_700_000_030_000
+    );
+
+    expect(result.shouldNotify).toBe(false);
+    expect(result.joinedMemberName).toBe("Elena");
+    expect(mem.getMembers().find((m) => m.syncKey === "m-unclaimed")?.claimedByUid).toBeUndefined();
+    expect(mem.getTripUpdates()).toBe(0);
+  });
+
+  it("re-adds uid and reuses existing member doc when re-joining after leaving", async () => {
+    const mem = createInMemoryStore(makeBaseTrip(["creator-uid"]), [
+      { syncKey: "m-creator", name: "Alex", avatarColorKey: "SAND", claimedByUid: "creator-uid" },
+      { syncKey: "m-elena-1", name: "Elena", avatarColorKey: "MINT", claimedByUid: "elena-uid" },
+    ]);
+
+    const result = await executeJoinTripTransaction(
+      mem.store,
+      {
+        uid: "elena-uid",
+        shareToken: "trip-share-token-123",
+        claimedMemberSyncKey: null,
+        newMemberName: "Elena New",
+        newMemberColor: "CORAL",
+        newMemberSyncKey: "m-elena-2",
+      },
+      1_700_000_040_000
+    );
+
+    expect(result.shouldNotify).toBe(true);
+    expect(result.joinedMemberName).toBe("Elena");
+    expect(result.updatedMemberUids).toEqual(["creator-uid", "elena-uid"]);
+    expect(mem.getMembers()).toHaveLength(2);
+    expect(mem.getMembers().find((m) => m.syncKey === "m-elena-2")).toBeUndefined();
+    expect(mem.getTripUpdates()).toBe(1);
+  });
+
+  it("does not create a duplicate member doc when uid is already in memberUids without a claimed doc", async () => {
+    const mem = createInMemoryStore(makeBaseTrip(["creator-uid", "elena-uid"]), [
+      { syncKey: "m-creator", name: "Alex", avatarColorKey: "SAND", claimedByUid: "creator-uid" },
+    ]);
+
+    const result = await executeJoinTripTransaction(
+      mem.store,
+      {
+        uid: "elena-uid",
+        shareToken: "trip-share-token-123",
+        claimedMemberSyncKey: null,
+        newMemberName: "Elena",
+        newMemberColor: "MINT",
+        newMemberSyncKey: "m-elena-2",
+      },
+      1_700_000_050_000
+    );
+
+    expect(result.shouldNotify).toBe(false);
+    expect(mem.getMembers()).toHaveLength(1);
+    expect(mem.getMembers().find((m) => m.syncKey === "m-elena-2")).toBeUndefined();
+    expect(mem.getTripUpdates()).toBe(0);
+  });
+});

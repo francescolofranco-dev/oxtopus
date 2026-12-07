@@ -40,6 +40,7 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val repository: ShareMigoRepository
     private val syncCoordinator: TripSyncCoordinator
+    private val joiningShareTokens = mutableSetOf<String>()
 
     init {
         val db = ShareMigoDatabase.getInstance(application)
@@ -570,21 +571,31 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
         newMemberColor: GroupThemeColor,
         onJoined: (Long) -> Unit
     ) {
+        if (!joiningShareTokens.add(payload.shareToken)) return
         viewModelScope.launch {
-            val groupId = repository.importOrMergeSharedTrip(
-                payload = payload,
-                claimedMemberSyncKey = claimedMemberSyncKey,
-                newMemberName = newMemberName,
-                newMemberColor = newMemberColor
-            )
-            syncCoordinator.onJoinedViaLink(
-                groupId = groupId,
-                shareToken = payload.shareToken,
-                claimedMemberSyncKey = claimedMemberSyncKey,
-                newMemberName = newMemberName,
-                newMemberColor = newMemberColor
-            )
-            onJoined(groupId)
+            try {
+                val existingGroup = repository.getGroupByShareToken(payload.shareToken)
+                if (existingGroup != null) {
+                    onJoined(existingGroup.id)
+                    return@launch
+                }
+                val groupId = repository.importOrMergeSharedTrip(
+                    payload = payload,
+                    claimedMemberSyncKey = claimedMemberSyncKey,
+                    newMemberName = newMemberName,
+                    newMemberColor = newMemberColor
+                )
+                syncCoordinator.onJoinedViaLink(
+                    groupId = groupId,
+                    shareToken = payload.shareToken,
+                    claimedMemberSyncKey = claimedMemberSyncKey,
+                    newMemberName = newMemberName,
+                    newMemberColor = newMemberColor
+                )
+                onJoined(groupId)
+            } finally {
+                joiningShareTokens.remove(payload.shareToken)
+            }
         }
     }
 }

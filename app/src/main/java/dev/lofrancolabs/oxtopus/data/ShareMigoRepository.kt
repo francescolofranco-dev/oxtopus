@@ -78,6 +78,11 @@ class ShareMigoRepository(
         newMemberName: String?,
         newMemberColor: GroupThemeColor
     ): Long = database.withTransaction {
+        val existingGroup = dao.getGroupByShareToken(payload.shareToken)
+        if (existingGroup != null) {
+            return@withTransaction existingGroup.id
+        }
+
         val memberIdsBySyncKey = linkedMapOf<String, Long>()
         for (sharedMember in payload.members) {
             val existingMember = dao.getMemberBySyncKey(sharedMember.syncKey)
@@ -125,23 +130,22 @@ class ShareMigoRepository(
             }
         }
 
-        val existingGroup = dao.getGroupByShareToken(payload.shareToken)
-        val groupIdentityId = chosenIdentityId ?: existingGroup?.identityMemberId ?: currentUser?.id
+        val groupIdentityId = chosenIdentityId ?: currentUser?.id
         val resolvedTripName = payload.groupName.trim().ifEmpty { "Shared trip" }
         val resolvedCurrency = CurrencyOption.fromCode(payload.currencyCode).code
 
         val groupEntity = ExpenseGroupEntity(
-            id = existingGroup?.id ?: 0L,
+            id = 0L,
             name = resolvedTripName,
             iconKey = TripIconResolver.resolveFromName(resolvedTripName).name,
             colorKey = GroupThemeColor.MINT.name,
-            createdAtEpochMs = existingGroup?.createdAtEpochMs ?: System.currentTimeMillis(),
+            createdAtEpochMs = System.currentTimeMillis(),
             shareToken = payload.shareToken,
             identityMemberId = groupIdentityId,
             currencyCode = resolvedCurrency,
             simplifyDebts = payload.simplifyDebts,
-            customPhotoPath = existingGroup?.customPhotoPath,
-            isManuallySettled = existingGroup?.isManuallySettled ?: false
+            customPhotoPath = null,
+            isManuallySettled = false
         )
 
         val allGroupMemberIds = buildList {

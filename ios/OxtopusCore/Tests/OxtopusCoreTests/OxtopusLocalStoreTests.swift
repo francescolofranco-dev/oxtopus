@@ -133,4 +133,60 @@ final class OxtopusLocalStoreTests: XCTestCase {
         XCTAssertEqual(state.groupDetails[groupId]?.activities.count, 0)
         XCTAssertEqual(state.groupDetails[groupId]?.summary.currentUserBalanceCents, 0)
     }
+
+    func testImportSharedTripTwiceDoesNotDuplicateMember() async {
+        let store = OxtopusLocalStore(storageURL: nil)
+        await store.ensureSeeded()
+
+        let shareToken = InviteLinkCodec.generateSecureShareToken()
+        let firstPayload = SharedTripPayload(
+            shareToken: shareToken,
+            groupName: "Lisbon Trip",
+            iconKey: "PLANE",
+            colorKey: "MINT",
+            currencyCode: "EUR",
+            sharedByName: "Alex",
+            members: [
+                SharedMemberPayload(syncKey: "m-alex", name: "Alex", avatarColorKey: "SAND")
+            ],
+            expenses: []
+        )
+
+        let firstGroupId = await store.importOrMergeSharedTrip(
+            payload: firstPayload,
+            claimedMemberSyncKey: nil,
+            newMemberName: "Elena",
+            newMemberColor: .mint
+        )
+        var state = await store.buildUiState()
+        let initialMemberCount = state.groupDetails[firstGroupId]?.summary.members.count
+        let initialIdentityId = state.groupDetails[firstGroupId]?.summary.identityMemberId
+        XCTAssertEqual(initialMemberCount, 2)
+
+        // Second join attempt with same shareToken and newMemberName (e.g. second invite link)
+        let secondPayload = SharedTripPayload(
+            shareToken: shareToken,
+            groupName: "Lisbon Trip",
+            iconKey: "PLANE",
+            colorKey: "MINT",
+            currencyCode: "EUR",
+            sharedByName: "Marco",
+            members: [
+                SharedMemberPayload(syncKey: "m-alex", name: "Alex", avatarColorKey: "SAND"),
+                SharedMemberPayload(syncKey: "m-marco", name: "Marco", avatarColorKey: "CORAL")
+            ],
+            expenses: []
+        )
+
+        let secondGroupId = await store.importOrMergeSharedTrip(
+            payload: secondPayload,
+            claimedMemberSyncKey: nil,
+            newMemberName: "Elena",
+            newMemberColor: .mint
+        )
+        state = await store.buildUiState()
+        XCTAssertEqual(secondGroupId, firstGroupId)
+        XCTAssertEqual(state.groupDetails[firstGroupId]?.summary.members.count, initialMemberCount)
+        XCTAssertEqual(state.groupDetails[firstGroupId]?.summary.identityMemberId, initialIdentityId)
+    }
 }
