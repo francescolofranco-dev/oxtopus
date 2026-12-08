@@ -30,6 +30,7 @@ functions/.env.*
 ios/Oxtopus/GoogleService-Info.plist
 ios/Oxtopus.xcodeproj/
 ios/DerivedData/
+ios/.spm-cache/
 ios/OxtopusCore/.build/
 ios/.build/
 ios/ExportOptions.plist

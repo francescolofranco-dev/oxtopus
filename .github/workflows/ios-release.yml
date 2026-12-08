@@ -16,7 +16,7 @@ on:
 
 concurrency:
   group: ios-release
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 permissions:
   contents: write # push ios/<buildNumber> tag on TestFlight upload
@@ -36,6 +36,16 @@ jobs:
         run: |
           xcodebuild -version
           xcodebuild -showsdks
+          XCODE_VERSION=$(xcodebuild -version | head -n 1 | tr ' ' '_')
+          echo "XCODE_VERSION=${XCODE_VERSION}" >> "$GITHUB_ENV"
+
+      - name: Cache OxtopusCore SwiftPM build
+        uses: actions/cache@v4
+        with:
+          path: ios/OxtopusCore/.build
+          key: oxtopuscore-${{ runner.os }}-${{ env.XCODE_VERSION }}-${{ hashFiles('ios/OxtopusCore/Package.swift', 'ios/OxtopusCore/Package.resolved') }}
+          restore-keys: |
+            oxtopuscore-${{ runner.os }}-${{ env.XCODE_VERSION }}-
 
       - name: Run OxtopusCore unit tests
         run: |
@@ -44,9 +54,21 @@ jobs:
 
       - name: Install XcodeGen and generate Xcode project
         run: |
-          brew install xcodegen
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+          fi
           cd ios
           xcodegen generate
+
+      - name: Cache iOS SwiftPM packages and DerivedData
+        uses: actions/cache@v4
+        with:
+          path: |
+            ios/.spm-cache
+            ios/DerivedData
+          key: ios-spm-dd-${{ runner.os }}-${{ env.XCODE_VERSION }}-${{ hashFiles('ios/project.yml', 'ios/OxtopusCore/Package.swift') }}
+          restore-keys: |
+            ios-spm-dd-${{ runner.os }}-${{ env.XCODE_VERSION }}-
 
       - name: Restore GoogleService-Info.plist (if configured)
         env:
@@ -57,12 +79,17 @@ jobs:
           fi
 
       - name: Build for iOS Simulator (unsigned verification)
+        if: "!(env.HAS_SIGNING_SECRETS == 'true' && (github.event_name != 'workflow_dispatch' || inputs.upload_testflight == true))"
         run: |
           xcodebuild \
             -project ios/Oxtopus.xcodeproj \
             -scheme Oxtopus \
             -destination "generic/platform=iOS Simulator" \
             -configuration Debug \
+            -clonedSourcePackagesDirPath ios/.spm-cache \
+            -derivedDataPath ios/DerivedData \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=YES \
             CODE_SIGNING_ALLOWED=NO \
             build
 
@@ -124,6 +151,8 @@ jobs:
             -scheme Oxtopus \
             -configuration Release \
             -destination "generic/platform=iOS" \
+            -clonedSourcePackagesDirPath ios/.spm-cache \
+            -derivedDataPath ios/DerivedData \
             -archivePath "$RUNNER_TEMP/Oxtopus.xcarchive" \
             MARKETING_VERSION="$MARKETING_VER" \
             CURRENT_PROJECT_VERSION="$BUILD_NUM" \

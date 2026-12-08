@@ -57,6 +57,7 @@ targets:
           PROVISIONING_PROFILE_SPECIFIER: Oxtopus App Store
     postCompileScripts:
       - name: Copy GoogleService-Info.plist if present
+        basedOnDependencyAnalysis: false
         script: |
           PLIST_SRC="${SRCROOT}/Oxtopus/GoogleService-Info.plist"
           PLIST_DST="${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/GoogleService-Info.plist"
