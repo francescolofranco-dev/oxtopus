@@ -57,6 +57,14 @@ actor TripSyncCoordinator {
         await backend.registerFcmToken(uid: uid, token: token)
     }
 
+    func refreshFcmToken() async {
+        guard backend.isAvailable else { return }
+        guard let uid = await ensureSignedIn() else { return }
+        if let fcmToken = await backend.getCurrentFcmToken() {
+            await backend.registerFcmToken(uid: uid, token: fcmToken)
+        }
+    }
+
     func onGroupSaved(groupId: Int64) async {
         guard backend.isAvailable else { return }
         guard let uid = await ensureSignedIn(),
@@ -231,6 +239,10 @@ actor TripSyncCoordinator {
         }
 
         await syncUserProfileInternal(uid: uid, preferences: preferences, avatarStoragePath: avatarStoragePath)
+        if preferences.pushNotificationsEnabled,
+           let fcmToken = await backend.getCurrentFcmToken() {
+            await backend.registerFcmToken(uid: uid, token: fcmToken)
+        }
 
         let currentUser = await store.getCurrentUserRecord()
         let groups = await store.getAllGroupRecords()

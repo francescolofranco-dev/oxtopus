@@ -1,3 +1,4 @@
+import * as logger from "firebase-functions/logger";
 import { Firestore } from "firebase-admin/firestore";
 import { TripNotificationPayload } from "../types";
 import { loadTripRecipients } from "../utils/recipients";
@@ -11,11 +12,29 @@ export async function dispatchTripNotification(
 ): Promise<void> {
   const recipients = await loadTripRecipients(db, payload.memberUids, payload.actorUid);
   if (recipients.fcmTargets.length === 0 && recipients.emailTargets.length === 0) {
+    logger.info("Skipping trip notification: no eligible recipients", {
+      eventType: payload.eventType,
+      shareToken: payload.shareToken,
+      memberUidCount: payload.memberUids.length,
+      actorUid: payload.actorUid,
+    });
     return;
   }
 
-  await Promise.allSettled([
+  const results = await Promise.allSettled([
     sendTripPushNotifications(db, payload, recipients.fcmTargets),
     sendTripEmails(payload, recipients.emailTargets, emailConfig),
   ]);
+
+  const channels = ["push", "email"] as const;
+  results.forEach((result, index) => {
+    if (result.status === "rejected") {
+      logger.error("Notification channel failed", {
+        channel: channels[index],
+        eventType: payload.eventType,
+        shareToken: payload.shareToken,
+        error: result.reason instanceof Error ? result.reason.message : String(result.reason),
+      });
+    }
+  });
 }

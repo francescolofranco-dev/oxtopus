@@ -59,13 +59,50 @@ describe("pushService & emailService", () => {
     expect(messagingMock.sendEachForMulticast).toHaveBeenCalledWith(
       expect.objectContaining({
         apns: expect.objectContaining({
-          headers: { "apns-priority": "10" },
+          headers: { "apns-priority": "10", "apns-push-type": "alert" },
           payload: expect.objectContaining({
             aps: expect.objectContaining({ sound: "default" }),
           }),
         }),
       })
     );
+  });
+
+  it("does not prune tokens on non-registration APNs/FCM errors", async () => {
+    const updateMock = vi.fn().mockResolvedValue(undefined);
+    const dbMock = {
+      collection: () => ({
+        doc: () => ({
+          update: updateMock,
+        }),
+      }),
+    } as unknown as FirebaseFirestore.Firestore;
+
+    const messagingMock = {
+      sendEachForMulticast: vi.fn().mockResolvedValue({
+        successCount: 0,
+        failureCount: 1,
+        responses: [
+          {
+            success: false,
+            error: {
+              code: "messaging/third-party-auth-error",
+              message: "Auth error from APNS",
+            },
+          },
+        ],
+      }),
+    };
+
+    const res = await sendTripPushNotifications(
+      dbMock,
+      basePayload,
+      [{ uid: "u2", token: "ios-token" }],
+      messagingMock
+    );
+
+    expect(res).toEqual({ sent: 0, prunedTokens: 0 });
+    expect(updateMock).not.toHaveBeenCalled();
   });
 
   it("skips Resend gracefully when apiKey is missing or unconfigured and sends when provided", async () => {

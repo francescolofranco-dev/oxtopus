@@ -58,6 +58,15 @@ final class OxtopusViewModel {
         }
     }
 
+    func refreshFcmToken(fallbackToken: String? = nil) {
+        Task {
+            if let fallbackToken, !fallbackToken.isEmpty {
+                await syncCoordinator.registerFcmToken(fallbackToken)
+            }
+            await syncCoordinator.refreshFcmToken()
+        }
+    }
+
     func saveExpense(
         expenseId: Int64? = nil,
         groupId: Int64,

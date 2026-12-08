@@ -306,6 +306,8 @@ struct SettingsView: View {
                 pendingEnableFromSystemSettings = false
                 UIApplication.shared.registerForRemoteNotifications()
                 onTogglePushNotifications(true)
+            } else if uiState.preferences.pushNotificationsEnabled {
+                UIApplication.shared.registerForRemoteNotifications()
             }
         case .notDetermined:
             break

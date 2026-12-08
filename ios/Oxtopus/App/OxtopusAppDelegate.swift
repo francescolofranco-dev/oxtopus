@@ -1,4 +1,5 @@
 import Foundation
+import os
 import UIKit
 import UserNotifications
 
@@ -16,6 +17,8 @@ extension Notification.Name {
 
 @MainActor
 final class OxtopusAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+
+    private static let logger = Logger(subsystem: "dev.lofrancolabs.oxtopus", category: "OxtopusPush")
 
     private(set) var latestFcmToken: String?
 
@@ -38,6 +41,8 @@ final class OxtopusAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
         }
         #endif
 
+        application.registerForRemoteNotifications()
+
         return true
     }
 
@@ -45,19 +50,65 @@ final class OxtopusAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
         _ application: UIApplication,
         didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data
     ) {
+        Self.logger.info("Registered for APNs remote notifications (tokenBytes=\(deviceToken.count, privacy: .public))")
         #if canImport(FirebaseMessaging)
         if Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist") != nil {
-            Messaging.messaging().apnsToken = deviceToken
-            Messaging.messaging().token { [weak self] token, _ in
-                guard let token, !token.isEmpty else { return }
+            #if DEBUG
+            Messaging.messaging().setAPNSToken(deviceToken, type: .sandbox)
+            #else
+            Messaging.messaging().setAPNSToken(deviceToken, type: .prod)
+            #endif
+            fetchAndBroadcastFcmToken(attempt: 1)
+        }
+        #endif
+    }
+
+    func application(
+        _ application: UIApplication,
+        didFailToRegisterForRemoteNotificationsWithError error: Error
+    ) {
+        Self.logger.error("Failed to register for APNs remote notifications: \(error.localizedDescription, privacy: .public)")
+    }
+
+    func application(
+        _ application: UIApplication,
+        didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+        fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void
+    ) {
+        #if canImport(FirebaseCore) && canImport(FirebaseMessaging)
+        if FirebaseApp.app() != nil {
+            Messaging.messaging().appDidReceiveMessage(userInfo)
+        }
+        #endif
+        completionHandler(.newData)
+    }
+
+    private func fetchAndBroadcastFcmToken(attempt: Int) {
+        #if canImport(FirebaseMessaging)
+        Messaging.messaging().token { [weak self] token, error in
+            if let token, !token.isEmpty {
                 Task { @MainActor [weak self] in
                     self?.latestFcmToken = token
+                    Self.logger.info("Fetched FCM token (attempt=\(attempt, privacy: .public))")
                     NotificationCenter.default.post(
                         name: .oxtopusDidReceiveFcmToken,
                         object: nil,
                         userInfo: ["token": token]
                     )
                 }
+                return
+            }
+
+            if let error {
+                Self.logger.warning("Failed to fetch FCM token (attempt=\(attempt, privacy: .public)): \(error.localizedDescription, privacy: .public)")
+            } else {
+                Self.logger.warning("Fetched empty FCM token (attempt=\(attempt, privacy: .public))")
+            }
+
+            guard attempt < 3 else { return }
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(Double(attempt) * 2))
+                self?.fetchAndBroadcastFcmToken(attempt: attempt + 1)
             }
         }
         #endif
@@ -67,7 +118,12 @@ final class OxtopusAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
-        [.banner, .sound, .badge]
+        #if canImport(FirebaseCore) && canImport(FirebaseMessaging)
+        if FirebaseApp.app() != nil {
+            Messaging.messaging().appDidReceiveMessage(notification.request.content.userInfo)
+        }
+        #endif
+        return [.banner, .sound, .badge]
     }
 
     nonisolated func userNotificationCenter(
@@ -75,6 +131,11 @@ final class OxtopusAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
         didReceive response: UNNotificationResponse
     ) async {
         let userInfo = response.notification.request.content.userInfo
+        #if canImport(FirebaseCore) && canImport(FirebaseMessaging)
+        if FirebaseApp.app() != nil {
+            Messaging.messaging().appDidReceiveMessage(userInfo)
+        }
+        #endif
         if let shareToken = userInfo["shareToken"] as? String, !shareToken.isEmpty {
             await MainActor.run {
                 NotificationCenter.default.post(
@@ -93,6 +154,7 @@ extension OxtopusAppDelegate: MessagingDelegate {
         guard let token = fcmToken, !token.isEmpty else { return }
         Task { @MainActor [weak self] in
             self?.latestFcmToken = token
+            Self.logger.info("MessagingDelegate received FCM registration token")
             NotificationCenter.default.post(
                 name: .oxtopusDidReceiveFcmToken,
                 object: nil,

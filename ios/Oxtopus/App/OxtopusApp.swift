@@ -1,9 +1,11 @@
 import SwiftUI
+import UIKit
 import OxtopusCore
 
 @main
 struct OxtopusApp: App {
     @UIApplicationDelegateAdaptor(OxtopusAppDelegate.self) private var appDelegate
+    @Environment(\.scenePhase) private var scenePhase
     @State private var viewModel: OxtopusViewModel = {
         #if DEBUG
         if let demo = ScreenshotDemoConfig.fromProcessArguments() {
@@ -39,8 +41,12 @@ struct OxtopusApp: App {
                 }
             }
             .task {
-                if let token = appDelegate.latestFcmToken {
-                    viewModel.registerFcmToken(token)
+                viewModel.refreshFcmToken(fallbackToken: appDelegate.latestFcmToken)
+            }
+            .onChange(of: scenePhase) { _, newPhase in
+                if newPhase == .active {
+                    UIApplication.shared.registerForRemoteNotifications()
+                    viewModel.refreshFcmToken(fallbackToken: appDelegate.latestFcmToken)
                 }
             }
         }

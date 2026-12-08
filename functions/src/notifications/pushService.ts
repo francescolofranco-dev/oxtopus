@@ -114,6 +114,7 @@ export async function sendTripPushNotifications(
   const client: MessagingLike = messagingClient ?? getMessaging();
   const content = buildPushContent(payload);
   const invalidTokensByUid = new Map<string, string[]>();
+  const failedErrors: Array<{ uid: string; code: string; message?: string }> = [];
   let sent = 0;
 
   // FCM allows up to 500 tokens per multicast request
@@ -135,6 +136,7 @@ export async function sendTripPushNotifications(
       apns: {
         headers: {
           "apns-priority": "10",
+          "apns-push-type": "alert",
         },
         payload: {
           aps: {
@@ -147,14 +149,31 @@ export async function sendTripPushNotifications(
 
     sent += response.successCount;
     response.responses.forEach((res, idx) => {
-      if (!res.success && res.error?.code && INVALID_TOKEN_CODES.has(res.error.code)) {
+      if (!res.success) {
         const target = chunk[idx];
+        const code = res.error?.code ?? "unknown";
         if (target) {
+          failedErrors.push({
+            uid: target.uid,
+            code,
+            ...(res.error?.message ? { message: res.error.message } : {}),
+          });
+        }
+        if (res.error?.code && INVALID_TOKEN_CODES.has(res.error.code) && target) {
           const existing = invalidTokensByUid.get(target.uid) ?? [];
           existing.push(target.token);
           invalidTokensByUid.set(target.uid, existing);
         }
       }
+    });
+  }
+
+  if (failedErrors.length > 0) {
+    logger.warn("Some FCM notifications failed", {
+      eventType: payload.eventType,
+      shareToken: payload.shareToken,
+      failureCount: failedErrors.length,
+      errors: failedErrors,
     });
   }
 
