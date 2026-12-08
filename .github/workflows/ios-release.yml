@@ -175,8 +175,21 @@ jobs:
             --apiKey "$APP_STORE_CONNECT_API_KEY_ID" \
             --apiIssuer "$APP_STORE_CONNECT_ISSUER_ID"
 
-          tag="ios/${BUILD_NUM}"
-          git tag "$tag" && git push origin "$tag"
+      - name: Tag published build
+        if: env.HAS_SIGNING_SECRETS == 'true' && (github.event_name != 'workflow_dispatch' || inputs.upload_testflight == true)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="ios/$(git rev-list --count HEAD)"
+          sha="$(git rev-parse HEAD)"
+          gh api "repos/${GITHUB_REPOSITORY}/git/refs" \
+            -X POST \
+            -f ref="refs/tags/${tag}" \
+            -f sha="${sha}" \
+          || gh api "repos/${GITHUB_REPOSITORY}/git/refs/tags/${tag}" \
+            -X PATCH \
+            -f sha="${sha}" \
+            -F force=true
 
       - name: Upload skipped notice
         if: env.HAS_SIGNING_SECRETS != 'true'

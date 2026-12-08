@@ -120,9 +120,19 @@ jobs:
 
       - name: Tag published build
         if: env.HAS_PLAY_CREDENTIALS == 'true' && inputs.listing_only != true
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           tag="play/$(git rev-list --count HEAD)"
-          git tag "$tag" && git push origin "$tag"
+          sha="$(git rev-parse HEAD)"
+          gh api "repos/${GITHUB_REPOSITORY}/git/refs" \
+            -X POST \
+            -f ref="refs/tags/${tag}" \
+            -f sha="${sha}" \
+          || gh api "repos/${GITHUB_REPOSITORY}/git/refs/tags/${tag}" \
+            -X PATCH \
+            -f sha="${sha}" \
+            -F force=true
 
       - name: Upload skipped
         if: env.HAS_PLAY_CREDENTIALS != 'true'
