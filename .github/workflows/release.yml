@@ -8,17 +8,15 @@ name: Play release
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - "**.md"
-      - "docs/**"
-      - "ios/**"
-      - "app/src/main/play/listings/**"
-      - "functions/**"
-      - "firestore.rules"
-      - "firestore.indexes.json"
-      - "storage.rules"
-      - "firebase.json"
-      - ".firebaserc.example"
+    paths:
+      - "app/**"
+      - "!app/src/main/play/listings/**"
+      - "gradle/**"
+      - "build.gradle.kts"
+      - "settings.gradle.kts"
+      - "gradle.properties"
+      - "gradlew"
+      - ".github/workflows/release.yml"
   workflow_dispatch:
     inputs:
       listing_only:
@@ -29,7 +27,7 @@ on:
 
 concurrency:
   group: play-release
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 permissions:
   contents: write # push the play/<versionCode> tag that marks what was published
@@ -81,10 +79,8 @@ jobs:
             echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > app/google-services.json
           fi
 
-      - name: Unit tests and lint
-        run: ./gradlew :app:testDebugUnitTest :app:lintRelease
-
       - name: Release notes from commits since the last published build
+        if: inputs.listing_only != true
         run: |
           last=$(git describe --tags --abbrev=0 --match 'play/*' 2>/dev/null || true)
           range=${last:+$last..}HEAD
@@ -95,10 +91,12 @@ jobs:
           cp notes.txt app/src/main/play/release-notes/en-GB/default.txt
           cat notes.txt
 
-      - name: Build signed bundle
-        run: ./gradlew :app:bundleRelease
+      - name: Test, lint, and build signed bundle
+        if: inputs.listing_only != true
+        run: ./gradlew :app:testDebugUnitTest :app:lintRelease :app:bundleRelease
 
       - uses: actions/upload-artifact@v4
+        if: inputs.listing_only != true
         with:
           name: app-release-aab
           path: app/build/outputs/bundle/release/app-release.aab
@@ -115,6 +113,7 @@ jobs:
           ANDROID_PUBLISHER_CREDENTIALS: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
         run: >
           ./gradlew :app:publishReleaseBundle
+          --artifact-dir app/build/outputs/bundle/release
           --track "${{ vars.PLAY_TRACK || 'internal' }}"
           --release-status "${{ vars.PLAY_RELEASE_STATUS || 'completed' }}"
           ${{ vars.PLAY_USER_FRACTION && format('--user-fraction {0}', vars.PLAY_USER_FRACTION) || '' }}
