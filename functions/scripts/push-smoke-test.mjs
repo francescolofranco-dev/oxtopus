@@ -1,9 +1,36 @@
 #!/usr/bin/env node
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { getApps, initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
 import { getMessaging } from "firebase-admin/messaging";
 
 const TRIP_NOTIFICATION_CHANNEL_ID = "oxtopus_trip_activity";
+
+function hasApplicationDefaultCredentials() {
+  if (process.env.GOOGLE_APPLICATION_CREDENTIALS) return true;
+  const defaultAdcPath = join(
+    homedir(),
+    ".config",
+    "gcloud",
+    "application_default_credentials.json"
+  );
+  return existsSync(defaultAdcPath);
+}
+
+function getGcloudAccessToken() {
+  try {
+    const token = execFileSync("gcloud", ["auth", "print-access-token"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    }).trim();
+    return token || null;
+  } catch {
+    return null;
+  }
+}
 
 function parseArgs(argv) {
   const args = {
@@ -65,7 +92,8 @@ function printCredentialHelp(err) {
     msg.includes("Could not load the default credentials") ||
     msg.includes("Unable to detect a Project Id") ||
     msg.includes("UNAUTHENTICATED") ||
-    msg.includes("PERMISSION_DENIED")
+    msg.includes("PERMISSION_DENIED") ||
+    msg.includes("Failed to initialize Google Cloud Firestore client")
   ) {
     console.error("\nFirebase Admin SDK credentials are missing or unauthorized.");
     console.error("Run one of the following before re-running:");
@@ -74,7 +102,199 @@ function printCredentialHelp(err) {
   }
 }
 
-async function listUsersWithTokens() {
+function buildSmokeContent(dryRun) {
+  const title = "Oxtopus · Notification smoke test";
+  const body = dryRun
+    ? "Dry-run validation of FCM & APNs delivery"
+    : "Push notifications are working on this device!";
+  return {
+    title,
+    body,
+    data: {
+      eventType: "smoke_test",
+      shareToken: "",
+      tripName: "Oxtopus Smoke Test",
+      title,
+      body,
+    },
+  };
+}
+
+function printUserRows(rows) {
+  if (rows.length === 0) {
+    console.log("No users with registered fcmTokens found in Firestore.");
+    return;
+  }
+
+  console.log(`Found ${rows.length} user(s) with registered FCM tokens:\n`);
+  for (const row of rows) {
+    console.log(
+      `- uid=${row.uid}  name="${row.displayName}"  pushEnabled=${row.pushEnabled}  tokens=${row.tokenCount} [${row.tokens.join(", ")}]`
+    );
+  }
+}
+
+function parseUserDocRest(doc) {
+  const uid = typeof doc.name === "string" ? doc.name.split("/").pop() : "";
+  const fields = doc.fields || {};
+  const displayName = fields.displayName?.stringValue || "(unnamed)";
+  const pushEnabled =
+    fields.pushNotificationsEnabled?.booleanValue !== undefined
+      ? fields.pushNotificationsEnabled.booleanValue
+      : true;
+  const rawTokens = fields.fcmTokens?.arrayValue?.values || [];
+  const tokens = rawTokens
+    .map((v) => (typeof v?.stringValue === "string" ? v.stringValue.trim() : ""))
+    .filter(Boolean);
+  return { uid, displayName, pushEnabled, tokens };
+}
+
+async function firestoreRestFetch(project, accessToken, path) {
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(project)}/databases/(default)/documents/${path}`;
+  const res = await fetch(url, {
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "x-goog-user-project": project,
+      "Content-Type": "application/json",
+    },
+  });
+  if (res.status === 404) return null;
+  const json = await res.json();
+  if (!res.ok) {
+    throw new Error(json?.error?.message || `Firestore REST error (${res.status})`);
+  }
+  return json;
+}
+
+async function listUsersRest(project, accessToken) {
+  const rows = [];
+  let pageToken = "";
+
+  do {
+    const query = pageToken
+      ? `users?pageSize=200&pageToken=${encodeURIComponent(pageToken)}`
+      : "users?pageSize=200";
+    const json = await firestoreRestFetch(project, accessToken, query);
+    const docs = Array.isArray(json?.documents) ? json.documents : [];
+    for (const doc of docs) {
+      const parsed = parseUserDocRest(doc);
+      if (parsed.tokens.length === 0) continue;
+      rows.push({
+        uid: parsed.uid,
+        displayName: parsed.displayName,
+        pushEnabled: parsed.pushEnabled,
+        tokenCount: parsed.tokens.length,
+        tokens: parsed.tokens.map(maskToken),
+      });
+    }
+    pageToken = json?.nextPageToken || "";
+  } while (pageToken);
+
+  printUserRows(rows);
+}
+
+async function getUserRest(project, accessToken, uid) {
+  const doc = await firestoreRestFetch(
+    project,
+    accessToken,
+    `users/${encodeURIComponent(uid)}`
+  );
+  if (!doc) return null;
+  return parseUserDocRest(doc);
+}
+
+async function sendSmokePushRest(project, accessToken, tokens, dryRun) {
+  if (tokens.length === 0) {
+    console.error("No target FCM tokens provided.");
+    process.exitCode = 1;
+    return;
+  }
+
+  const content = buildSmokeContent(dryRun);
+  const url = `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(project)}/messages:send`;
+  const results = [];
+  let successCount = 0;
+  let failureCount = 0;
+
+  for (const token of tokens) {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "x-goog-user-project": project,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        validate_only: dryRun,
+        message: {
+          token,
+          notification: {
+            title: content.title,
+            body: content.body,
+          },
+          data: content.data,
+          android: {
+            priority: "HIGH",
+            notification: {
+              channel_id: TRIP_NOTIFICATION_CHANNEL_ID,
+            },
+          },
+          apns: {
+            headers: {
+              "apns-priority": "10",
+              "apns-push-type": "alert",
+            },
+            payload: {
+              aps: {
+                sound: "default",
+                "mutable-content": 1,
+              },
+            },
+          },
+        },
+      }),
+    });
+
+    const json = await res.json().catch(() => ({}));
+    if (res.ok) {
+      successCount++;
+      results.push({
+        token,
+        success: true,
+        messageId: json.name || "(dry-run)",
+      });
+    } else {
+      failureCount++;
+      const details = Array.isArray(json?.error?.details) ? json.error.details : [];
+      const fcmDetail = details.find((d) => typeof d?.errorCode === "string");
+      const code = fcmDetail?.errorCode || json?.error?.status || `HTTP_${res.status}`;
+      results.push({
+        token,
+        success: false,
+        code,
+        message: json?.error?.message || "",
+      });
+    }
+  }
+
+  console.log(
+    `Result (${dryRun ? "dry-run" : "live"}): successCount=${successCount}, failureCount=${failureCount}\n`
+  );
+  for (const r of results) {
+    const masked = maskToken(r.token);
+    if (r.success) {
+      console.log(`  OK   ${masked}  messageId=${r.messageId}`);
+    } else {
+      console.log(`  FAIL ${masked}  code=${r.code}  message=${r.message}`);
+    }
+  }
+
+  if (failureCount > 0) {
+    process.exitCode = 1;
+  }
+}
+
+async function listUsersAdmin() {
   const db = getFirestore();
   const snap = await db.collection("users").get();
   const rows = [];
@@ -95,41 +315,21 @@ async function listUsersWithTokens() {
     });
   }
 
-  if (rows.length === 0) {
-    console.log("No users with registered fcmTokens found in Firestore.");
-    return;
-  }
-
-  console.log(`Found ${rows.length} user(s) with registered FCM tokens:\n`);
-  for (const row of rows) {
-    console.log(
-      `- uid=${row.uid}  name="${row.displayName}"  pushEnabled=${row.pushEnabled}  tokens=${row.tokenCount} [${row.tokens.join(", ")}]`
-    );
-  }
+  printUserRows(rows);
 }
 
-async function sendSmokePush(tokens, dryRun) {
+async function sendSmokePushAdmin(tokens, dryRun) {
   if (tokens.length === 0) {
     console.error("No target FCM tokens provided.");
     process.exitCode = 1;
     return;
   }
 
-  const title = "Oxtopus · Notification smoke test";
-  const body = dryRun
-    ? "Dry-run validation of FCM & APNs delivery"
-    : "Push notifications are working on this device!";
-
+  const content = buildSmokeContent(dryRun);
   const message = {
     tokens,
-    notification: { title, body },
-    data: {
-      eventType: "smoke_test",
-      shareToken: "",
-      tripName: "Oxtopus Smoke Test",
-      title,
-      body,
-    },
+    notification: { title: content.title, body: content.body },
+    data: content.data,
     android: {
       priority: "high",
       notification: {
@@ -181,13 +381,53 @@ async function main() {
     return;
   }
 
-  if (getApps().length === 0) {
-    initializeApp({ projectId: args.project });
+  const useAdmin = hasApplicationDefaultCredentials();
+  const gcloudToken = useAdmin ? null : getGcloudAccessToken();
+
+  if (!useAdmin && !gcloudToken) {
+    printCredentialHelp(new Error("Could not load the default credentials"));
+    process.exitCode = 1;
+    return;
   }
 
   try {
+    if (!useAdmin && gcloudToken) {
+      if (args.list) {
+        await listUsersRest(args.project, gcloudToken);
+        return;
+      }
+
+      let tokens = [];
+      if (args.token) {
+        tokens = [args.token.trim()];
+      } else if (args.uid) {
+        const user = await getUserRest(args.project, gcloudToken, args.uid);
+        if (!user) {
+          console.error(`User users/${args.uid} not found.`);
+          process.exitCode = 1;
+          return;
+        }
+        if (!user.pushEnabled) {
+          console.warn(`Warning: users/${args.uid} has pushNotificationsEnabled=false.`);
+        }
+        tokens = user.tokens;
+        if (tokens.length === 0) {
+          console.error(`User users/${args.uid} has no registered fcmTokens.`);
+          process.exitCode = 1;
+          return;
+        }
+      }
+
+      await sendSmokePushRest(args.project, gcloudToken, tokens, args.dryRun);
+      return;
+    }
+
+    if (getApps().length === 0) {
+      initializeApp({ projectId: args.project });
+    }
+
     if (args.list) {
-      await listUsersWithTokens();
+      await listUsersAdmin();
       return;
     }
 
@@ -216,7 +456,7 @@ async function main() {
       }
     }
 
-    await sendSmokePush(tokens, args.dryRun);
+    await sendSmokePushAdmin(tokens, args.dryRun);
   } catch (err) {
     console.error("Smoke test failed:", err instanceof Error ? err.message : err);
     printCredentialHelp(err);
