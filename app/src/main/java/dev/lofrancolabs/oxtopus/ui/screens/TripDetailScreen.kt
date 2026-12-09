@@ -416,7 +416,7 @@ fun TripDetailScreen(
             }
         }
 
-        // Horizontal scrollable pill action bar (Settle up, Invite friends, Totals, People)
+        // Horizontal scrollable pill action bar (Invite friends, Totals, People)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -425,11 +425,6 @@ fun TripDetailScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            ActionPillChip(
-                label = "Settle up",
-                filled = !trip.isSettled,
-                onClick = { showSettlementsDialog = true }
-            )
             ActionPillChip(
                 label = "Invite friends",
                 filled = false,
@@ -490,6 +485,17 @@ fun TripDetailScreen(
                         onClick = { onClickActivity(item) }
                     )
                 }
+            }
+
+            if (detail.activities.isNotEmpty() || trip.isSettled) {
+                SettleTripFooterButton(
+                    isSettled = trip.isSettled,
+                    onClick = { showSettlementsDialog = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp)
+                        .padding(top = 16.dp)
+                )
             }
         }
     }
@@ -619,6 +625,45 @@ private fun ActionPillChip(
             color = if (filled) c.onPrimary else c.ink,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
         )
+    }
+}
+
+@Composable
+private fun SettleTripFooterButton(
+    isSettled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val c = ShareMigoTheme.colors
+    Surface(
+        modifier = modifier
+            .height(48.dp)
+            .clip(RoundedCornerShape(15.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(15.dp),
+        color = if (isSettled) c.card else c.mint,
+        border = BorderStroke(1.dp, if (isSettled) c.line else c.mintBorder)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = if (isSettled) ShareMigoIcons.Check else ShareMigoIcons.Transfer,
+                contentDescription = null,
+                tint = if (isSettled) c.muted else c.primary,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = if (isSettled) "View settlements" else "Settle up",
+                fontSize = 14.sp,
+                fontWeight = if (isSettled) FontWeight.SemiBold else FontWeight.Bold,
+                color = if (isSettled) c.muted else c.primary
+            )
+        }
     }
 }
 

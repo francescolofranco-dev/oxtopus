@@ -211,9 +211,6 @@ struct TripDetailView: View {
                     // Action pill bar
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
-                            actionPill(title: "Settle up", filled: !trip.isSettled) {
-                                showSettlementsSheet = true
-                            }
                             actionPill(title: "Invite friends", filled: false, action: onShareTrip)
                             actionPill(title: "Totals", filled: false) {
                                 showTotalsSheet = true
@@ -227,30 +224,40 @@ struct TripDetailView: View {
                     }
 
                     // Activities list
-                    if detail.activities.isEmpty {
-                        CardListContainer {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text("No expenses yet")
-                                    .font(.system(size: 17, weight: .bold))
-                                    .foregroundStyle(c.ink)
-                                Text("Tap Add expense below to record the first shared expense in this trip.")
-                                    .font(.system(size: 14))
-                                    .foregroundStyle(c.muted)
+                    VStack(spacing: 0) {
+                        if detail.activities.isEmpty {
+                            CardListContainer {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text("No expenses yet")
+                                        .font(.system(size: 17, weight: .bold))
+                                        .foregroundStyle(c.ink)
+                                    Text("Tap Add expense below to record the first shared expense in this trip.")
+                                        .font(.system(size: 14))
+                                        .foregroundStyle(c.muted)
+                                }
+                                .padding(20)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                             }
-                            .padding(20)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .padding(.horizontal, 18)
-                        .padding(.top, 14)
-                    } else {
-                        LazyVStack(spacing: 0) {
-                            ForEach(detail.activities) { item in
-                                expenseRow(item: item, currency: currency, identityMemberId: trip.identityMemberId)
+                            .padding(.horizontal, 18)
+                            .padding(.top, 14)
+                        } else {
+                            LazyVStack(spacing: 0) {
+                                ForEach(detail.activities) { item in
+                                    expenseRow(item: item, currency: currency, identityMemberId: trip.identityMemberId)
+                                }
                             }
+                            .padding(.top, 8)
                         }
-                        .padding(.top, 8)
-                        .padding(.bottom, 96)
+
+                        if !detail.activities.isEmpty || trip.isSettled {
+                            settleTripFooterButton(isSettled: trip.isSettled) {
+                                showSettlementsSheet = true
+                            }
+                            .padding(.horizontal, 18)
+                            .padding(.top, 16)
+                        }
                     }
+                    .padding(.bottom, 96)
                 }
             }
             .ignoresSafeArea(edges: .top)
@@ -343,6 +350,27 @@ struct TripDetailView: View {
                 .background(filled ? c.primary : c.card)
                 .clipShape(Capsule())
                 .overlay(Capsule().stroke(filled ? Color.clear : c.line, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func settleTripFooterButton(isSettled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: isSettled ? "checkmark" : "arrow.left.arrow.right")
+                    .font(.system(size: 14, weight: .bold))
+                Text(isSettled ? "View settlements" : "Settle up")
+                    .font(.system(size: 14, weight: isSettled ? .semibold : .bold))
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 48)
+            .foregroundStyle(isSettled ? c.muted : c.primary)
+            .background(isSettled ? c.card : c.mint)
+            .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 15, style: .continuous)
+                    .stroke(isSettled ? c.line : c.mintBorder, lineWidth: 1)
+            )
         }
         .buttonStyle(.plain)
     }
