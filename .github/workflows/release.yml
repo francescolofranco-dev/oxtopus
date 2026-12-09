@@ -71,13 +71,30 @@ jobs:
           keyPassword=$KEYSTORE_PASSWORD
           EOF
 
-      - name: Restore Google Services config (if configured)
+      - name: Restore Google Services config (required for release bundle)
+        if: inputs.listing_only != true
         env:
           GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
-          if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
-            echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > app/google-services.json
+          if [ -z "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            echo "::error::GOOGLE_SERVICES_JSON_BASE64 is missing; refusing to build a release without Firebase push notifications."
+            exit 1
           fi
+          echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > app/google-services.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          data = json.loads(Path("app/google-services.json").read_text())
+          project_id = data.get("project_info", {}).get("project_id")
+          assert project_id == "oxtopus-app", f"Unexpected project_id: {project_id}"
+          pkgs = {
+              c.get("client_info", {}).get("android_client_info", {}).get("package_name")
+              for c in data.get("client", [])
+          }
+          assert "dev.lofrancolabs.oxtopus" in pkgs, f"Missing release package in google-services.json: {pkgs}"
+          print(f"Verified google-services.json for {project_id}: {sorted(pkgs)}")
+          PY
 
       - name: Release notes from commits since the last published build
         if: inputs.listing_only != true
@@ -94,6 +111,33 @@ jobs:
       - name: Test, lint, and build signed bundle
         if: inputs.listing_only != true
         run: ./gradlew :app:testDebugUnitTest :app:lintRelease :app:bundleRelease
+
+      - name: Verify notifications enabled in release bundle
+        if: inputs.listing_only != true
+        run: |
+          MANIFEST=$(find app/build/intermediates/merged_manifests/release -name "AndroidManifest.xml" | head -n 1)
+          test -f "$MANIFEST" || { echo "::error::Merged release AndroidManifest.xml not found"; exit 1; }
+          for token in \
+            "android.permission.POST_NOTIFICATIONS" \
+            "dev.lofrancolabs.oxtopus.notifications.OxtopusFirebaseMessagingService" \
+            "com.google.firebase.MESSAGING_EVENT" \
+            "com.google.firebase.messaging.default_notification_channel_id" \
+            "oxtopus_trip_activity"; do
+            if ! grep -q "$token" "$MANIFEST"; then
+              echo "::error::Release AndroidManifest.xml is missing required notification entry: $token"
+              exit 1
+            fi
+          done
+
+          VALUES_XML=$(find app/build/generated/res -path "*release*" -name "values.xml" | xargs grep -l "gcm_defaultSenderId" 2>/dev/null | head -n 1 || true)
+          test -n "$VALUES_XML" || { echo "::error::Generated release Google Services values.xml with gcm_defaultSenderId not found"; exit 1; }
+          for key in "gcm_defaultSenderId" "google_app_id"; do
+            if ! grep -Eq "<string name=\"${key}\"[^>]*>[^<]+</string>" "$VALUES_XML"; then
+              echo "::error::Generated release values.xml is missing non-empty $key"
+              exit 1
+            fi
+          done
+          echo "Verified Android release manifest and Firebase push configuration."
 
       - uses: actions/upload-artifact@v4
         if: inputs.listing_only != true

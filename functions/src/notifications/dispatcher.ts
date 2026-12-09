@@ -3,12 +3,13 @@ import { Firestore } from "firebase-admin/firestore";
 import { TripNotificationPayload } from "../types";
 import { loadTripRecipients } from "../utils/recipients";
 import { EmailServiceConfig, sendTripEmails } from "./emailService";
-import { sendTripPushNotifications } from "./pushService";
+import { MessagingLike, sendTripPushNotifications } from "./pushService";
 
 export async function dispatchTripNotification(
   db: Firestore,
   payload: TripNotificationPayload,
-  emailConfig: EmailServiceConfig
+  emailConfig: EmailServiceConfig,
+  messagingClient?: MessagingLike
 ): Promise<void> {
   const recipients = await loadTripRecipients(db, payload.memberUids, payload.actorUid);
   if (recipients.fcmTargets.length === 0 && recipients.emailTargets.length === 0) {
@@ -22,7 +23,7 @@ export async function dispatchTripNotification(
   }
 
   const results = await Promise.allSettled([
-    sendTripPushNotifications(db, payload, recipients.fcmTargets),
+    sendTripPushNotifications(db, payload, recipients.fcmTargets, messagingClient),
     sendTripEmails(payload, recipients.emailTargets, emailConfig),
   ]);
 

@@ -70,12 +70,21 @@ jobs:
           restore-keys: |
             ios-spm-dd-${{ runner.os }}-${{ env.XCODE_VERSION }}-
 
-      - name: Restore GoogleService-Info.plist (if configured)
+      - name: Restore GoogleService-Info.plist
         env:
           GOOGLE_SERVICE_INFO_PLIST_BASE64: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST_BASE64 }}
+          REQUIRE_PLIST: ${{ env.HAS_SIGNING_SECRETS == 'true' && (github.event_name != 'workflow_dispatch' || inputs.upload_testflight == true) }}
         run: |
           if [ -n "$GOOGLE_SERVICE_INFO_PLIST_BASE64" ]; then
             echo "$GOOGLE_SERVICE_INFO_PLIST_BASE64" | base64 --decode > ios/Oxtopus/GoogleService-Info.plist
+            PROJECT_ID=$(/usr/libexec/PlistBuddy -c "Print :PROJECT_ID" ios/Oxtopus/GoogleService-Info.plist)
+            BUNDLE_ID=$(/usr/libexec/PlistBuddy -c "Print :BUNDLE_ID" ios/Oxtopus/GoogleService-Info.plist)
+            test "$PROJECT_ID" = "oxtopus-app" || { echo "::error::Unexpected PROJECT_ID in GoogleService-Info.plist: $PROJECT_ID"; exit 1; }
+            test "$BUNDLE_ID" = "dev.lofrancolabs.oxtopus" || { echo "::error::Unexpected BUNDLE_ID in GoogleService-Info.plist: $BUNDLE_ID"; exit 1; }
+            echo "Verified GoogleService-Info.plist ($PROJECT_ID / $BUNDLE_ID)"
+          elif [ "$REQUIRE_PLIST" = "true" ]; then
+            echo "::error::GOOGLE_SERVICE_INFO_PLIST_BASE64 is missing; refusing TestFlight upload without Firebase push notifications."
+            exit 1
           fi
 
       - name: Build for iOS Simulator (unsigned verification)
@@ -169,6 +178,21 @@ jobs:
           echo "$APP_STORE_CONNECT_API_KEY_P8_BASE64" | base64 --decode > "$HOME/.appstoreconnect/private_keys/AuthKey_${APP_STORE_CONNECT_API_KEY_ID}.p8"
 
           IPA_FILE=$(find "$RUNNER_TEMP/export" -name "*.ipa" | head -n 1)
+          test -f "$IPA_FILE" || { echo "::error::Exported IPA not found"; exit 1; }
+
+          PROFILE_APS=$(/usr/libexec/PlistBuddy -c "Print :Entitlements:aps-environment" "$RUNNER_TEMP/profile.plist" 2>/dev/null || true)
+          test "$PROFILE_APS" = "production" || { echo "::error::Provisioning profile aps-environment is '$PROFILE_APS', expected 'production'"; exit 1; }
+
+          rm -rf "$RUNNER_TEMP/ipa-verify"
+          unzip -q "$IPA_FILE" -d "$RUNNER_TEMP/ipa-verify"
+          APP_BUNDLE="$RUNNER_TEMP/ipa-verify/Payload/Oxtopus.app"
+          test -f "$APP_BUNDLE/GoogleService-Info.plist" || { echo "::error::GoogleService-Info.plist missing inside exported IPA"; exit 1; }
+          ENTITLEMENTS=$(codesign -d --entitlements :- "$APP_BUNDLE" 2>/dev/null || true)
+          echo "$ENTITLEMENTS" | grep -q "<key>aps-environment</key>" || { echo "::error::Signed IPA is missing aps-environment entitlement"; exit 1; }
+          echo "$ENTITLEMENTS" | grep -q "<string>production</string>" || { echo "::error::Signed IPA aps-environment is not production"; exit 1; }
+          rm -rf "$RUNNER_TEMP/ipa-verify"
+          echo "Verified IPA contains GoogleService-Info.plist and aps-environment=production."
+
           xcrun altool --upload-app \
             --type ios \
             --file "$IPA_FILE" \

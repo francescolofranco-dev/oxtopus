@@ -1,4 +1,4 @@
-import { getFirestore } from "firebase-admin/firestore";
+import { Firestore, getFirestore } from "firebase-admin/firestore";
 import {
   onDocumentDeleted,
   onDocumentUpdated,
@@ -6,6 +6,8 @@ import {
 } from "firebase-functions/v2/firestore";
 import { getEmailConfig, RESEND_API_KEY } from "../config";
 import { dispatchTripNotification } from "../notifications/dispatcher";
+import { EmailServiceConfig } from "../notifications/emailService";
+import { MessagingLike } from "../notifications/pushService";
 import { ExpenseDoc, MemberDoc, TripDoc, UserProfileDoc } from "../types";
 import {
   deleteStorageFileQuietly,
@@ -34,6 +36,170 @@ async function resolveMemberDisplayName(
   return member.name?.trim() || fallback;
 }
 
+export interface TriggerHandlerOptions {
+  messagingClient?: MessagingLike;
+  deleteFile?: (path?: string | null) => Promise<void>;
+}
+
+export async function handleExpenseWritten(
+  db: Firestore,
+  shareToken: string,
+  expenseSyncKey: string,
+  before: ExpenseDoc | null,
+  after: ExpenseDoc | null,
+  emailConfig: EmailServiceConfig,
+  options: TriggerHandlerOptions = {}
+): Promise<void> {
+  const deleteFile = options.deleteFile ?? deleteStorageFileQuietly;
+  const messagingClient = options.messagingClient;
+
+  if (before && !after) {
+    await deleteFile(before.receiptPhotoStoragePath);
+    return;
+  }
+
+  if (!after) return;
+
+  // Clean up replaced or deleted receipt photos
+  if (
+    before?.receiptPhotoStoragePath &&
+    before.receiptPhotoStoragePath !== after.receiptPhotoStoragePath
+  ) {
+    await deleteFile(before.receiptPhotoStoragePath);
+  }
+
+  const tripRef = db.collection("trips").doc(shareToken);
+  const tripSnap = await tripRef.get();
+  if (!tripSnap.exists) return;
+
+  const trip = tripSnap.data() as TripDoc;
+  const memberUids = Array.isArray(trip.memberUids) ? trip.memberUids : [];
+
+  if (after.deleted === true) {
+    await deleteFile(after.receiptPhotoStoragePath);
+    if (before && before.deleted !== true) {
+      const actorName = after.deletedByName?.trim() || after.actorName?.trim() || "Someone";
+      await dispatchTripNotification(
+        db,
+        {
+          eventType: "expense_deleted",
+          shareToken,
+          tripName: trip.name,
+          currencyCode: trip.currencyCode || "EUR",
+          actorUid: after.deletedByUid ?? after.actorUid ?? null,
+          actorName,
+          memberUids,
+          expenseSyncKey,
+          expenseDescription: after.description,
+          amountCents: after.totalAmountCents,
+        },
+        emailConfig,
+        messagingClient
+      );
+    }
+    return;
+  }
+
+  if (!before || before.deleted === true) {
+    const paidByName = await resolveMemberDisplayName(
+      tripRef,
+      after.paidByMemberSyncKey,
+      after.actorName?.trim() || "Someone"
+    );
+    const actorName = after.actorName?.trim() || paidByName;
+    await dispatchTripNotification(
+      db,
+      {
+        eventType: after.isSettlement ? "settlement_recorded" : "expense_added",
+        shareToken,
+        tripName: trip.name,
+        currencyCode: trip.currencyCode || "EUR",
+        actorUid: after.actorUid ?? null,
+        actorName,
+        paidByName,
+        memberUids,
+        expenseSyncKey,
+        expenseDescription: after.description,
+        amountCents: after.totalAmountCents,
+        notes: after.notes,
+      },
+      emailConfig,
+      messagingClient
+    );
+    return;
+  }
+
+  if (hasMaterialExpenseChange(before, after)) {
+    const paidByName = await resolveMemberDisplayName(
+      tripRef,
+      after.paidByMemberSyncKey,
+      after.actorName?.trim() || "Someone"
+    );
+    const actorName = after.actorName?.trim() || paidByName;
+    await dispatchTripNotification(
+      db,
+      {
+        eventType: "expense_updated",
+        shareToken,
+        tripName: trip.name,
+        currencyCode: trip.currencyCode || "EUR",
+        actorUid: after.actorUid ?? null,
+        actorName,
+        paidByName,
+        memberUids,
+        expenseSyncKey,
+        expenseDescription: after.description,
+        amountCents: after.totalAmountCents,
+        notes: after.notes,
+      },
+      emailConfig,
+      messagingClient
+    );
+  }
+}
+
+export async function handleTripUpdated(
+  db: Firestore,
+  shareToken: string,
+  before: TripDoc | null,
+  after: TripDoc | null,
+  emailConfig: EmailServiceConfig,
+  options: TriggerHandlerOptions = {}
+): Promise<void> {
+  if (!before || !after) return;
+
+  const deleteFile = options.deleteFile ?? deleteStorageFileQuietly;
+  const messagingClient = options.messagingClient;
+
+  if (
+    before.coverPhotoStoragePath &&
+    before.coverPhotoStoragePath !== after.coverPhotoStoragePath
+  ) {
+    await deleteFile(before.coverPhotoStoragePath);
+  }
+
+  const settledChanged = before.isManuallySettled !== after.isManuallySettled;
+  if (!settledChanged) return;
+
+  const memberUids = Array.isArray(after.memberUids) ? after.memberUids : [];
+  const actorName = after.lastActorName?.trim() || "Someone";
+
+  await dispatchTripNotification(
+    db,
+    {
+      eventType: after.isManuallySettled ? "trip_settled" : "trip_reopened",
+      shareToken,
+      tripName: after.name,
+      currencyCode: after.currencyCode || "EUR",
+      actorUid: after.lastActorUid ?? null,
+      actorName,
+      memberUids,
+    },
+    emailConfig,
+    messagingClient
+  );
+}
+
 export const onExpenseWritten = onDocumentWritten(
   {
     document: "trips/{shareToken}/expenses/{expenseSyncKey}",
@@ -49,108 +215,14 @@ export const onExpenseWritten = onDocumentWritten(
       ? (event.data.after.data() as ExpenseDoc)
       : null;
 
-    if (before && !after) {
-      await deleteStorageFileQuietly(before.receiptPhotoStoragePath);
-      return;
-    }
-
-    if (!after) return;
-
-    // Clean up replaced or deleted receipt photos
-    if (
-      before?.receiptPhotoStoragePath &&
-      before.receiptPhotoStoragePath !== after.receiptPhotoStoragePath
-    ) {
-      await deleteStorageFileQuietly(before.receiptPhotoStoragePath);
-    }
-
-    const db = getFirestore();
-    const tripRef = db.collection("trips").doc(shareToken);
-    const tripSnap = await tripRef.get();
-    if (!tripSnap.exists) return;
-
-    const trip = tripSnap.data() as TripDoc;
-    const memberUids = Array.isArray(trip.memberUids) ? trip.memberUids : [];
-    const emailConfig = getEmailConfig();
-
-    if (after.deleted === true) {
-      await deleteStorageFileQuietly(after.receiptPhotoStoragePath);
-      if (before && before.deleted !== true) {
-        const actorName = after.deletedByName?.trim() || after.actorName?.trim() || "Someone";
-        await dispatchTripNotification(
-          db,
-          {
-            eventType: "expense_deleted",
-            shareToken,
-            tripName: trip.name,
-            currencyCode: trip.currencyCode || "EUR",
-            actorUid: after.deletedByUid ?? after.actorUid ?? null,
-            actorName,
-            memberUids,
-            expenseSyncKey,
-            expenseDescription: after.description,
-            amountCents: after.totalAmountCents,
-          },
-          emailConfig
-        );
-      }
-      return;
-    }
-
-    if (!before || before.deleted === true) {
-      const paidByName = await resolveMemberDisplayName(
-        tripRef,
-        after.paidByMemberSyncKey,
-        after.actorName?.trim() || "Someone"
-      );
-      const actorName = after.actorName?.trim() || paidByName;
-      await dispatchTripNotification(
-        db,
-        {
-          eventType: after.isSettlement ? "settlement_recorded" : "expense_added",
-          shareToken,
-          tripName: trip.name,
-          currencyCode: trip.currencyCode || "EUR",
-          actorUid: after.actorUid ?? null,
-          actorName,
-          paidByName,
-          memberUids,
-          expenseSyncKey,
-          expenseDescription: after.description,
-          amountCents: after.totalAmountCents,
-          notes: after.notes,
-        },
-        emailConfig
-      );
-      return;
-    }
-
-    if (hasMaterialExpenseChange(before, after)) {
-      const paidByName = await resolveMemberDisplayName(
-        tripRef,
-        after.paidByMemberSyncKey,
-        after.actorName?.trim() || "Someone"
-      );
-      const actorName = after.actorName?.trim() || paidByName;
-      await dispatchTripNotification(
-        db,
-        {
-          eventType: "expense_updated",
-          shareToken,
-          tripName: trip.name,
-          currencyCode: trip.currencyCode || "EUR",
-          actorUid: after.actorUid ?? null,
-          actorName,
-          paidByName,
-          memberUids,
-          expenseSyncKey,
-          expenseDescription: after.description,
-          amountCents: after.totalAmountCents,
-          notes: after.notes,
-        },
-        emailConfig
-      );
-    }
+    await handleExpenseWritten(
+      getFirestore(),
+      shareToken,
+      expenseSyncKey,
+      before,
+      after,
+      getEmailConfig()
+    );
   }
 );
 
@@ -163,33 +235,11 @@ export const onTripUpdated = onDocumentUpdated(
     const shareToken = event.params.shareToken;
     const before = event.data?.before.data() as TripDoc | undefined;
     const after = event.data?.after.data() as TripDoc | undefined;
-    if (!before || !after) return;
-
-    if (
-      before.coverPhotoStoragePath &&
-      before.coverPhotoStoragePath !== after.coverPhotoStoragePath
-    ) {
-      await deleteStorageFileQuietly(before.coverPhotoStoragePath);
-    }
-
-    const settledChanged = before.isManuallySettled !== after.isManuallySettled;
-    if (!settledChanged) return;
-
-    const db = getFirestore();
-    const memberUids = Array.isArray(after.memberUids) ? after.memberUids : [];
-    const actorName = after.lastActorName?.trim() || "Someone";
-
-    await dispatchTripNotification(
-      db,
-      {
-        eventType: after.isManuallySettled ? "trip_settled" : "trip_reopened",
-        shareToken,
-        tripName: after.name,
-        currencyCode: after.currencyCode || "EUR",
-        actorUid: after.lastActorUid ?? null,
-        actorName,
-        memberUids,
-      },
+    await handleTripUpdated(
+      getFirestore(),
+      shareToken,
+      before ?? null,
+      after ?? null,
       getEmailConfig()
     );
   }

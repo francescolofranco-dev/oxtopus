@@ -10,6 +10,7 @@
     "build": "tsc",
     "build:watch": "tsc --watch",
     "test": "vitest run",
+    "test:push-smoke": "node scripts/push-smoke-test.mjs",
     "serve": "npm run build && firebase emulators:start --only functions,firestore,auth,storage"
   },
   "dependencies": {
