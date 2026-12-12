@@ -313,3 +313,56 @@ struct TripCoverPickerCard: View {
         .onTapGesture(perform: onPickPhoto)
     }
 }
+
+struct ConfirmationToast: View {
+    @Environment(\.oxtopusColors) private var c
+    let title: String
+    let subtitle: String?
+    let onDismiss: () -> Void
+
+    var body: some View {
+        let containerColor = c.isDark ? Color(hex: 0x1D3328) : c.ink
+        let titleColor = c.isDark ? c.ink : Color.white
+        let subtitleColor = c.isDark ? c.muted : Color.white.opacity(0.78)
+        let badgeBg = c.isDark ? c.primary : c.mint
+        let badgeFg = c.isDark ? c.onPrimary : c.primary
+
+        Button(action: onDismiss) {
+            HStack(spacing: 12) {
+                ZStack {
+                    Circle()
+                        .fill(badgeBg)
+                        .frame(width: 30, height: 30)
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(badgeFg)
+                }
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title)
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(titleColor)
+                        .lineLimit(1)
+                    if let subtitle, !subtitle.isEmpty {
+                        Text(subtitle)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(subtitleColor)
+                            .lineLimit(1)
+                    }
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .background(containerColor)
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .stroke(c.isDark ? c.mintDivider : Color.clear, lineWidth: 1)
+            )
+            .shadow(color: Color.black.opacity(c.isDark ? 0.42 : 0.22), radius: 12, y: 6)
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isStaticText)
+    }
+}

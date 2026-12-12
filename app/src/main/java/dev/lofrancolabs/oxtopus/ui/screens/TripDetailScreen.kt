@@ -1,5 +1,7 @@
 package dev.lofrancolabs.oxtopus.ui.screens
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -130,6 +132,7 @@ fun TripDetailScreen(
     onClickMember: (Member) -> Unit,
     onFetchExchangeRates: suspend () -> ExchangeRateTable = { CurrencyConverter.FALLBACK_RATES },
     onConvertTripToCurrency: (CurrencyOption, ExchangeRateTable) -> Unit = { _, _ -> },
+    highlightedExpenseId: Long? = null,
     modifier: Modifier = Modifier
 ) {
     val c = ShareMigoTheme.colors
@@ -538,6 +541,7 @@ fun TripDetailScreen(
                         item = item,
                         currency = item.currency,
                         identityMemberId = trip.identityMemberId,
+                        isHighlighted = item.id == highlightedExpenseId,
                         onClick = { onClickActivity(item) }
                     )
                 }
@@ -745,14 +749,21 @@ private fun SplitwiseExpenseRow(
     item: ActivityItemUiModel,
     currency: CurrencyOption,
     identityMemberId: Long,
+    isHighlighted: Boolean = false,
     onClick: () -> Unit
 ) {
     val c = ShareMigoTheme.colors
     val (monthStr, dayStr) = TripDateFormatter.formatMonthAndDay(item.createdAtEpochMs)
+    val rowBackground by animateColorAsState(
+        targetValue = if (isHighlighted) c.mint.copy(alpha = 0.65f) else Color.Transparent,
+        animationSpec = tween(durationMillis = 500),
+        label = "expenseRowHighlight"
+    )
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .background(rowBackground)
             .clickable(onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,

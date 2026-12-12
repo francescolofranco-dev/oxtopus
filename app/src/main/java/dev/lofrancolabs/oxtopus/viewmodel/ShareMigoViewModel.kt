@@ -322,7 +322,8 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
         notes: String = "",
         receiptPhotoPath: String? = null,
         createdAtEpochMs: Long? = null,
-        currency: CurrencyOption? = null
+        currency: CurrencyOption? = null,
+        onSaved: ((Long) -> Unit)? = null
     ) {
         viewModelScope.launch {
             val savedId = repository.saveExpense(
@@ -339,6 +340,7 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
                 createdAtEpochMs = createdAtEpochMs,
                 currency = currency
             )
+            onSaved?.invoke(savedId)
             syncCoordinator.onExpenseSaved(groupId, savedId)
         }
     }

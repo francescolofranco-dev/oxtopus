@@ -17,6 +17,7 @@ struct TripDetailView: View {
     let onClickMember: (Member) -> Void
     var onFetchExchangeRates: () async -> ExchangeRateTable = { CurrencyConverter.fallbackRates }
     var onConvertTripToCurrency: (CurrencyOption, ExchangeRateTable) -> Void = { _, _ in }
+    var highlightedExpenseId: Int64? = nil
 
     @State private var showSettlementsSheet = false
     @State private var showTotalsSheet = false
@@ -267,7 +268,12 @@ struct TripDetailView: View {
                         } else {
                             LazyVStack(spacing: 0) {
                                 ForEach(detail.activities) { item in
-                                    expenseRow(item: item, currency: item.currency, identityMemberId: trip.identityMemberId)
+                                    expenseRow(
+                                        item: item,
+                                        currency: item.currency,
+                                        identityMemberId: trip.identityMemberId,
+                                        isHighlighted: item.id == highlightedExpenseId
+                                    )
                                 }
                             }
                             .padding(.top, 8)
@@ -412,7 +418,12 @@ struct TripDetailView: View {
         .buttonStyle(.plain)
     }
 
-    private func expenseRow(item: ActivityItemUiModel, currency: CurrencyOption, identityMemberId: Int64) -> some View {
+    private func expenseRow(
+        item: ActivityItemUiModel,
+        currency: CurrencyOption,
+        identityMemberId: Int64,
+        isHighlighted: Bool = false
+    ) -> some View {
         let md = TripDateFormatter.formatMonthAndDay(epochMs: item.createdAtEpochMs)
         return Button {
             onClickActivity(item)
@@ -484,6 +495,8 @@ struct TripDetailView: View {
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 12)
+            .background(isHighlighted ? c.mint.opacity(0.65) : Color.clear)
+            .animation(.easeInOut(duration: 0.5), value: isHighlighted)
         }
         .buttonStyle(.plain)
     }

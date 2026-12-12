@@ -29,6 +29,17 @@ struct OxtopusRootView: View {
     @State private var joinSheetRequest: JoinSheetRequest?
     @State private var didApplyScreenshotRoute = false
 
+    @State private var activeFeedbackToast: FeedbackToastState?
+    @State private var feedbackToastTask: Task<Void, Never>?
+    @State private var highlightedExpenseId: Int64?
+    @State private var highlightExpenseTask: Task<Void, Never>?
+
+    private struct FeedbackToastState: Identifiable, Equatable {
+        let id = UUID()
+        let title: String
+        let subtitle: String?
+    }
+
     private struct JoinSheetRequest: Identifiable {
         let id = UUID()
         let payload: SharedTripPayload?
@@ -77,13 +88,30 @@ struct OxtopusRootView: View {
                 let selectedDetail = currentTab == .home ? selectedTripId.flatMap { uiState.groupDetails[$0] } : nil
 
                 TabView(selection: $currentTab) {
-                    homeTabContent(uiState: uiState, currentUser: currentUser, selectedDetail: selectedDetail, colors: colors)
-                        .toolbarBackground(colors.card, for: .tabBar)
-                        .toolbarBackground(.visible, for: .tabBar)
-                        .tabItem {
-                            Label("Trips", systemImage: "airplane")
+                    ZStack(alignment: .bottom) {
+                        homeTabContent(uiState: uiState, currentUser: currentUser, selectedDetail: selectedDetail, colors: colors)
+
+                        if let toast = activeFeedbackToast {
+                            let hasBottomFab = (selectedDetail != nil && !showTripSettings) ||
+                                (selectedDetail == nil && !uiState.groups.isEmpty)
+                            ConfirmationToast(
+                                title: toast.title,
+                                subtitle: toast.subtitle,
+                                onDismiss: dismissFeedbackToast
+                            )
+                            .padding(.horizontal, 18)
+                            .padding(.bottom, hasBottomFab ? 82 : 18)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                            .zIndex(10)
                         }
-                        .tag(MainTab.home)
+                    }
+                    .animation(.spring(response: 0.32, dampingFraction: 0.86), value: activeFeedbackToast?.id)
+                    .toolbarBackground(colors.card, for: .tabBar)
+                    .toolbarBackground(.visible, for: .tabBar)
+                    .tabItem {
+                        Label("Trips", systemImage: "airplane")
+                    }
+                    .tag(MainTab.home)
 
                     ScrollView {
                         VStack(alignment: .leading, spacing: 0) {
@@ -125,6 +153,14 @@ struct OxtopusRootView: View {
                                 editingExpense = nil
                             },
                             onSave: { id, groupId, desc, totalCents, payerId, splitType, icon, splits, notes, receiptPath, createdAt, currency in
+                                let feedback = ExpenseComposerHelper.formatExpenseSavedFeedback(
+                                    isEditing: id != nil,
+                                    description: desc,
+                                    amountCents: totalCents,
+                                    currency: currency
+                                )
+                                let generator = UINotificationFeedbackGenerator()
+                                generator.notificationOccurred(.success)
                                 viewModel.saveExpense(
                                     expenseId: id,
                                     groupId: groupId,
@@ -137,10 +173,14 @@ struct OxtopusRootView: View {
                                     notes: notes,
                                     receiptPhotoPath: receiptPath,
                                     createdAtEpochMs: createdAt,
-                                    currency: currency
+                                    currency: currency,
+                                    onSaved: { savedId in
+                                        highlightSavedExpense(savedId)
+                                    }
                                 )
                                 showExpenseScreen = false
                                 editingExpense = nil
+                                showFeedbackToast(title: feedback.title, subtitle: feedback.subtitle)
                             }
                         )
                         .preferredColorScheme(preferredColorScheme)
@@ -547,7 +587,8 @@ struct OxtopusRootView: View {
                         targetCurrency: targetCurrency,
                         rates: rates
                     )
-                }
+                },
+                highlightedExpenseId: highlightedExpenseId
             )
         } else {
             ZStack(alignment: .bottomTrailing) {
@@ -606,6 +647,50 @@ struct OxtopusRootView: View {
                     .padding(.trailing, 20)
                     .padding(.bottom, 18)
                 }
+            }
+        }
+    }
+
+    private func showFeedbackToast(title: String, subtitle: String?) {
+        feedbackToastTask?.cancel()
+        let toast = FeedbackToastState(title: title, subtitle: subtitle)
+        feedbackToastTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(160))
+            guard !Task.isCancelled else { return }
+            withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                activeFeedbackToast = toast
+            }
+            let announcement = if let subtitle, !subtitle.isEmpty {
+                "\(title), \(subtitle)"
+            } else {
+                title
+            }
+            UIAccessibility.post(notification: .announcement, argument: announcement)
+            try? await Task.sleep(for: .milliseconds(3200))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.2)) {
+                if activeFeedbackToast?.id == toast.id {
+                    activeFeedbackToast = nil
+                }
+            }
+        }
+    }
+
+    private func dismissFeedbackToast() {
+        feedbackToastTask?.cancel()
+        withAnimation(.easeOut(duration: 0.2)) {
+            activeFeedbackToast = nil
+        }
+    }
+
+    private func highlightSavedExpense(_ expenseId: Int64) {
+        highlightExpenseTask?.cancel()
+        highlightedExpenseId = expenseId
+        highlightExpenseTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(2200))
+            guard !Task.isCancelled else { return }
+            if highlightedExpenseId == expenseId {
+                highlightedExpenseId = nil
             }
         }
     }

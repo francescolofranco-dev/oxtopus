@@ -3,10 +3,17 @@ package dev.lofrancolabs.oxtopus.ui
 import android.Manifest
 import android.net.Uri
 import android.os.Build
+import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -38,12 +45,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.lofrancolabs.oxtopus.data.PhotoStorageHelper
+import dev.lofrancolabs.oxtopus.domain.ExpenseComposerHelper
 import dev.lofrancolabs.oxtopus.domain.InviteDecodeResult
 import dev.lofrancolabs.oxtopus.domain.InviteLinkCodec
 import dev.lofrancolabs.oxtopus.domain.ProfileHelper
@@ -54,6 +63,7 @@ import dev.lofrancolabs.oxtopus.model.Member
 import dev.lofrancolabs.oxtopus.model.SuggestedTransfer
 import dev.lofrancolabs.oxtopus.notifications.OxtopusNotificationHelper
 import dev.lofrancolabs.oxtopus.ui.components.BottomNavBar
+import dev.lofrancolabs.oxtopus.ui.components.ConfirmationToast
 import dev.lofrancolabs.oxtopus.ui.components.TopBrandBar
 import dev.lofrancolabs.oxtopus.ui.dialogs.CreateEditGroupDialog
 import dev.lofrancolabs.oxtopus.ui.dialogs.ExpenseDetailDialog
@@ -72,6 +82,13 @@ import dev.lofrancolabs.oxtopus.ui.screens.TripSettingsScreen
 import dev.lofrancolabs.oxtopus.ui.screens.WelcomeNameScreen
 import dev.lofrancolabs.oxtopus.ui.theme.ShareMigoTheme
 import dev.lofrancolabs.oxtopus.viewmodel.ShareMigoViewModel
+import kotlinx.coroutines.delay
+
+private data class FeedbackToastState(
+    val id: Long,
+    val title: String,
+    val subtitle: String?
+)
 
 @Composable
 fun ShareMigoApp(
@@ -124,7 +141,34 @@ fun ShareMigoApp(
         }
 
         val context = LocalContext.current
+        val rootView = LocalView.current
         val currentUser = uiState.currentUser!!
+
+        var activeFeedbackToast by remember { mutableStateOf<FeedbackToastState?>(null) }
+        var displayedFeedbackToast by remember { mutableStateOf<FeedbackToastState?>(null) }
+        var feedbackSequence by remember { mutableStateOf(0L) }
+        var highlightedExpenseId by remember { mutableStateOf<Long?>(null) }
+
+        val showFeedbackToast: (String, String?) -> Unit = { title, subtitle ->
+            feedbackSequence += 1L
+            val nextToast = FeedbackToastState(id = feedbackSequence, title = title, subtitle = subtitle)
+            displayedFeedbackToast = nextToast
+            activeFeedbackToast = nextToast
+        }
+
+        LaunchedEffect(activeFeedbackToast?.id) {
+            if (activeFeedbackToast != null) {
+                delay(3_200L)
+                activeFeedbackToast = null
+            }
+        }
+
+        LaunchedEffect(highlightedExpenseId) {
+            if (highlightedExpenseId != null) {
+                delay(2_200L)
+                highlightedExpenseId = null
+            }
+        }
 
         // Dialog state
         var showGroupDialog by remember { mutableStateOf(false) }
@@ -359,7 +403,8 @@ fun ShareMigoApp(
                             onFetchExchangeRates = viewModel::fetchExchangeRates,
                             onConvertTripToCurrency = { targetCurrency, rates ->
                                 viewModel.convertTripToCurrency(selectedDetail.summary.id, targetCurrency, rates)
-                            }
+                            },
+                            highlightedExpenseId = highlightedExpenseId
                         )
                     }
 
@@ -483,6 +528,27 @@ fun ShareMigoApp(
                         }
                     }
                 }
+
+                val hasBottomFab = (selectedDetail != null && !showTripSettings) ||
+                    (selectedDetail == null && currentTab == MainTab.HOME && uiState.groups.isNotEmpty())
+                AnimatedVisibility(
+                    visible = activeFeedbackToast != null,
+                    enter = fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 2 },
+                    exit = fadeOut(tween(180)) + slideOutVertically(tween(200)) { it / 2 },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 18.dp)
+                        .padding(bottom = if (hasBottomFab) 82.dp else 18.dp)
+                        .widthIn(max = 460.dp)
+                ) {
+                    displayedFeedbackToast?.let { toast ->
+                        ConfirmationToast(
+                            title = toast.title,
+                            subtitle = toast.subtitle,
+                            onDismiss = { activeFeedbackToast = null }
+                        )
+                    }
+                }
             }
         }
 
@@ -498,6 +564,18 @@ fun ShareMigoApp(
                     editingExpense = null
                 },
                 onSave = { id, groupId, desc, totalCents, payerId, splitType, categoryIconKey, splits, notes, receiptPhotoPath, createdAt, currency ->
+                    val feedback = ExpenseComposerHelper.formatExpenseSavedFeedback(
+                        isEditing = id != null,
+                        description = desc,
+                        amountCents = totalCents,
+                        currency = currency
+                    )
+                    val hapticType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        HapticFeedbackConstants.CONFIRM
+                    } else {
+                        HapticFeedbackConstants.KEYBOARD_TAP
+                    }
+                    rootView.performHapticFeedback(hapticType)
                     viewModel.saveExpense(
                         expenseId = id,
                         groupId = groupId,
@@ -510,10 +588,14 @@ fun ShareMigoApp(
                         notes = notes,
                         receiptPhotoPath = receiptPhotoPath,
                         createdAtEpochMs = createdAt,
-                        currency = currency
+                        currency = currency,
+                        onSaved = { savedId ->
+                            highlightedExpenseId = savedId
+                        }
                     )
                     showExpenseScreen = false
                     editingExpense = null
+                    showFeedbackToast(feedback.title, feedback.subtitle)
                 }
             )
         }

@@ -45,6 +45,9 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -867,6 +870,79 @@ fun TripCoverPickerCard(
                 color = Color.White.copy(alpha = 0.8f),
                 fontSize = 11.sp
             )
+        }
+    }
+}
+
+@Composable
+fun ConfirmationToast(
+    title: String,
+    subtitle: String?,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val c = ShareMigoTheme.colors
+    val containerColor = if (c.isDark) Color(0xFF1D3328) else c.ink
+    val titleColor = if (c.isDark) c.ink else Color.White
+    val subtitleColor = if (c.isDark) c.muted else Color.White.copy(alpha = 0.78f)
+    val badgeBg = if (c.isDark) c.primary else c.mint
+    val badgeIconTint = if (c.isDark) c.onPrimary else c.primary
+    val borderStroke = if (c.isDark) BorderStroke(1.dp, c.mintDivider) else null
+
+    Surface(
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onDismiss)
+            .semantics(mergeDescendants = true) {
+                liveRegion = LiveRegionMode.Polite
+            },
+        shape = RoundedCornerShape(18.dp),
+        color = containerColor,
+        border = borderStroke,
+        shadowElevation = 8.dp
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(CircleShape)
+                    .background(badgeBg),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = ShareMigoIcons.Check,
+                    contentDescription = null,
+                    tint = badgeIconTint,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f, fill = false),
+                verticalArrangement = Arrangement.spacedBy(1.dp)
+            ) {
+                Text(
+                    text = title,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = titleColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = subtitleColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
     }
 }

@@ -114,6 +114,34 @@ final class DomainTests: XCTestCase {
         XCTAssertEqual(ExpenseComposerHelper.inferCategoryIcon(description: "Airport taxi"), .car)
         XCTAssertEqual(ExpenseComposerHelper.inferCategoryIcon(description: "Museum ticket"), .plane)
 
+        XCTAssertEqual(
+            ExpenseComposerHelper.formatExpenseSavedFeedback(
+                isEditing: false,
+                description: "  Tapas dinner  ",
+                amountCents: 4250,
+                currency: .eur
+            ),
+            ExpenseSavedFeedback(title: "Expense added", subtitle: "Tapas dinner · €42.50")
+        )
+        XCTAssertEqual(
+            ExpenseComposerHelper.formatExpenseSavedFeedback(
+                isEditing: true,
+                description: "Shinkansen",
+                amountCents: 1_400_000,
+                currency: .jpy
+            ),
+            ExpenseSavedFeedback(title: "Expense updated", subtitle: "Shinkansen · ¥14,000")
+        )
+        XCTAssertEqual(
+            ExpenseComposerHelper.formatExpenseSavedFeedback(
+                isEditing: false,
+                description: "   ",
+                amountCents: 1800,
+                currency: .usd
+            ),
+            ExpenseSavedFeedback(title: "Expense added", subtitle: "$18.00")
+        )
+
         XCTAssertNil(ProfileHelper.validateOptionalEmail(""))
         XCTAssertNil(ProfileHelper.validateOptionalEmail("fra@lofrancolabs.dev"))
         XCTAssertNotNil(ProfileHelper.validateOptionalEmail("not-an-email"))

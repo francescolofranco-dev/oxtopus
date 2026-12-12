@@ -111,4 +111,35 @@ class ExpenseComposerHelperTest {
             ExpenseComposerHelper.formatSplitTileSubtitle(SplitType.SHARES, 8450L, 4, 4, CurrencyOption.EUR)
         )
     }
+
+    @Test
+    fun formatExpenseSavedFeedback_formatsAddEditAndCurrencies() {
+        assertEquals(
+            ExpenseSavedFeedback(title = "Expense added", subtitle = "Tapas dinner · €42.50"),
+            ExpenseComposerHelper.formatExpenseSavedFeedback(
+                isEditing = false,
+                description = "  Tapas dinner  ",
+                amountCents = 4250L,
+                currency = CurrencyOption.EUR
+            )
+        )
+        assertEquals(
+            ExpenseSavedFeedback(title = "Expense updated", subtitle = "Shinkansen · ¥14,000"),
+            ExpenseComposerHelper.formatExpenseSavedFeedback(
+                isEditing = true,
+                description = "Shinkansen",
+                amountCents = 1_400_000L,
+                currency = CurrencyOption.JPY
+            )
+        )
+        assertEquals(
+            ExpenseSavedFeedback(title = "Expense added", subtitle = "$18.00"),
+            ExpenseComposerHelper.formatExpenseSavedFeedback(
+                isEditing = false,
+                description = "   ",
+                amountCents = 1800L,
+                currency = CurrencyOption.USD
+            )
+        )
+    }
 }

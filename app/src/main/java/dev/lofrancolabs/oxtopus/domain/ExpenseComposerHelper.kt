@@ -27,6 +27,11 @@ sealed class ExpenseBalanceImpact {
     data object NotInvolved : ExpenseBalanceImpact()
 }
 
+data class ExpenseSavedFeedback(
+    val title: String,
+    val subtitle: String
+)
+
 object ExpenseComposerHelper {
 
     val QUICK_EXPENSE_SUGGESTIONS = listOf(
@@ -142,5 +147,22 @@ object ExpenseComposerHelper {
         SplitType.EXACT -> "Custom amounts"
         SplitType.PERCENT -> "Custom %"
         SplitType.SHARES -> "Weighted shares"
+    }
+
+    fun formatExpenseSavedFeedback(
+        isEditing: Boolean,
+        description: String,
+        amountCents: Long,
+        currency: CurrencyOption
+    ): ExpenseSavedFeedback {
+        val title = if (isEditing) "Expense updated" else "Expense added"
+        val formattedAmount = CurrencyFormatter.format(amountCents, currency)
+        val trimmedDescription = description.trim()
+        val subtitle = if (trimmedDescription.isNotEmpty()) {
+            "$trimmedDescription · $formattedAmount"
+        } else {
+            formattedAmount
+        }
+        return ExpenseSavedFeedback(title = title, subtitle = subtitle)
     }
 }

@@ -29,6 +29,16 @@ public enum ExpenseBalanceImpact: Equatable, Sendable {
     case notInvolved
 }
 
+public struct ExpenseSavedFeedback: Equatable, Sendable {
+    public let title: String
+    public let subtitle: String
+
+    public init(title: String, subtitle: String) {
+        self.title = title
+        self.subtitle = subtitle
+    }
+}
+
 public enum ExpenseComposerHelper {
 
     public static let quickExpenseSuggestions: [QuickExpenseSuggestion] = [
@@ -147,5 +157,20 @@ public enum ExpenseComposerHelper {
         case .shares:
             return "Weighted shares"
         }
+    }
+
+    public static func formatExpenseSavedFeedback(
+        isEditing: Bool,
+        description: String,
+        amountCents: Int64,
+        currency: CurrencyOption
+    ) -> ExpenseSavedFeedback {
+        let title = isEditing ? "Expense updated" : "Expense added"
+        let formattedAmount = CurrencyFormatter.format(amountCents, currency: currency)
+        let trimmedDescription = description.trimmingCharacters(in: .whitespacesAndNewlines)
+        let subtitle = trimmedDescription.isEmpty
+            ? formattedAmount
+            : "\(trimmedDescription) · \(formattedAmount)"
+        return ExpenseSavedFeedback(title: title, subtitle: subtitle)
     }
 }

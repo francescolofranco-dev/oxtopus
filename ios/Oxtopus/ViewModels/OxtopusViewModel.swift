@@ -80,7 +80,8 @@ final class OxtopusViewModel {
         notes: String = "",
         receiptPhotoPath: String? = nil,
         createdAtEpochMs: Int64? = nil,
-        currency: CurrencyOption? = nil
+        currency: CurrencyOption? = nil,
+        onSaved: ((Int64) -> Void)? = nil
     ) {
         Task {
             let savedId = await store.saveExpense(
@@ -98,6 +99,7 @@ final class OxtopusViewModel {
                 currency: currency
             )
             await refreshUiState()
+            onSaved?(savedId)
             await syncCoordinator.onExpenseSaved(groupId: groupId, expenseId: savedId)
         }
     }
