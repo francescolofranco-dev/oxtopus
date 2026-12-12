@@ -719,222 +719,377 @@ private struct TripSettlementsSheet: View {
         let canSettleMyPart = !trip.isSettled && !myTransfers.isEmpty
         let canReopen = trip.isSettled && trip.isManuallySettled && (trip.members.count <= 1 || trip.expenseCount == 0)
 
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    Text(trip.isSettled
-                        ? "All balances in \(trip.name) are settled."
-                        : "Payments happen outside the app — mark what's settled here.")
+        let membersById = Dictionary(uniqueKeysWithValues: trip.members.map { ($0.id, $0) })
+
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 12) {
+                    CategoryTile(
+                        iconKey: trip.isSettled ? .check : .transfer,
+                        colorTheme: .mint,
+                        size: 42,
+                        cornerRadius: 13,
+                        iconSize: 18
+                    )
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(trip.isSettled ? "Trip settled" : "Settle up")
+                            .font(.system(size: 20, weight: .bold))
+                            .foregroundStyle(c.ink)
+                        Text(trip.name)
+                            .font(.system(size: 13))
+                            .foregroundStyle(c.muted)
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                    Button(action: onDismiss) {
+                        ZStack {
+                            Circle()
+                                .fill(c.card)
+                            Circle()
+                                .stroke(c.line, lineWidth: 1)
+                            Image(systemName: "xmark")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(c.muted)
+                        }
+                        .frame(width: 34, height: 34)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Close")
+                }
+                .padding(.top, 8)
+
+                if !trip.isSettled {
+                    Text("Payments happen outside the app — mark what's settled here.")
                         .font(.system(size: 13))
                         .foregroundStyle(c.muted)
+                }
 
-                    if trip.isSettled {
-                        HStack(spacing: 12) {
-                            CategoryTile(iconKey: .check, colorTheme: .mint, size: 38, cornerRadius: 11, iconSize: 18)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("All settled")
-                                    .font(.system(size: 15, weight: .bold))
-                                    .foregroundStyle(c.ink)
-                                Text(canReopen
-                                    ? "You can reopen this trip anytime."
-                                    : "Add an expense or delete a settlement entry to reopen.")
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(c.muted)
-                            }
+                if trip.isSettled {
+                    VStack(spacing: 8) {
+                        ZStack {
+                            Circle()
+                                .fill(c.primary)
+                                .frame(width: 48, height: 48)
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 20, weight: .bold))
+                                .foregroundStyle(c.onPrimary)
                         }
-                        .padding(14)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(c.bg)
-                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .stroke(c.line, lineWidth: 1)
-                        )
-                    } else {
-                        if !isSoloTrip {
-                            if canSettleMyPart {
-                                VStack(alignment: .leading, spacing: 10) {
-                                    Text("Settle your part")
-                                        .font(.system(size: 15, weight: .bold))
-                                        .foregroundStyle(c.ink)
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        ForEach(myTransfers) { transfer in
-                                            transferSummaryLine(transfer, identityMemberId: trip.identityMemberId)
-                                        }
+                        Text("All settled up")
+                            .font(.system(size: 17, weight: .bold))
+                            .foregroundStyle(c.ink)
+                        Text("All balances in \(trip.name) are settled.")
+                            .font(.system(size: 13))
+                            .foregroundStyle(c.muted)
+                            .multilineTextAlignment(.center)
+                        Text(canReopen
+                            ? "You can reopen this trip anytime."
+                            : "Add an expense or delete a settlement entry to reopen.")
+                            .font(.system(size: 12))
+                            .foregroundStyle(c.muted)
+                            .multilineTextAlignment(.center)
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 22)
+                    .frame(maxWidth: .infinity)
+                    .background(c.mint)
+                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .stroke(c.mintBorder, lineWidth: 1)
+                    )
+
+                    if canReopen {
+                        Button(action: onReopenTrip) {
+                            HStack(spacing: 8) {
+                                Image(systemName: "arrow.uturn.backward")
+                                    .font(.system(size: 14, weight: .bold))
+                                Text("Reopen trip")
+                                    .font(.system(size: 14, weight: .bold))
+                            }
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 48)
+                            .foregroundStyle(c.primary)
+                            .background(c.card)
+                            .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 15, style: .continuous)
+                                    .stroke(c.line, lineWidth: 1)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                } else {
+                    if !isSoloTrip {
+                        if canSettleMyPart {
+                            CardListContainer(cornerRadius: 20) {
+                                HStack {
+                                    Text("YOUR PART")
+                                        .font(.system(size: 11, weight: .bold))
+                                        .tracking(0.8)
+                                        .foregroundStyle(c.muted)
+                                    Spacer()
+                                    if myTransfers.count > 1 {
+                                        Text("\(myTransfers.count) transfers")
+                                            .font(.system(size: 11, weight: .bold))
+                                            .foregroundStyle(c.primary)
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 4)
+                                            .background(c.mint)
+                                            .clipShape(Capsule())
                                     }
-                                    OxtopusButton(title: "Settle my part") {
+                                }
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 12)
+
+                                Divider().overlay(c.line)
+
+                                ForEach(Array(myTransfers.enumerated()), id: \.element.id) { idx, transfer in
+                                    if idx > 0 { Divider().overlay(c.line) }
+                                    let counterpartyId = transfer.fromMemberId == trip.identityMemberId
+                                        ? transfer.toMemberId
+                                        : transfer.fromMemberId
+                                    let counterpartyName = transfer.fromMemberId == trip.identityMemberId
+                                        ? transfer.toMemberName
+                                        : transfer.fromMemberName
+                                    settlementTransferRow(
+                                        transfer,
+                                        identityMemberId: trip.identityMemberId,
+                                        avatarMember: membersById[counterpartyId],
+                                        fallbackName: counterpartyName,
+                                        subtitle: transfer.currentUserIsPayer
+                                            ? "You pay outside the app"
+                                            : "Pays you outside the app",
+                                        amountColor: transfer.currentUserIsPayer ? c.debt : c.primary
+                                    )
+                                }
+
+                                BoxSpacingButtonContainer {
+                                    OxtopusButton(title: "Settle my part", iconSystemName: "checkmark") {
                                         showSettleMyPartConfirm = true
                                     }
                                 }
-                                .padding(14)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(c.bg)
-                                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                        .stroke(c.line, lineWidth: 1)
-                                )
-                            } else {
-                                HStack(spacing: 10) {
-                                    Image(systemName: "checkmark")
-                                        .font(.system(size: 13, weight: .bold))
-                                        .foregroundStyle(c.primary)
-                                    Text(otherOpenTransfers.isEmpty
-                                        ? "Your part is settled"
-                                        : "Your part is settled · Others still have open balances")
-                                        .font(.system(size: 13, weight: .medium))
-                                        .foregroundStyle(c.muted)
-                                }
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 12)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(c.bg)
-                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                        .stroke(c.line, lineWidth: 1)
-                                )
                             }
-                        }
-
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("Settle whole trip")
-                                .font(.system(size: 15, weight: .bold))
-                                .foregroundStyle(c.ink)
-                            if myTransfers.isEmpty && !otherOpenTransfers.isEmpty {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    ForEach(otherOpenTransfers) { transfer in
-                                        transferSummaryLine(transfer, identityMemberId: trip.identityMemberId)
+                        } else {
+                            HStack(spacing: 12) {
+                                ZStack {
+                                    Circle()
+                                        .fill(c.primary)
+                                        .frame(width: 28, height: 28)
+                                    Image(systemName: "checkmark")
+                                        .font(.system(size: 12, weight: .bold))
+                                        .foregroundStyle(c.onPrimary)
+                                }
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Your part is settled")
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(c.ink)
+                                    if !otherOpenTransfers.isEmpty {
+                                        Text("Others still have open balances")
+                                            .font(.system(size: 12))
+                                            .foregroundStyle(c.muted)
                                     }
                                 }
-                            } else {
-                                Text(detail.suggestedTransfers.isEmpty
-                                    ? "Mark \(trip.name) as settled."
-                                    : "Marks everyone's balance in \(trip.name) as settled.")
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(c.muted)
                             }
-                            OxtopusButton(title: "Settle whole trip", isSecondary: canSettleMyPart) {
+                            .padding(14)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(c.mint)
+                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                    .stroke(c.mintBorder, lineWidth: 1)
+                            )
+                        }
+                    }
+
+                    CardListContainer(cornerRadius: 20) {
+                        Text("WHOLE TRIP")
+                            .font(.system(size: 11, weight: .bold))
+                            .tracking(0.8)
+                            .foregroundStyle(c.muted)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 12)
+
+                        Divider().overlay(c.line)
+
+                        if myTransfers.isEmpty && !otherOpenTransfers.isEmpty {
+                            ForEach(Array(otherOpenTransfers.enumerated()), id: \.element.id) { idx, transfer in
+                                if idx > 0 { Divider().overlay(c.line) }
+                                settlementTransferRow(
+                                    transfer,
+                                    identityMemberId: trip.identityMemberId,
+                                    avatarMember: membersById[transfer.fromMemberId],
+                                    fallbackName: transfer.fromMemberName,
+                                    subtitle: "Between group members",
+                                    amountColor: c.ink
+                                )
+                            }
+                        } else {
+                            Text(detail.suggestedTransfers.isEmpty
+                                ? "Mark \(trip.name) as settled."
+                                : "Marks everyone's remaining balance in \(trip.name) as settled.")
+                                .font(.system(size: 13))
+                                .foregroundStyle(c.muted)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 12)
+                        }
+
+                        BoxSpacingButtonContainer {
+                            OxtopusButton(
+                                title: "Settle whole trip",
+                                iconSystemName: canSettleMyPart ? nil : "checkmark",
+                                isSecondary: canSettleMyPart
+                            ) {
                                 showSettleWholeTripConfirm = true
                             }
                         }
-                        .padding(14)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(c.bg)
-                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .stroke(c.line, lineWidth: 1)
-                        )
+                    }
 
-                        if !foreignCurrencies.isEmpty {
-                            Button {
-                                guard !isFetchingFx else { return }
-                                isFetchingFx = true
-                                Task {
-                                    let rates = await onFetchExchangeRates()
-                                    isFetchingFx = false
-                                    pendingConvertRates = rates
+                    if !foreignCurrencies.isEmpty {
+                        Button {
+                            guard !isFetchingFx else { return }
+                            isFetchingFx = true
+                            Task {
+                                let rates = await onFetchExchangeRates()
+                                isFetchingFx = false
+                                pendingConvertRates = rates
+                            }
+                        } label: {
+                            HStack(spacing: 12) {
+                                ZStack {
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .fill(c.card)
+                                        .frame(width: 34, height: 34)
+                                    Image(systemName: "arrow.left.arrow.right")
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(c.primary)
                                 }
-                            } label: {
-                                HStack {
+                                VStack(alignment: .leading, spacing: 2) {
                                     Text(isFetchingFx
                                         ? "Fetching ECB rates…"
                                         : "Convert \(foreignCurrencies.map(\.code).joined(separator: ", ")) to \(currency.code)")
                                         .font(.system(size: 13, weight: .semibold))
                                         .foregroundStyle(c.primary)
-                                    Spacer()
-                                    Text("ECB rates")
+                                    Text("Uses latest ECB exchange rates")
                                         .font(.system(size: 12))
                                         .foregroundStyle(c.muted)
                                 }
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 12)
-                                .background(c.mint)
-                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                        .stroke(c.mintBorder, lineWidth: 1)
-                                )
+                                Spacer()
+                                Text("ECB")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundStyle(c.primary)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 4)
+                                    .background(c.card)
+                                    .clipShape(Capsule())
                             }
-                            .buttonStyle(.plain)
-                            .disabled(isFetchingFx)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 12)
+                            .background(c.mint)
+                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                    .stroke(c.mintBorder, lineWidth: 1)
+                            )
                         }
-                    }
-
-                    HStack(spacing: 10) {
-                        if trip.isSettled && canReopen {
-                            OxtopusButton(title: "Reopen trip", isSecondary: true, action: onReopenTrip)
-                            OxtopusButton(title: "Close", action: onDismiss)
-                        } else {
-                            OxtopusButton(title: "Close", isSecondary: !trip.isSettled, action: onDismiss)
-                        }
+                        .buttonStyle(.plain)
+                        .disabled(isFetchingFx)
                     }
                 }
-                .padding(20)
             }
-            .background(c.card.ignoresSafeArea())
-            .navigationTitle(trip.isSettled ? "Trip settled" : "Settle up")
-            .navigationBarTitleDisplayMode(.inline)
-            .alert("Settle your part?", isPresented: $showSettleMyPartConfirm) {
-                Button("Settle my part", action: onSettleMyPart)
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                let lines = myTransfers.map {
+            .padding(20)
+        }
+        .background(c.bg.ignoresSafeArea())
+        .alert("Settle your part?", isPresented: $showSettleMyPartConfirm) {
+            Button("Settle my part", action: onSettleMyPart)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            let lines = myTransfers.map {
+                "• \(transferHeadline($0, identityMemberId: trip.identityMemberId)): \(CurrencyFormatter.format($0.amountCents, currency: $0.currency))"
+            }.joined(separator: "\n")
+            Text("Marks your balance in \(trip.name) as settled:\n\n\(lines)")
+        }
+        .alert("Settle whole trip?", isPresented: $showSettleWholeTripConfirm) {
+            Button("Settle trip", action: onSettleWholeTrip)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            if detail.suggestedTransfers.isEmpty {
+                Text("Mark \(trip.name) as settled?")
+            } else {
+                let lines = detail.suggestedTransfers.map {
                     "• \(transferHeadline($0, identityMemberId: trip.identityMemberId)): \(CurrencyFormatter.format($0.amountCents, currency: $0.currency))"
                 }.joined(separator: "\n")
-                Text("Marks your balance in \(trip.name) as settled:\n\n\(lines)")
+                Text("Marks all remaining balances in \(trip.name) as settled:\n\n\(lines)")
             }
-            .alert("Settle whole trip?", isPresented: $showSettleWholeTripConfirm) {
-                Button("Settle trip", action: onSettleWholeTrip)
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                if detail.suggestedTransfers.isEmpty {
-                    Text("Mark \(trip.name) as settled?")
-                } else {
-                    let lines = detail.suggestedTransfers.map {
-                        "• \(transferHeadline($0, identityMemberId: trip.identityMemberId)): \(CurrencyFormatter.format($0.amountCents, currency: $0.currency))"
-                    }.joined(separator: "\n")
-                    Text("Marks all remaining balances in \(trip.name) as settled:\n\n\(lines)")
-                }
+        }
+        .alert(
+            "Convert all to \(currency.code)?",
+            isPresented: Binding(
+                get: { pendingConvertRates != nil },
+                set: { if !$0 { pendingConvertRates = nil } }
+            ),
+            presenting: pendingConvertRates
+        ) { rates in
+            Button("Convert all") {
+                pendingConvertRates = nil
+                onConvertTripToCurrency(currency, rates)
+                onDismiss()
             }
-            .alert(
-                "Convert all to \(currency.code)?",
-                isPresented: Binding(
-                    get: { pendingConvertRates != nil },
-                    set: { if !$0 { pendingConvertRates = nil } }
-                ),
-                presenting: pendingConvertRates
-            ) { rates in
-                Button("Convert all") {
-                    pendingConvertRates = nil
-                    onConvertTripToCurrency(currency, rates)
-                    onDismiss()
-                }
-                Button("Cancel", role: .cancel) {
-                    pendingConvertRates = nil
-                }
-            } message: { rates in
-                let foreignCount = detail.activities.filter { $0.currency != currency }.count
-                let rateLines = foreignCurrencies.map { fromCur in
-                    "• \(CurrencyConverter.formatRate(from: fromCur, to: currency, table: rates))"
-                }.joined(separator: "\n")
-                let sourceLabel = rates.isFallback ? rates.date : "ECB rates · \(rates.date)"
-                Text("\(foreignCount) \(foreignCount == 1 ? "entry" : "entries") will be converted to \(currency.code) (\(sourceLabel)):\n\n\(rateLines)")
+            Button("Cancel", role: .cancel) {
+                pendingConvertRates = nil
             }
+        } message: { rates in
+            let foreignCount = detail.activities.filter { $0.currency != currency }.count
+            let rateLines = foreignCurrencies.map { fromCur in
+                "• \(CurrencyConverter.formatRate(from: fromCur, to: currency, table: rates))"
+            }.joined(separator: "\n")
+            let sourceLabel = rates.isFallback ? rates.date : "ECB rates · \(rates.date)"
+            Text("\(foreignCount) \(foreignCount == 1 ? "entry" : "entries") will be converted to \(currency.code) (\(sourceLabel)):\n\n\(rateLines)")
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-        .presentationBackground(c.card)
+        .presentationBackground(c.bg)
     }
 
-    private func transferSummaryLine(_ transfer: SuggestedTransfer, identityMemberId: Int64) -> some View {
-        let amountColor: Color = transfer.currentUserIsPayer
-            ? c.debt
-            : (transfer.involvesCurrentUser ? c.primary : c.ink)
-        return (Text("\(transferHeadline(transfer, identityMemberId: identityMemberId)) ").foregroundColor(c.muted)
-            + Text(CurrencyFormatter.format(transfer.amountCents, currency: transfer.currency)).foregroundColor(amountColor).fontWeight(.semibold))
-            .font(.system(size: 13))
+    @ViewBuilder
+    private func BoxSpacingButtonContainer<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        content().padding(14)
+    }
+
+    private func settlementTransferRow(
+        _ transfer: SuggestedTransfer,
+        identityMemberId: Int64,
+        avatarMember: Member?,
+        fallbackName: String,
+        subtitle: String,
+        amountColor: Color
+    ) -> some View {
+        let initials = avatarMember?.initials ?? Member(id: 0, name: fallbackName, isCurrentUser: false).initials
+        return HStack(spacing: 12) {
+            MemberAvatar(
+                initials: initials,
+                colorTheme: avatarMember?.avatarColorKey ?? .sand,
+                size: 36,
+                avatarPhotoPath: avatarMember?.avatarPhotoPath
+            )
+            VStack(alignment: .leading, spacing: 2) {
+                Text(transferHeadline(transfer, identityMemberId: identityMemberId))
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(c.ink)
+                    .lineLimit(1)
+                Text(subtitle)
+                    .font(.system(size: 12))
+                    .foregroundStyle(c.muted)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            Text(CurrencyFormatter.format(transfer.amountCents, currency: transfer.currency))
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(amountColor)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
     }
 
     private func transferHeadline(_ transfer: SuggestedTransfer, identityMemberId: Int64) -> String {

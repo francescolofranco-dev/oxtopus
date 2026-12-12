@@ -27,7 +27,8 @@ class ShareMigoIconsTest {
             ShareMigoIcons.UserPlus,
             ShareMigoIcons.SimplifyDebts,
             ShareMigoIcons.LogOut,
-            ShareMigoIcons.Equals
+            ShareMigoIcons.Equals,
+            ShareMigoIcons.Close
         )
 
         allVectors.forEach { vector ->

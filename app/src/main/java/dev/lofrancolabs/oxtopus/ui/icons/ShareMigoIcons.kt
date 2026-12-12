@@ -335,6 +335,14 @@ object ShareMigoIcons {
         )
     }
 
+    val Close: ImageVector by lazy {
+        buildStrokeIcon(
+            "Close",
+            "M18 6 6 18",
+            "M6 6l12 12"
+        )
+    }
+
     val Octopus: ImageVector by lazy {
         val builder = ImageVector.Builder(
             name = "Octopus",
