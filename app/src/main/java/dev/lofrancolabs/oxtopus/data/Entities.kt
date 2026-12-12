@@ -128,7 +128,7 @@ data class UserPreferencesEntity(
     val userName: String = "You",
     val userEmail: String = "",
     val currencyCode: String = "EUR",
-    val themeMode: String = "LIGHT",
+    val themeMode: String = "SYSTEM",
     val simplifyDebts: Boolean = true,
     val avatarPhotoPath: String? = null,
     val avatarStoragePath: String? = null,

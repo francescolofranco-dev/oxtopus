@@ -90,7 +90,7 @@ enum class ThemeMode(val label: String) {
 
     companion object {
         fun fromName(name: String): ThemeMode =
-            entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: LIGHT
+            entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: SYSTEM
     }
 }
 
@@ -125,7 +125,7 @@ data class UserPreferences(
     val userName: String = "You",
     val userEmail: String = "",
     val avatarPhotoPath: String? = null,
-    val themeMode: ThemeMode = ThemeMode.LIGHT,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val simplifyDebts: Boolean = true,
     val defaultSplitType: SplitType = SplitType.EQUAL,
     val pushNotificationsEnabled: Boolean = true,

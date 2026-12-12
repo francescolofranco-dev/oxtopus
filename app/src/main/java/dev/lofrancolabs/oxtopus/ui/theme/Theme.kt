@@ -44,7 +44,7 @@ private val MaterialDarkColors = darkColorScheme(
 
 @Composable
 fun ShareMigoTheme(
-    themeMode: ThemeMode = ThemeMode.LIGHT,
+    themeMode: ThemeMode = ThemeMode.SYSTEM,
     forceLightStatusBarIcons: Boolean = false,
     content: @Composable () -> Unit
 ) {

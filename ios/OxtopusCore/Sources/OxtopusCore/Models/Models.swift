@@ -150,7 +150,7 @@ public enum ThemeMode: String, CaseIterable, Codable, Sendable, Hashable {
     }
 
     public static func fromName(_ name: String) -> ThemeMode {
-        allCases.first { $0.rawValue.caseInsensitiveCompare(name) == .orderedSame } ?? .light
+        allCases.first { $0.rawValue.caseInsensitiveCompare(name) == .orderedSame } ?? .system
     }
 }
 
@@ -221,7 +221,7 @@ public struct UserPreferences: Equatable, Codable, Sendable {
         userName: String = "You",
         userEmail: String = "",
         avatarPhotoPath: String? = nil,
-        themeMode: ThemeMode = .light,
+        themeMode: ThemeMode = .system,
         simplifyDebts: Bool = true,
         defaultSplitType: SplitType = .equal,
         pushNotificationsEnabled: Bool = true,

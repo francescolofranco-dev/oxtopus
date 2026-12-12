@@ -189,4 +189,19 @@ final class OxtopusLocalStoreTests: XCTestCase {
         XCTAssertEqual(state.groupDetails[firstGroupId]?.summary.members.count, initialMemberCount)
         XCTAssertEqual(state.groupDetails[firstGroupId]?.summary.identityMemberId, initialIdentityId)
     }
+
+    func testDefaultThemeModeIsSystem() async {
+        XCTAssertEqual(UserPreferences().themeMode, .system)
+        XCTAssertEqual(UserPreferencesRecord().themeMode, "SYSTEM")
+        XCTAssertEqual(ThemeMode.fromName("SYSTEM"), .system)
+        XCTAssertEqual(ThemeMode.fromName("light"), .light)
+        XCTAssertEqual(ThemeMode.fromName("dark"), .dark)
+        XCTAssertEqual(ThemeMode.fromName(""), .system)
+        XCTAssertEqual(ThemeMode.fromName("unknown"), .system)
+
+        let store = OxtopusLocalStore(storageURL: nil)
+        await store.ensureSeeded()
+        let state = await store.buildUiState()
+        XCTAssertEqual(state.preferences.themeMode, .system)
+    }
 }

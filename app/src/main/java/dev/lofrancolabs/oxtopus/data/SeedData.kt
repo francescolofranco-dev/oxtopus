@@ -29,7 +29,7 @@ object SeedData {
             id = 1,
             userName = userName,
             currencyCode = existingPrefs?.currencyCode ?: "EUR",
-            themeMode = existingPrefs?.themeMode ?: "LIGHT",
+            themeMode = existingPrefs?.themeMode ?: "SYSTEM",
             simplifyDebts = existingPrefs?.simplifyDebts ?: true,
             avatarPhotoPath = existingPrefs?.avatarPhotoPath,
             defaultSplitType = existingPrefs?.defaultSplitType ?: dev.lofrancolabs.oxtopus.model.SplitType.EQUAL.name

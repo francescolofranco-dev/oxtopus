@@ -158,7 +158,7 @@ public struct UserPreferencesRecord: Codable, Equatable, Sendable {
         userName: String = "You",
         userEmail: String = "",
         currencyCode: String = "EUR",
-        themeMode: String = "LIGHT",
+        themeMode: String = "SYSTEM",
         simplifyDebts: Bool = true,
         avatarPhotoPath: String? = nil,
         avatarStoragePath: String? = nil,
