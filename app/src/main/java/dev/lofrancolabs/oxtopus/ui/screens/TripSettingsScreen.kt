@@ -711,9 +711,9 @@ fun TripSettingsScreen(
                         )
                         Text(
                             text = if (detail.suggestedTransfers.isEmpty()) {
-                                "Mark this trip as settled once all payments are sorted out"
+                                "Mark this trip as settled"
                             } else {
-                                "Mark all ${detail.suggestedTransfers.size} remaining ${if (detail.suggestedTransfers.size == 1) "payment" else "payments"} as settled outside Oxtopus"
+                                "Mark all remaining balances as settled"
                             },
                             fontSize = 13.sp,
                             color = c.muted
@@ -916,7 +916,7 @@ fun TripSettingsScreen(
             },
             text = {
                 Text(
-                    text = "This will mark all remaining balances in ${trip.name} as settled outside Oxtopus.",
+                    text = "Mark all remaining balances in ${trip.name} as settled?",
                     color = c.muted
                 )
             },
@@ -927,7 +927,7 @@ fun TripSettingsScreen(
                         onSettleWholeTrip()
                     }
                 ) {
-                    Text("Confirm", color = c.primary, fontWeight = FontWeight.Bold)
+                    Text("Settle trip", color = c.primary, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {

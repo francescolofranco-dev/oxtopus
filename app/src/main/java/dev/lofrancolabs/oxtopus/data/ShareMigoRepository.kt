@@ -265,30 +265,6 @@ class ShareMigoRepository(
         savedId
     }
 
-    suspend fun recordSettlement(
-        groupId: Long,
-        payerMemberId: Long,
-        receiverMemberId: Long,
-        amountCents: Long,
-        notes: String = "",
-        currency: CurrencyOption? = null
-    ): Long {
-        val groupCurrency = dao.getGroupById(groupId)?.currencyCode ?: CurrencyOption.EUR.code
-        val entity = ExpenseEntity(
-            groupId = groupId,
-            description = "Settlement recorded",
-            totalAmountCents = amountCents,
-            paidByMemberId = payerMemberId,
-            splitType = SplitType.EXACT.name,
-            categoryIconKey = IconKey.CHECK.name,
-            isSettlement = true,
-            createdAtEpochMs = System.currentTimeMillis(),
-            notes = notes.trim(),
-            currencyCode = currency?.code ?: groupCurrency
-        )
-        return dao.saveExpenseWithSplits(entity, mapOf(receiverMemberId to amountCents))
-    }
-
     suspend fun recordSettlements(
         groupId: Long,
         transfers: List<SuggestedTransfer>,

@@ -204,4 +204,85 @@ final class OxtopusLocalStoreTests: XCTestCase {
         let state = await store.buildUiState()
         XCTAssertEqual(state.preferences.themeMode, .system)
     }
+
+    func testSettleMyPartThenSettleWholeTrip() async {
+        let store = OxtopusLocalStore(storageURL: nil)
+        await store.ensureSeeded()
+
+        let shareToken = InviteLinkCodec.generateSecureShareToken()
+        let payload = SharedTripPayload(
+            shareToken: shareToken,
+            groupName: "Naples Weekend",
+            iconKey: "PLANE",
+            colorKey: "MINT",
+            currencyCode: "EUR",
+            sharedByName: "Alex",
+            members: [
+                SharedMemberPayload(syncKey: "m-alex", name: "Alex", avatarColorKey: "SAND"),
+                SharedMemberPayload(syncKey: "m-bob", name: "Bob", avatarColorKey: "MINT"),
+                SharedMemberPayload(syncKey: "m-carol", name: "Carol", avatarColorKey: "SKY")
+            ],
+            expenses: [
+                SharedExpensePayload(
+                    syncKey: "exp-dinner",
+                    description: "Pizza",
+                    totalAmountCents: 9000,
+                    paidByMemberSyncKey: "m-bob",
+                    splitType: "EQUAL",
+                    categoryIconKey: "UTENSILS",
+                    isSettlement: false,
+                    createdAtEpochMs: 1_700_000_000_000,
+                    notes: "",
+                    splits: [
+                        SharedSplitPayload(memberSyncKey: "m-alex", owedAmountCents: 3000),
+                        SharedSplitPayload(memberSyncKey: "m-bob", owedAmountCents: 3000),
+                        SharedSplitPayload(memberSyncKey: "m-carol", owedAmountCents: 3000)
+                    ]
+                )
+            ]
+        )
+
+        let groupId = await store.importOrMergeSharedTrip(
+            payload: payload,
+            claimedMemberSyncKey: "m-alex",
+            newMemberName: nil,
+            newMemberColor: .sand
+        )
+
+        var detail = await store.buildUiState().groupDetails[groupId]!
+        XCTAssertFalse(detail.summary.isSettled)
+        let myTransfers = detail.suggestedTransfers.filter { $0.involvesCurrentUser }
+        XCTAssertEqual(myTransfers.count, 1)
+        XCTAssertEqual(myTransfers[0].amountCents, 3000)
+
+        // 1. Settle my part: my balance becomes 0, Carol still owes Bob so trip stays open
+        let myIds = await store.recordSettlements(
+            groupId: groupId,
+            transfers: myTransfers,
+            description: "Settled up",
+            notes: "Settled outside Oxtopus",
+            markTripSettled: false
+        )
+        XCTAssertEqual(myIds.count, 1)
+
+        detail = await store.buildUiState().groupDetails[groupId]!
+        XCTAssertFalse(detail.summary.isSettled)
+        XCTAssertEqual(detail.summary.currentUserBalanceCents, 0)
+        XCTAssertTrue(detail.suggestedTransfers.filter { $0.involvesCurrentUser }.isEmpty)
+        XCTAssertEqual(detail.suggestedTransfers.count, 1)
+
+        // 2. Settle whole trip: closes remaining transfer and marks trip settled
+        let wholeIds = await store.recordSettlements(
+            groupId: groupId,
+            transfers: detail.suggestedTransfers,
+            description: "Trip settlement",
+            notes: "All remaining payments sorted out outside Oxtopus",
+            markTripSettled: true
+        )
+        XCTAssertEqual(wholeIds.count, 1)
+
+        detail = await store.buildUiState().groupDetails[groupId]!
+        XCTAssertTrue(detail.summary.isSettled)
+        XCTAssertTrue(detail.suggestedTransfers.isEmpty)
+    }
 }

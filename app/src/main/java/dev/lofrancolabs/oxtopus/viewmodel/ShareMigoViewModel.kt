@@ -432,27 +432,6 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun recordSettlement(
-        groupId: Long,
-        payerMemberId: Long,
-        receiverMemberId: Long,
-        amountCents: Long,
-        notes: String = "",
-        currency: CurrencyOption? = null
-    ) {
-        viewModelScope.launch {
-            val savedId = repository.recordSettlement(
-                groupId = groupId,
-                payerMemberId = payerMemberId,
-                receiverMemberId = receiverMemberId,
-                amountCents = amountCents,
-                notes = notes,
-                currency = currency
-            )
-            syncCoordinator.onExpenseSaved(groupId, savedId)
-        }
-    }
-
     suspend fun fetchExchangeRates(forceRefresh: Boolean = false): ExchangeRateTable =
         exchangeRateService.getRates(forceRefresh)
 

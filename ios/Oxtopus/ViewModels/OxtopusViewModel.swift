@@ -199,28 +199,6 @@ final class OxtopusViewModel {
         }
     }
 
-    func recordSettlement(
-        groupId: Int64,
-        payerMemberId: Int64,
-        receiverMemberId: Int64,
-        amountCents: Int64,
-        notes: String = "",
-        currency: CurrencyOption? = nil
-    ) {
-        Task {
-            let savedId = await store.recordSettlement(
-                groupId: groupId,
-                payerMemberId: payerMemberId,
-                receiverMemberId: receiverMemberId,
-                amountCents: amountCents,
-                notes: notes,
-                currency: currency
-            )
-            await refreshUiState()
-            await syncCoordinator.onExpenseSaved(groupId: groupId, expenseId: savedId)
-        }
-    }
-
     func fetchExchangeRates(forceRefresh: Bool = false) async -> ExchangeRateTable {
         await exchangeRateService.getRates(forceRefresh: forceRefresh)
     }

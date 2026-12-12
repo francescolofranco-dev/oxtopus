@@ -68,7 +68,6 @@ import dev.lofrancolabs.oxtopus.domain.TripAdminRules
 import dev.lofrancolabs.oxtopus.model.GroupDetailUiModel
 import dev.lofrancolabs.oxtopus.model.GroupSummary
 import dev.lofrancolabs.oxtopus.model.Member
-import dev.lofrancolabs.oxtopus.model.SuggestedTransfer
 import dev.lofrancolabs.oxtopus.ui.components.CardListContainer
 import dev.lofrancolabs.oxtopus.ui.components.CardRowDivider
 import dev.lofrancolabs.oxtopus.ui.components.CategoryTile
@@ -89,7 +88,6 @@ fun MemberProfileScreen(
     allTrips: List<GroupSummary>,
     onDismiss: () -> Unit,
     onOpenTrip: (Long) -> Unit,
-    onSettleWithMember: ((Long, SuggestedTransfer) -> Unit)? = null,
     onPickNewSelfPhoto: (() -> Unit)? = null,
     onRemoveSelfPhoto: (() -> Unit)? = null,
     onSaveSelfProfile: ((name: String, email: String) -> Unit)? = null,
@@ -458,15 +456,6 @@ fun MemberProfileScreen(
                                 )
                             }
                         }
-                    }
-
-                    if (matchingTransfer != null && onSettleWithMember != null) {
-                        ShareMigoButton(
-                            text = "Settle up with ${member.firstName}",
-                            icon = ShareMigoIcons.Transfer,
-                            onClick = { onSettleWithMember(trip.id, matchingTransfer) },
-                            modifier = Modifier.fillMaxWidth()
-                        )
                     }
                 }
 

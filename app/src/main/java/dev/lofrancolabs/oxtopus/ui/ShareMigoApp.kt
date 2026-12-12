@@ -60,7 +60,6 @@ import dev.lofrancolabs.oxtopus.domain.SharedTripPayload
 import dev.lofrancolabs.oxtopus.model.ActivityItemUiModel
 import dev.lofrancolabs.oxtopus.model.MainTab
 import dev.lofrancolabs.oxtopus.model.Member
-import dev.lofrancolabs.oxtopus.model.SuggestedTransfer
 import dev.lofrancolabs.oxtopus.notifications.OxtopusNotificationHelper
 import dev.lofrancolabs.oxtopus.ui.components.BottomNavBar
 import dev.lofrancolabs.oxtopus.ui.components.ConfirmationToast
@@ -70,7 +69,6 @@ import dev.lofrancolabs.oxtopus.ui.dialogs.ExpenseDetailDialog
 import dev.lofrancolabs.oxtopus.ui.dialogs.JoinTripLinkDialog
 import dev.lofrancolabs.oxtopus.ui.dialogs.PhotoCropAndPreviewDialog
 import dev.lofrancolabs.oxtopus.ui.dialogs.PhotoCropShape
-import dev.lofrancolabs.oxtopus.ui.dialogs.SettleUpDialog
 import dev.lofrancolabs.oxtopus.ui.dialogs.ShareGroupLinkDialog
 import dev.lofrancolabs.oxtopus.ui.icons.ShareMigoIcons
 import dev.lofrancolabs.oxtopus.ui.screens.AddEditExpenseScreen
@@ -172,10 +170,6 @@ fun ShareMigoApp(
 
         // Dialog state
         var showGroupDialog by remember { mutableStateOf(false) }
-
-        var showSettleDialog by remember { mutableStateOf(false) }
-        var settleInitialGroupId by remember { mutableStateOf<Long?>(null) }
-        var settleInitialTransfer by remember { mutableStateOf<SuggestedTransfer?>(null) }
 
         var selectedActivityDetail by remember { mutableStateOf<ActivityItemUiModel?>(null) }
 
@@ -344,10 +338,18 @@ fun ShareMigoApp(
                                 viewModel.switchGroupIdentity(selectedDetail.summary.id, memberId)
                             },
                             onSettleWholeTrip = {
+                                val hapticType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                    HapticFeedbackConstants.CONFIRM
+                                } else {
+                                    HapticFeedbackConstants.KEYBOARD_TAP
+                                }
+                                rootView.performHapticFeedback(hapticType)
                                 viewModel.settleWholeTrip(selectedDetail.summary.id)
+                                showFeedbackToast("Trip settled", selectedDetail.summary.name)
                             },
                             onReopenTrip = {
                                 viewModel.reopenTrip(selectedDetail.summary.id)
+                                showFeedbackToast("Trip reopened", selectedDetail.summary.name)
                             },
                             onLeaveTrip = {
                                 viewModel.leaveGroup(selectedDetail.summary.id)
@@ -382,19 +384,29 @@ fun ShareMigoApp(
                             onOpenTripSettings = {
                                 showTripSettings = true
                             },
-                            onSettleTransfer = { transfer ->
-                                settleInitialGroupId = selectedDetail.summary.id
-                                settleInitialTransfer = transfer
-                                showSettleDialog = true
-                            },
                             onSettleMyPart = {
+                                val hapticType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                    HapticFeedbackConstants.CONFIRM
+                                } else {
+                                    HapticFeedbackConstants.KEYBOARD_TAP
+                                }
+                                rootView.performHapticFeedback(hapticType)
                                 viewModel.settleMyPart(selectedDetail.summary.id)
+                                showFeedbackToast("Your part settled", selectedDetail.summary.name)
                             },
                             onSettleWholeTrip = {
+                                val hapticType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                    HapticFeedbackConstants.CONFIRM
+                                } else {
+                                    HapticFeedbackConstants.KEYBOARD_TAP
+                                }
+                                rootView.performHapticFeedback(hapticType)
                                 viewModel.settleWholeTrip(selectedDetail.summary.id)
+                                showFeedbackToast("Trip settled", selectedDetail.summary.name)
                             },
                             onReopenTrip = {
                                 viewModel.reopenTrip(selectedDetail.summary.id)
+                                showFeedbackToast("Trip reopened", selectedDetail.summary.name)
                             },
                             onClickActivity = { selectedActivityDetail = it },
                             onClickMember = { member ->
@@ -621,12 +633,6 @@ fun ShareMigoApp(
                     selectedTripId = tripId
                     currentTab = MainTab.HOME
                 },
-                onSettleWithMember = { tripId, transfer ->
-                    viewingProfileTarget = null
-                    settleInitialGroupId = tripId
-                    settleInitialTransfer = transfer
-                    showSettleDialog = true
-                },
                 onPickNewSelfPhoto = if (isSelf) {
                     {
                         selfPhotoPickerLauncher.launch(
@@ -680,35 +686,6 @@ fun ShareMigoApp(
                         }
                     )
                     showGroupDialog = false
-                }
-            )
-        }
-
-        if (showSettleDialog && uiState.groups.isNotEmpty()) {
-            SettleUpDialog(
-                groupDetails = uiState.groupDetails.values.toList(),
-                initialGroupId = settleInitialGroupId,
-                initialTransfer = settleInitialTransfer,
-                onInviteFriends = { groupId ->
-                    showSettleDialog = false
-                    settleInitialTransfer = null
-                    shareTripPayload = viewModel.generateSharePayload(groupId)
-                },
-                onDismiss = {
-                    showSettleDialog = false
-                    settleInitialTransfer = null
-                },
-                onConfirmSettlement = { groupId, payerId, receiverId, amountCents, notes, currency ->
-                    viewModel.recordSettlement(
-                        groupId = groupId,
-                        payerMemberId = payerId,
-                        receiverMemberId = receiverId,
-                        amountCents = amountCents,
-                        notes = notes,
-                        currency = currency
-                    )
-                    showSettleDialog = false
-                    settleInitialTransfer = null
                 }
             )
         }

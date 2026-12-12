@@ -245,8 +245,8 @@ struct TripSettingsView: View {
                                     .font(.system(size: 16, weight: .medium))
                                     .foregroundStyle(c.primary)
                                 Text(detail.suggestedTransfers.isEmpty
-                                    ? "Mark this trip as settled once all payments are sorted out"
-                                    : "Mark all \(detail.suggestedTransfers.count) remaining \(detail.suggestedTransfers.count == 1 ? "payment" : "payments") as settled outside Oxtopus")
+                                    ? "Mark this trip as settled"
+                                    : "Mark all remaining balances as settled")
                                     .font(.system(size: 13))
                                     .foregroundStyle(c.muted)
                             }
@@ -332,10 +332,10 @@ struct TripSettingsView: View {
             Button("Cancel", role: .cancel) {}
         }
         .alert("Settle whole trip?", isPresented: $showSettleWholeTripConfirm) {
-            Button("Confirm", action: onSettleWholeTrip)
+            Button("Settle trip", action: onSettleWholeTrip)
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This will mark all remaining balances in \(trip.name) as settled outside Oxtopus.")
+            Text("Mark all remaining balances in \(trip.name) as settled?")
         }
         .alert("Leave trip?", isPresented: $showLeaveConfirm) {
             Button("Leave", role: .destructive, action: onLeaveTrip)

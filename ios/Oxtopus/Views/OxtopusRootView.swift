@@ -19,9 +19,7 @@ struct OxtopusRootView: View {
     @State private var editingExpense: ActivityItemUiModel?
 
     @State private var showCreateTripSheet = false
-    @State private var showSettleSheet = false
-    @State private var settleInitialGroupId: Int64?
-    @State private var settleInitialTransfer: SuggestedTransfer?
+    @State private var showTripSettlementsSheet = false
 
     @State private var selectedActivityDetail: ActivityItemUiModel?
     @State private var shareTripPayload: SharedTripPayload?
@@ -208,12 +206,6 @@ struct OxtopusRootView: View {
                             selectedTripId = tripId
                             currentTab = .home
                         },
-                        onSettleWithMember: { tripId, transfer in
-                            viewingProfileTarget = nil
-                            settleInitialGroupId = tripId
-                            settleInitialTransfer = transfer
-                            showSettleSheet = true
-                        },
                         onSaveSelfPhoto: isSelf ? { savedPath in
                             let old = uiState.preferences.avatarPhotoPath
                             viewModel.updateAvatarPhoto(savedPath)
@@ -256,38 +248,6 @@ struct OxtopusRootView: View {
                     )
                     .preferredColorScheme(preferredColorScheme)
                     .tint(colors.primary)
-                }
-                .sheet(isPresented: $showSettleSheet) {
-                    if !uiState.groups.isEmpty {
-                        SettleUpSheet(
-                            groupDetails: Array(uiState.groupDetails.values),
-                            initialGroupId: settleInitialGroupId,
-                            initialTransfer: settleInitialTransfer,
-                            onInviteFriends: { groupId in
-                                showSettleSheet = false
-                                settleInitialTransfer = nil
-                                shareTripPayload = viewModel.generateSharePayload(groupId: groupId)
-                            },
-                            onDismiss: {
-                                showSettleSheet = false
-                                settleInitialTransfer = nil
-                            },
-                            onConfirmSettlement: { groupId, payerId, receiverId, amountCents, notes, currency in
-                                viewModel.recordSettlement(
-                                    groupId: groupId,
-                                    payerMemberId: payerId,
-                                    receiverMemberId: receiverId,
-                                    amountCents: amountCents,
-                                    notes: notes,
-                                    currency: currency
-                                )
-                                showSettleSheet = false
-                                settleInitialTransfer = nil
-                            }
-                        )
-                        .preferredColorScheme(preferredColorScheme)
-                        .tint(colors.primary)
-                    }
                 }
                 .sheet(item: Binding(
                     get: { shareTripPayload.map { SharedPayloadBox(payload: $0) } },
@@ -367,6 +327,9 @@ struct OxtopusRootView: View {
         .environment(\.oxtopusColors, colors)
         .preferredColorScheme(preferredColorScheme)
         .tint(colors.primary)
+        .onChange(of: selectedTripId) { _, _ in
+            showTripSettlementsSheet = false
+        }
         .onChange(of: incomingInviteURI, initial: true) { _, uri in
             handleIncomingInvite(uri)
         }
@@ -449,11 +412,7 @@ struct OxtopusRootView: View {
             currentTab = .home
             selectedTripId = 1
             try? await Task.sleep(for: .milliseconds(350))
-            settleInitialGroupId = 1
-            let detail = viewModel.uiState.groupDetails[1]
-            settleInitialTransfer = detail?.suggestedTransfers.first { $0.involvesCurrentUser }
-                ?? detail?.suggestedTransfers.first
-            showSettleSheet = true
+            showTripSettlementsSheet = true
         case .shareLink:
             currentTab = .home
             selectedTripId = 1
@@ -474,13 +433,9 @@ struct OxtopusRootView: View {
             showExpenseScreen = false
             try? await Task.sleep(for: .milliseconds(800))
 
-            settleInitialGroupId = 1
-            let detail = viewModel.uiState.groupDetails[1]
-            settleInitialTransfer = detail?.suggestedTransfers.first { $0.involvesCurrentUser }
-                ?? detail?.suggestedTransfers.first
-            showSettleSheet = true
+            showTripSettlementsSheet = true
             try? await Task.sleep(for: .seconds(3))
-            showSettleSheet = false
+            showTripSettlementsSheet = false
             try? await Task.sleep(for: .milliseconds(800))
 
             shareTripPayload = viewModel.generateSharePayload(groupId: 1)
@@ -530,8 +485,16 @@ struct OxtopusRootView: View {
                 onSwitchIdentity: { memberId in
                     viewModel.switchGroupIdentity(groupId: selectedDetail.summary.id, memberId: memberId)
                 },
-                onSettleWholeTrip: { viewModel.settleWholeTrip(groupId: selectedDetail.summary.id) },
-                onReopenTrip: { viewModel.reopenTrip(groupId: selectedDetail.summary.id) },
+                onSettleWholeTrip: {
+                    let generator = UINotificationFeedbackGenerator()
+                    generator.notificationOccurred(.success)
+                    viewModel.settleWholeTrip(groupId: selectedDetail.summary.id)
+                    showFeedbackToast(title: "Trip settled", subtitle: selectedDetail.summary.name)
+                },
+                onReopenTrip: {
+                    viewModel.reopenTrip(groupId: selectedDetail.summary.id)
+                    showFeedbackToast(title: "Trip reopened", subtitle: selectedDetail.summary.name)
+                },
                 onLeaveTrip: {
                     viewModel.leaveGroup(groupId: selectedDetail.summary.id)
                     showTripSettings = false
@@ -556,7 +519,10 @@ struct OxtopusRootView: View {
         } else if let selectedDetail {
             TripDetailView(
                 detail: selectedDetail,
-                onBack: { selectedTripId = nil },
+                onBack: {
+                    showTripSettlementsSheet = false
+                    selectedTripId = nil
+                },
                 onAddExpense: {
                     editingExpense = nil
                     expenseInitialGroupId = selectedDetail.summary.id
@@ -566,14 +532,22 @@ struct OxtopusRootView: View {
                     shareTripPayload = viewModel.generateSharePayload(groupId: selectedDetail.summary.id)
                 },
                 onOpenTripSettings: { showTripSettings = true },
-                onSettleTransfer: { transfer in
-                    settleInitialGroupId = selectedDetail.summary.id
-                    settleInitialTransfer = transfer
-                    showSettleSheet = true
+                onSettleMyPart: {
+                    let generator = UINotificationFeedbackGenerator()
+                    generator.notificationOccurred(.success)
+                    viewModel.settleMyPart(groupId: selectedDetail.summary.id)
+                    showFeedbackToast(title: "Your part settled", subtitle: selectedDetail.summary.name)
                 },
-                onSettleMyPart: { viewModel.settleMyPart(groupId: selectedDetail.summary.id) },
-                onSettleWholeTrip: { viewModel.settleWholeTrip(groupId: selectedDetail.summary.id) },
-                onReopenTrip: { viewModel.reopenTrip(groupId: selectedDetail.summary.id) },
+                onSettleWholeTrip: {
+                    let generator = UINotificationFeedbackGenerator()
+                    generator.notificationOccurred(.success)
+                    viewModel.settleWholeTrip(groupId: selectedDetail.summary.id)
+                    showFeedbackToast(title: "Trip settled", subtitle: selectedDetail.summary.name)
+                },
+                onReopenTrip: {
+                    viewModel.reopenTrip(groupId: selectedDetail.summary.id)
+                    showFeedbackToast(title: "Trip reopened", subtitle: selectedDetail.summary.name)
+                },
                 onClickActivity: { selectedActivityDetail = $0 },
                 onClickMember: { member in
                     viewingProfileTarget = ProfileTarget(member: member, contextTripId: selectedDetail.summary.id)
@@ -588,7 +562,8 @@ struct OxtopusRootView: View {
                         rates: rates
                     )
                 },
-                highlightedExpenseId: highlightedExpenseId
+                highlightedExpenseId: highlightedExpenseId,
+                showSettlementsSheet: $showTripSettlementsSheet
             )
         } else {
             ZStack(alignment: .bottomTrailing) {

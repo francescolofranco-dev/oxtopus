@@ -11,7 +11,6 @@ struct MemberProfileView: View {
     let allTrips: [GroupSummary]
     let onDismiss: () -> Void
     let onOpenTrip: (Int64) -> Void
-    var onSettleWithMember: ((Int64, SuggestedTransfer) -> Void)? = nil
     var onSaveSelfPhoto: ((String) -> Void)? = nil
     var onRemoveSelfPhoto: (() -> Void)? = nil
     var onSaveSelfProfile: ((String, String) -> Void)? = nil
@@ -40,7 +39,6 @@ struct MemberProfileView: View {
         allTrips: [GroupSummary],
         onDismiss: @escaping () -> Void,
         onOpenTrip: @escaping (Int64) -> Void,
-        onSettleWithMember: ((Int64, SuggestedTransfer) -> Void)? = nil,
         onSaveSelfPhoto: ((String) -> Void)? = nil,
         onRemoveSelfPhoto: (() -> Void)? = nil,
         onSaveSelfProfile: ((String, String) -> Void)? = nil,
@@ -53,7 +51,6 @@ struct MemberProfileView: View {
         self.allTrips = allTrips
         self.onDismiss = onDismiss
         self.onOpenTrip = onOpenTrip
-        self.onSettleWithMember = onSettleWithMember
         self.onSaveSelfPhoto = onSaveSelfPhoto
         self.onRemoveSelfPhoto = onRemoveSelfPhoto
         self.onSaveSelfProfile = onSaveSelfProfile
@@ -488,12 +485,6 @@ struct MemberProfileView: View {
             .background(c.card)
             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(c.line, lineWidth: 1))
-        }
-
-        if let matchingTransfer, let onSettleWithMember {
-            OxtopusButton(title: "Settle up with \(member.firstName)", iconSystemName: "arrow.left.arrow.right") {
-                onSettleWithMember(trip.id, matchingTransfer)
-            }
         }
     }
 }

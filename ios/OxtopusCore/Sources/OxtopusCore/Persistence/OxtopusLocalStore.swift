@@ -654,39 +654,6 @@ public actor OxtopusLocalStore {
     }
 
     @discardableResult
-    public func recordSettlement(
-        groupId: Int64,
-        payerMemberId: Int64,
-        receiverMemberId: Int64,
-        amountCents: Int64,
-        notes: String = "",
-        currency: CurrencyOption? = nil
-    ) -> Int64 {
-        let now = Self.nowEpochMs()
-        let id = allocateExpenseId()
-        let groupCurrency = getGroupRecord(id: groupId)?.currencyCode ?? CurrencyOption.eur.code
-        let record = ExpenseRecord(
-            id: id,
-            groupId: groupId,
-            description: "Settlement recorded",
-            totalAmountCents: amountCents,
-            paidByMemberId: payerMemberId,
-            splitType: SplitType.exact.rawValue,
-            categoryIconKey: IconKey.check.rawValue,
-            isSettlement: true,
-            createdAtEpochMs: now,
-            notes: notes.trimmingCharacters(in: .whitespacesAndNewlines),
-            syncKey: InviteLinkCodec.generateCompactSyncKey(),
-            updatedAtEpochMs: now,
-            currencyCode: currency?.code ?? groupCurrency,
-            splits: [ExpenseSplitRecord(memberId: receiverMemberId, owedAmountCents: amountCents)]
-        )
-        snapshot.expenses.append(record)
-        persist()
-        return id
-    }
-
-    @discardableResult
     public func recordSettlements(
         groupId: Int64,
         transfers: [SuggestedTransfer],
