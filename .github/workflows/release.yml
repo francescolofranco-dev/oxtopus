@@ -39,16 +39,16 @@ jobs:
     env:
       HAS_PLAY_CREDENTIALS: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON != '' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # versionCode is the commit count, release notes use history
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "21"
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
 
       - name: Check release credentials
         env:
@@ -139,11 +139,15 @@ jobs:
           done
           echo "Verified Android release manifest and Firebase push configuration."
 
-      - uses: actions/upload-artifact@v4
+      - name: Archive signed bundle
+        uses: actions/upload-artifact@v7
         if: inputs.listing_only != true
+        # Play publishes the runner-local bundle even if Actions storage is full.
+        continue-on-error: true
         with:
           name: app-release-aab
           path: app/build/outputs/bundle/release/app-release.aab
+          retention-days: 14
 
       - name: Upload Store Listing to Google Play
         if: env.HAS_PLAY_CREDENTIALS == 'true' && inputs.listing_only == true
@@ -155,12 +159,29 @@ jobs:
         if: env.HAS_PLAY_CREDENTIALS == 'true' && inputs.listing_only != true
         env:
           ANDROID_PUBLISHER_CREDENTIALS: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
-        run: >
-          ./gradlew :app:publishReleaseBundle
-          --artifact-dir app/build/outputs/bundle/release
-          --track "${{ vars.PLAY_TRACK || 'internal' }}"
-          --release-status "${{ vars.PLAY_RELEASE_STATUS || 'completed' }}"
-          ${{ vars.PLAY_USER_FRACTION && format('--user-fraction {0}', vars.PLAY_USER_FRACTION) || '' }}
+          PLAY_TRACK: ${{ vars.PLAY_TRACK || 'internal' }}
+          PLAY_RELEASE_STATUS: ${{ vars.PLAY_RELEASE_STATUS || 'completed' }}
+          PLAY_USER_FRACTION: ${{ vars.PLAY_USER_FRACTION || '' }}
+        run: |
+          args=(
+            :app:publishReleaseBundle
+            --artifact-dir app/build/outputs/bundle/release
+            --track "$PLAY_TRACK"
+            --release-status "$PLAY_RELEASE_STATUS"
+          )
+          if [ -n "$PLAY_USER_FRACTION" ]; then
+            args+=(--user-fraction "$PLAY_USER_FRACTION")
+          fi
+          for attempt in 1 2; do
+            if ./gradlew "${args[@]}"; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 2 ]; then
+              exit 1
+            fi
+            echo "::warning::Google Play upload failed (attempt $attempt); retrying in 15s..."
+            sleep 15
+          done
 
       - name: Tag published build
         if: env.HAS_PLAY_CREDENTIALS == 'true' && inputs.listing_only != true

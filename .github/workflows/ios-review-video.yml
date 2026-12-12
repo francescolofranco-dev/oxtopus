@@ -3,18 +3,36 @@ name: iOS App Review demo video
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   record-video:
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+
+      - name: Detect Xcode version
+        run: |
+          XCODE_VERSION=$(xcodebuild -version | head -n 1 | tr ' ' '_')
+          echo "XCODE_VERSION=${XCODE_VERSION}" >> "$GITHUB_ENV"
 
       - name: Install XcodeGen and generate Xcode project
         run: |
-          brew install xcodegen
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+          fi
           cd ios
           xcodegen generate
+
+      - name: Cache iOS SwiftPM packages
+        uses: actions/cache@v6
+        with:
+          path: ios/.spm-cache
+          key: ios-spm-${{ runner.os }}-${{ env.XCODE_VERSION }}-${{ hashFiles('ios/project.yml', 'ios/OxtopusCore/Package.swift') }}
+          restore-keys: |
+            ios-spm-${{ runner.os }}-${{ env.XCODE_VERSION }}-
 
       - name: Build Oxtopus for iOS Simulator (Debug)
         run: |
@@ -23,7 +41,10 @@ jobs:
             -scheme Oxtopus \
             -configuration Debug \
             -sdk iphonesimulator \
+            -clonedSourcePackagesDirPath ios/.spm-cache \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=YES \
             CODE_SIGNING_ALLOWED=NO \
             build
 
@@ -119,8 +140,9 @@ jobs:
           fi
 
       - name: Upload review demo video artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ios-review-demo-video
           path: oxtopus_demo.mp4
           if-no-files-found: error
+          retention-days: 14
