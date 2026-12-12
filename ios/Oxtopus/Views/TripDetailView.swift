@@ -250,11 +250,21 @@ struct TripDetailView: View {
                         }
 
                         if !detail.activities.isEmpty || trip.isSettled {
-                            settleTripFooterButton(isSettled: trip.isSettled) {
+                            let isSoloTrip = trip.members.count <= 1
+                            settleTripFooterButton(isSettled: trip.isSettled, isSoloTrip: isSoloTrip) {
                                 showSettlementsSheet = true
                             }
                             .padding(.horizontal, 18)
                             .padding(.top, 16)
+                            if isSoloTrip && !trip.isSettled {
+                                Text("Invite friends to settle balances, or tap above to mark this trip as settled")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(c.muted)
+                                    .multilineTextAlignment(.center)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.horizontal, 24)
+                                    .padding(.top, 6)
+                            }
                         }
                     }
                     .padding(.bottom, 96)
@@ -354,22 +364,23 @@ struct TripDetailView: View {
         .buttonStyle(.plain)
     }
 
-    private func settleTripFooterButton(isSettled: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private func settleTripFooterButton(isSettled: Bool, isSoloTrip: Bool = false, action: @escaping () -> Void) -> some View {
+        let mutedAppearance = isSettled || isSoloTrip
+        return Button(action: action) {
             HStack(spacing: 8) {
                 Image(systemName: isSettled ? "checkmark" : "arrow.left.arrow.right")
                     .font(.system(size: 14, weight: .bold))
                 Text(isSettled ? "View settlements" : "Settle up")
-                    .font(.system(size: 14, weight: isSettled ? .semibold : .bold))
+                    .font(.system(size: 14, weight: mutedAppearance ? .semibold : .bold))
             }
             .frame(maxWidth: .infinity)
             .frame(height: 48)
-            .foregroundStyle(isSettled ? c.muted : c.primary)
-            .background(isSettled ? c.card : c.mint)
+            .foregroundStyle(mutedAppearance ? c.muted : c.primary)
+            .background(mutedAppearance ? c.card : c.mint)
             .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 15, style: .continuous)
-                    .stroke(isSettled ? c.line : c.mintBorder, lineWidth: 1)
+                    .stroke(mutedAppearance ? c.line : c.mintBorder, lineWidth: 1)
             )
         }
         .buttonStyle(.plain)
@@ -490,7 +501,7 @@ private struct TripTotalsSheet: View {
                                 if idx > 0 { Divider().overlay(c.line) }
                                 let bal = detail.memberBalances[member.id] ?? 0
                                 let name = member.id == trip.identityMemberId
-                                    ? (member.firstName.caseInsensitiveCompare("You") == .orderedSame ? "You" : "You (\(member.firstName))")
+                                    ? ProfileHelper.formatCurrentUserLabel(member.firstName)
                                     : member.name
                                 HStack {
                                     Text(name)
@@ -553,7 +564,7 @@ private struct TripMembersSheet: View {
                             let bal = detail.memberBalances[member.id] ?? 0
                             let isSelf = member.id == trip.identityMemberId
                             let label = isSelf
-                                ? (member.firstName.caseInsensitiveCompare("You") == .orderedSame ? "You" : "You (\(member.firstName))")
+                                ? ProfileHelper.formatCurrentUserLabel(member.firstName)
                                 : member.name
                             Button {
                                 onClickMember(member)

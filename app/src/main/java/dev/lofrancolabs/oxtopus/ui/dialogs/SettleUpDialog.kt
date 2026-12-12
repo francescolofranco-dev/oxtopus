@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import dev.lofrancolabs.oxtopus.domain.CurrencyFormatter
+import dev.lofrancolabs.oxtopus.domain.ProfileHelper
 import dev.lofrancolabs.oxtopus.model.CurrencyOption
 import dev.lofrancolabs.oxtopus.model.GroupDetailUiModel
 import dev.lofrancolabs.oxtopus.model.SuggestedTransfer
@@ -266,7 +267,7 @@ fun SettleUpDialog(
                         onExpandedChange = { payerMenuExpanded = !payerMenuExpanded }
                     ) {
                         OutlinedTextField(
-                            value = if (payerMember?.id == groupSelfId) "You (${payerMember.name})" else payerMember?.name.orEmpty(),
+                            value = if (payerMember?.id == groupSelfId) ProfileHelper.formatCurrentUserLabel(payerMember.name) else payerMember?.name.orEmpty(),
                             onValueChange = {},
                             readOnly = true,
                             isError = isMemberError,
@@ -282,7 +283,7 @@ fun SettleUpDialog(
                         ) {
                             members.forEach { member ->
                                 DropdownMenuItem(
-                                    text = { Text(if (member.id == groupSelfId) "You (${member.name})" else member.name) },
+                                    text = { Text(if (member.id == groupSelfId) ProfileHelper.formatCurrentUserLabel(member.name) else member.name) },
                                     onClick = {
                                         payerId = member.id
                                         if (receiverId == payerId) {
@@ -305,7 +306,7 @@ fun SettleUpDialog(
                         onExpandedChange = { receiverMenuExpanded = !receiverMenuExpanded }
                     ) {
                         OutlinedTextField(
-                            value = if (receiverMember?.id == groupSelfId) "You (${receiverMember.name})" else receiverMember?.name.orEmpty(),
+                            value = if (receiverMember?.id == groupSelfId) ProfileHelper.formatCurrentUserLabel(receiverMember.name) else receiverMember?.name.orEmpty(),
                             onValueChange = {},
                             readOnly = true,
                             isError = isMemberError,
@@ -321,7 +322,7 @@ fun SettleUpDialog(
                         ) {
                             members.forEach { member ->
                                 DropdownMenuItem(
-                                    text = { Text(if (member.id == groupSelfId) "You (${member.name})" else member.name) },
+                                    text = { Text(if (member.id == groupSelfId) ProfileHelper.formatCurrentUserLabel(member.name) else member.name) },
                                     onClick = {
                                         receiverId = member.id
                                         receiverMenuExpanded = false
@@ -403,7 +404,8 @@ fun SettleUpDialog(
                                 }
                                 if (parsedAmount == null) {
                                     isAmountError = true
-                                    errorMessage = "Enter a valid amount greater than zero."
+                                    errorMessage = CurrencyFormatter.validateAmountInput(amountText, currency)
+                                        ?: "Enter a valid amount greater than zero."
                                     return@ShareMigoButton
                                 }
                                 onConfirmSettlement(

@@ -120,8 +120,25 @@ struct AddEditExpenseView: View {
         return out
     }
 
+    private var amountValidation: AmountInputResult {
+        CurrencyFormatter.validateAndParseInput(amountText, currency: trip.currency)
+    }
+
     private var totalCents: Int64? {
-        CurrencyFormatter.parseInputToCents(amountText, currency: trip.currency)
+        if case .valid(let cents) = amountValidation { return cents }
+        return nil
+    }
+
+    private var liveAmountWarning: String? {
+        let trimmed = amountText.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ",", with: ".")
+        guard !trimmed.isEmpty,
+              let parsed = Decimal(string: trimmed, locale: Locale(identifier: "en_US_POSIX")),
+              !parsed.isNaN,
+              parsed > 0,
+              case .invalid(let msg) = amountValidation else {
+            return nil
+        }
+        return msg
     }
 
     private var computedSplits: SplitCalculationResult? {
@@ -132,9 +149,24 @@ struct AddEditExpenseView: View {
             return SplitCalculator.calculateEqualSplits(totalCents: cents, participantIds: ids, payerId: paidByMemberId)
         case .exact:
             var map: [Int64: Int64] = [:]
+            var invalidMessage: String?
             for m in trip.members {
                 let raw = exactInputs[m.id] ?? ""
-                map[m.id] = CurrencyFormatter.parseInputToCents(raw, currency: trip.currency) ?? 0
+                let normalized = raw.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ",", with: ".")
+                if normalized.isEmpty || (Decimal(string: normalized, locale: Locale(identifier: "en_US_POSIX")) == 0) {
+                    map[m.id] = 0
+                } else {
+                    switch CurrencyFormatter.validateAndParseInput(raw, currency: trip.currency) {
+                    case .valid(let exactCents):
+                        map[m.id] = exactCents
+                    case .invalid(let msg):
+                        if invalidMessage == nil { invalidMessage = msg }
+                        map[m.id] = 0
+                    }
+                }
+            }
+            if let invalidMessage {
+                return .error(invalidMessage)
             }
             return SplitCalculator.validateAndBuildExactSplits(totalCents: cents, exactCentsByMember: map)
         case .percent:
@@ -396,8 +428,8 @@ struct AddEditExpenseView: View {
                         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(c.line, lineWidth: 1))
                     }
 
-                    if let errorMessage {
-                        Text(errorMessage)
+                    if let displayedError = errorMessage ?? liveAmountWarning {
+                        Text(displayedError)
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(c.debt)
                     }
@@ -551,7 +583,13 @@ struct AddEditExpenseView: View {
         if descMissing || amountInvalid {
             isDescriptionError = descMissing
             isAmountError = amountInvalid
-            errorMessage = descMissing ? "Enter a description." : "Enter an amount greater than zero."
+            if descMissing {
+                errorMessage = "Enter a description."
+            } else if case .invalid(let msg) = amountValidation {
+                errorMessage = msg
+            } else {
+                errorMessage = "Enter an amount greater than zero."
+            }
             return
         }
         guard let cents = validCents else { return }
@@ -638,7 +676,7 @@ struct AddEditExpenseView: View {
                         } label: {
                             HStack(spacing: 12) {
                                 MemberAvatar(initials: member.initials, colorTheme: member.avatarColorKey, size: 36, avatarPhotoPath: member.avatarPhotoPath)
-                                Text(member.id == trip.identityMemberId ? "You (\(member.firstName))" : member.name)
+                                Text(member.id == trip.identityMemberId ? ProfileHelper.formatCurrentUserLabel(member.firstName) : member.name)
                                     .font(.system(size: 15, weight: .semibold))
                                     .foregroundStyle(c.ink)
                                 Spacer()

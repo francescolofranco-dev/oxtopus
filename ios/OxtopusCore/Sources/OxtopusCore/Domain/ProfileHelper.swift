@@ -32,6 +32,14 @@ public enum ProfileHelper {
         return trimmed.isEmpty || trimmed.caseInsensitiveCompare("You") == .orderedSame
     }
 
+    public static func formatCurrentUserLabel(_ name: String) -> String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty || trimmed.caseInsensitiveCompare("You") == .orderedSame {
+            return "You"
+        }
+        return "You (\(trimmed))"
+    }
+
     public static func validateDisplayName(_ input: String) -> String? {
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {

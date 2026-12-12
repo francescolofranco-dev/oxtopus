@@ -44,6 +44,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -51,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import dev.lofrancolabs.oxtopus.domain.CurrencyFormatter
+import dev.lofrancolabs.oxtopus.domain.ProfileHelper
 import dev.lofrancolabs.oxtopus.domain.TripDateFormatter
 import dev.lofrancolabs.oxtopus.model.ActivityItemUiModel
 import dev.lofrancolabs.oxtopus.model.CurrencyOption
@@ -488,14 +490,27 @@ fun TripDetailScreen(
             }
 
             if (detail.activities.isNotEmpty() || trip.isSettled) {
+                val isSoloTrip = trip.members.size <= 1
                 SettleTripFooterButton(
                     isSettled = trip.isSettled,
+                    isSoloTrip = isSoloTrip,
                     onClick = { showSettlementsDialog = true },
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 18.dp)
                         .padding(top = 16.dp)
                 )
+                if (isSoloTrip && !trip.isSettled) {
+                    Text(
+                        text = "Invite friends to settle balances, or tap above to mark this trip as settled",
+                        fontSize = 12.sp,
+                        color = c.muted,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp, vertical = 6.dp)
+                    )
+                }
             }
         }
     }
@@ -631,18 +646,20 @@ private fun ActionPillChip(
 @Composable
 private fun SettleTripFooterButton(
     isSettled: Boolean,
+    isSoloTrip: Boolean = false,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val c = ShareMigoTheme.colors
+    val mutedAppearance = isSettled || isSoloTrip
     Surface(
         modifier = modifier
             .height(48.dp)
             .clip(RoundedCornerShape(15.dp))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(15.dp),
-        color = if (isSettled) c.card else c.mint,
-        border = BorderStroke(1.dp, if (isSettled) c.line else c.mintBorder)
+        color = if (mutedAppearance) c.card else c.mint,
+        border = BorderStroke(1.dp, if (mutedAppearance) c.line else c.mintBorder)
     ) {
         Row(
             modifier = Modifier
@@ -654,14 +671,14 @@ private fun SettleTripFooterButton(
             Icon(
                 imageVector = if (isSettled) ShareMigoIcons.Check else ShareMigoIcons.Transfer,
                 contentDescription = null,
-                tint = if (isSettled) c.muted else c.primary,
+                tint = if (mutedAppearance) c.muted else c.primary,
                 modifier = Modifier.size(18.dp)
             )
             Text(
                 text = if (isSettled) "View settlements" else "Settle up",
                 fontSize = 14.sp,
-                fontWeight = if (isSettled) FontWeight.SemiBold else FontWeight.Bold,
-                color = if (isSettled) c.muted else c.primary
+                fontWeight = if (mutedAppearance) FontWeight.SemiBold else FontWeight.Bold,
+                color = if (mutedAppearance) c.muted else c.primary
             )
         }
     }
@@ -880,7 +897,7 @@ private fun TripTotalsDialog(
                                 if (idx > 0) CardRowDivider()
                                 val bal = detail.memberBalances[member.id] ?: 0L
                                 val displayName = if (member.id == trip.identityMemberId) {
-                                    if (member.firstName.equals("You", ignoreCase = true)) "You" else "You (${member.firstName})"
+                                    ProfileHelper.formatCurrentUserLabel(member.firstName)
                                 } else {
                                     member.name
                                 }
@@ -990,7 +1007,7 @@ private fun TripMembersDialog(
                             val bal = detail.memberBalances[member.id] ?: 0L
                             val isActiveSelf = member.id == trip.identityMemberId
                             val label = if (isActiveSelf) {
-                                if (member.firstName.equals("You", ignoreCase = true)) "You" else "You (${member.firstName})"
+                                ProfileHelper.formatCurrentUserLabel(member.firstName)
                             } else {
                                 member.name
                             }

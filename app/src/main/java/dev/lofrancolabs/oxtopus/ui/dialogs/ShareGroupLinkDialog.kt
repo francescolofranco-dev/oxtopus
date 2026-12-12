@@ -88,8 +88,10 @@ fun ShareGroupLinkDialog(
                             style = MaterialTheme.typography.titleMedium,
                             color = c.ink
                         )
+                        val memberLabel = if (payload.members.size == 1) "1 member" else "${payload.members.size} members"
+                        val expenseLabel = if (payload.expenses.size == 1) "1 expense" else "${payload.expenses.size} expenses"
                         Text(
-                            text = "${payload.members.size} members · ${payload.expenses.size} expenses",
+                            text = "$memberLabel · $expenseLabel",
                             style = MaterialTheme.typography.bodySmall,
                             color = c.muted
                         )

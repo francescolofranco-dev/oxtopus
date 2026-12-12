@@ -42,6 +42,16 @@ class ProfileHelperTest {
     }
 
     @Test
+    fun formatCurrentUserLabel_avoidsRepeatingYou() {
+        assertEquals("You", ProfileHelper.formatCurrentUserLabel("You"))
+        assertEquals("You", ProfileHelper.formatCurrentUserLabel("you"))
+        assertEquals("You", ProfileHelper.formatCurrentUserLabel(""))
+        assertEquals("You", ProfileHelper.formatCurrentUserLabel("   "))
+        assertEquals("You (Alex)", ProfileHelper.formatCurrentUserLabel("Alex"))
+        assertEquals("You (Alex)", ProfileHelper.formatCurrentUserLabel(" Alex "))
+    }
+
+    @Test
     fun validateDisplayName_rejectsBlankAndYouAndAcceptsValidNames() {
         assertEquals("Enter your name", ProfileHelper.validateDisplayName(""))
         assertEquals("Enter your name", ProfileHelper.validateDisplayName("   "))

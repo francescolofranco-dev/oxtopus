@@ -1,12 +1,22 @@
 package dev.lofrancolabs.oxtopus.domain
 
 import dev.lofrancolabs.oxtopus.model.CurrencyOption
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.util.Locale
 import kotlin.math.abs
 
+sealed class AmountInputResult {
+    data class Valid(val cents: Long) : AmountInputResult()
+    data class Invalid(val message: String) : AmountInputResult()
+}
+
 object CurrencyFormatter {
+
+    const val MAX_AMOUNT_CENTS: Long = 99_999_999_999L
+    private val MAX_AMOUNT_CENTS_BD = BigDecimal(MAX_AMOUNT_CENTS)
 
     fun format(amountCents: Long, currency: CurrencyOption): String {
         val absCents = abs(amountCents)
@@ -43,19 +53,37 @@ object CurrencyFormatter {
         }
     }
 
-    fun parseInputToCents(raw: String, currency: CurrencyOption): Long? {
+    fun validateAndParseInput(raw: String, currency: CurrencyOption): AmountInputResult {
         val normalized = raw.trim().replace(',', '.')
-        if (normalized.isEmpty()) return null
-        val parsed = normalized.toBigDecimalOrNull() ?: return null
-        if (parsed <= java.math.BigDecimal.ZERO) return null
-        return if (currency.decimalDigits == 0) {
-            parsed.multiply(java.math.BigDecimal(100))
-                .setScale(0, java.math.RoundingMode.HALF_UP)
-                .toLong()
-        } else {
-            parsed.multiply(java.math.BigDecimal(100))
-                .setScale(0, java.math.RoundingMode.HALF_UP)
-                .toLong()
+        if (normalized.isEmpty()) {
+            return AmountInputResult.Invalid("Enter an amount greater than zero.")
         }
+        val parsed = normalized.toBigDecimalOrNull()
+            ?: return AmountInputResult.Invalid("Enter a valid amount greater than zero.")
+        if (parsed <= BigDecimal.ZERO) {
+            return AmountInputResult.Invalid("Enter a valid amount greater than zero.")
+        }
+
+        val dotIndex = normalized.indexOf('.')
+        val fractional = if (dotIndex >= 0) normalized.substring(dotIndex + 1) else ""
+        if (currency.decimalDigits == 0) {
+            if (fractional.isNotEmpty() || parsed.scale() > 0) {
+                return AmountInputResult.Invalid("${currency.code} amounts must be whole numbers.")
+            }
+        } else if (fractional.length > currency.decimalDigits || parsed.scale() > currency.decimalDigits) {
+            return AmountInputResult.Invalid("Use at most ${currency.decimalDigits} decimal places.")
+        }
+
+        val scaled = parsed.multiply(BigDecimal(100)).setScale(0, RoundingMode.HALF_UP)
+        if (scaled > MAX_AMOUNT_CENTS_BD) {
+            return AmountInputResult.Invalid("Amount must be ${format(MAX_AMOUNT_CENTS, currency)} or less.")
+        }
+        return AmountInputResult.Valid(scaled.toLong())
     }
+
+    fun validateAmountInput(raw: String, currency: CurrencyOption): String? =
+        (validateAndParseInput(raw, currency) as? AmountInputResult.Invalid)?.message
+
+    fun parseInputToCents(raw: String, currency: CurrencyOption): Long? =
+        (validateAndParseInput(raw, currency) as? AmountInputResult.Valid)?.cents
 }

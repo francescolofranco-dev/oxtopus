@@ -369,7 +369,7 @@ fun PhotoCropAndPreviewDialog(
                             ) {
                                 IconActionPill(
                                     icon = ShareMigoIcons.RotateLeft,
-                                    label = "Rotate 90°",
+                                    label = "Rotate left",
                                     onClick = {
                                         quarterTurns = (quarterTurns + 3) % 4
                                         zoom = 1f
@@ -379,7 +379,7 @@ fun PhotoCropAndPreviewDialog(
                                 )
                                 IconActionPill(
                                     icon = ShareMigoIcons.RotateRight,
-                                    label = "Rotate +90°",
+                                    label = "Rotate right",
                                     onClick = {
                                         quarterTurns = (quarterTurns + 1) % 4
                                         zoom = 1f

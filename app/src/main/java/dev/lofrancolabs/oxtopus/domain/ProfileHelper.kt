@@ -22,6 +22,15 @@ object ProfileHelper {
         return trimmed.isEmpty() || trimmed.equals("You", ignoreCase = true)
     }
 
+    fun formatCurrentUserLabel(name: String): String {
+        val trimmed = name.trim()
+        return if (trimmed.isEmpty() || trimmed.equals("You", ignoreCase = true)) {
+            "You"
+        } else {
+            "You ($trimmed)"
+        }
+    }
+
     fun validateDisplayName(input: String): String? {
         val trimmed = input.trim()
         return when {

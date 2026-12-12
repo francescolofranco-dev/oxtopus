@@ -284,7 +284,7 @@ struct SettleUpSheet: View {
                                 }
                                 guard let cents = CurrencyFormatter.parseInputToCents(amountText, currency: currency), cents > 0 else {
                                     isAmountError = true
-                                    errorMessage = "Enter a valid amount."
+                                    errorMessage = CurrencyFormatter.validateAmountInput(amountText, currency: currency) ?? "Enter a valid amount."
                                     return
                                 }
                                 onConfirmSettlement(

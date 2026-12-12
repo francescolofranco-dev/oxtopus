@@ -31,6 +31,7 @@ struct TripSettingsView: View {
     @State private var showSettleWholeTripConfirm = false
     @State private var showLeaveConfirm = false
     @State private var showDeleteConfirm = false
+    @State private var pendingCurrencyChange: CurrencyOption?
     @State private var blockedTitle: String?
     @State private var blockedMessage: String?
 
@@ -440,6 +441,28 @@ struct TripSettingsView: View {
                 }
             )
         }
+        .alert(
+            "Change trip currency?",
+            isPresented: Binding(
+                get: { pendingCurrencyChange != nil },
+                set: { if !$0 { pendingCurrencyChange = nil } }
+            ),
+            presenting: pendingCurrencyChange
+        ) { newCurrency in
+            Button("Change to \(newCurrency.code)") {
+                pendingCurrencyChange = nil
+                onSaveTripDetails(currentValidName, newCurrency, trip.customPhotoPath)
+            }
+            Button("Cancel", role: .cancel) {
+                pendingCurrencyChange = nil
+            }
+        } message: { newCurrency in
+            if currency.decimalDigits != newCurrency.decimalDigits && newCurrency.decimalDigits == 0 {
+                Text("Changing the currency from \(currency.code) to \(newCurrency.code) will only change the currency symbol — existing expense amounts will not be converted using exchange rates, and decimals will be rounded to whole numbers.")
+            } else {
+                Text("Changing the currency from \(currency.code) to \(newCurrency.code) will only change the currency symbol — existing expense amounts will not be converted using exchange rates.")
+            }
+        }
     }
 
     private func actionRow(icon: String, tint: Color, label: String, action: @escaping () -> Void) -> some View {
@@ -539,7 +562,12 @@ struct TripSettingsView: View {
                     ForEach(CurrencyOption.allCases, id: \.code) { option in
                         let selected = option == currency
                         Button {
-                            onSaveTripDetails(currentValidName, option, trip.customPhotoPath)
+                            guard option != currency else { return }
+                            if detail.activities.isEmpty {
+                                onSaveTripDetails(currentValidName, option, trip.customPhotoPath)
+                            } else {
+                                pendingCurrencyChange = option
+                            }
                         } label: {
                             Text("\(option.code) \(option.symbol.trimmingCharacters(in: .whitespaces))")
                                 .font(.system(size: 12, weight: .bold))

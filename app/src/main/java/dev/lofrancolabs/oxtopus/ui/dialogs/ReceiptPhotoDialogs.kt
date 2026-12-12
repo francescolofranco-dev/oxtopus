@@ -434,7 +434,7 @@ fun ReceiptPhotoAdjustDialog(
                             ) {
                                 ReceiptIconActionPill(
                                     icon = ShareMigoIcons.RotateLeft,
-                                    label = "Rotate -90°",
+                                    label = "Rotate left",
                                     onClick = {
                                         quarterTurns = (quarterTurns + 3) % 4
                                         leftNorm = 0f
@@ -446,7 +446,7 @@ fun ReceiptPhotoAdjustDialog(
                                 )
                                 ReceiptIconActionPill(
                                     icon = ShareMigoIcons.RotateRight,
-                                    label = "Rotate +90°",
+                                    label = "Rotate right",
                                     onClick = {
                                         quarterTurns = (quarterTurns + 1) % 4
                                         leftNorm = 0f

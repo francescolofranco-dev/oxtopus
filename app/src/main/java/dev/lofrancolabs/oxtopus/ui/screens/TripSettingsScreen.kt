@@ -171,6 +171,7 @@ fun TripSettingsScreen(
     var showSettleWholeTripDialog by remember { mutableStateOf(false) }
     var showLeaveConfirmDialog by remember { mutableStateOf(false) }
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
+    var pendingCurrencyChange by remember { mutableStateOf<CurrencyOption?>(null) }
     var blockedNotice by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     val orderedMembers = remember(trip.members, trip.identityMemberId) {
@@ -426,7 +427,12 @@ fun TripSettingsScreen(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(50))
                                     .clickable {
-                                        onSaveTripDetails(currentValidName(), option, trip.customPhotoPath)
+                                        if (option == currency) return@clickable
+                                        if (detail.activities.isEmpty()) {
+                                            onSaveTripDetails(currentValidName(), option, trip.customPhotoPath)
+                                        } else {
+                                            pendingCurrencyChange = option
+                                        }
                                     },
                                 shape = RoundedCornerShape(50),
                                 color = if (selected) c.mint else c.bg,
@@ -958,6 +964,46 @@ fun TripSettingsScreen(
             dismissButton = {
                 TextButton(onClick = { showDeleteConfirmDialog = false }) {
                     Text("Cancel", color = c.primary)
+                }
+            }
+        )
+    }
+
+    pendingCurrencyChange?.let { newCurrency ->
+        val message = if (currency.decimalDigits != newCurrency.decimalDigits && newCurrency.decimalDigits == 0) {
+            "Changing the currency from ${currency.code} to ${newCurrency.code} will only change the currency symbol — existing expense amounts will not be converted using exchange rates, and decimals will be rounded to whole numbers."
+        } else {
+            "Changing the currency from ${currency.code} to ${newCurrency.code} will only change the currency symbol — existing expense amounts will not be converted using exchange rates."
+        }
+        AlertDialog(
+            onDismissRequest = { pendingCurrencyChange = null },
+            containerColor = c.card,
+            title = {
+                Text(
+                    text = "Change trip currency?",
+                    color = c.ink,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = message,
+                    color = c.muted
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingCurrencyChange = null
+                        onSaveTripDetails(currentValidName(), newCurrency, trip.customPhotoPath)
+                    }
+                ) {
+                    Text("Change to ${newCurrency.code}", color = c.primary, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingCurrencyChange = null }) {
+                    Text("Cancel", color = c.muted)
                 }
             }
         )

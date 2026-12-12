@@ -79,7 +79,33 @@ final class DomainTests: XCTestCase {
         XCTAssertEqual(CurrencyFormatter.formatSigned(500, currency: .usd), "+$5.00")
         XCTAssertEqual(CurrencyFormatter.format(125000, currency: .jpy), "¥1,250")
         XCTAssertEqual(CurrencyFormatter.parseInputToCents("12,50", currency: .eur), 1250)
+        XCTAssertEqual(CurrencyFormatter.parseInputToCents("45", currency: .usd), 4500)
+        XCTAssertEqual(CurrencyFormatter.parseInputToCents("45.5", currency: .usd), 4550)
+        XCTAssertEqual(CurrencyFormatter.parseInputToCents("999999999.99", currency: .usd), 99_999_999_999)
         XCTAssertEqual(CurrencyFormatter.parseInputToCents("0", currency: .eur), nil)
+
+        XCTAssertEqual(
+            CurrencyFormatter.validateAndParseInput("12.345", currency: .usd),
+            .invalid("Use at most 2 decimal places.")
+        )
+        XCTAssertEqual(
+            CurrencyFormatter.validateAndParseInput("999999999999.999", currency: .usd),
+            .invalid("Use at most 2 decimal places.")
+        )
+        XCTAssertNil(CurrencyFormatter.parseInputToCents("1.000", currency: .eur))
+
+        XCTAssertEqual(CurrencyFormatter.parseInputToCents("1000", currency: .jpy), 100_000)
+        XCTAssertEqual(
+            CurrencyFormatter.validateAndParseInput("100.5", currency: .jpy),
+            .invalid("JPY amounts must be whole numbers.")
+        )
+
+        if case .invalid = CurrencyFormatter.validateAndParseInput("1000000000", currency: .usd) {
+            // expected
+        } else {
+            XCTFail("Expected amount above max to be invalid")
+        }
+        XCTAssertNil(CurrencyFormatter.parseInputToCents("99999999999999999999999999", currency: .usd))
     }
 
     func testExpenseComposerAndProfileHelpers() {
@@ -106,6 +132,12 @@ final class DomainTests: XCTestCase {
         XCTAssertEqual(ProfileHelper.validateDisplayName(" you "), "Please choose your own name instead of \"You\"")
         XCTAssertNil(ProfileHelper.validateDisplayName("Alex"))
         XCTAssertNil(ProfileHelper.validateDisplayName("Youssef"))
+
+        XCTAssertEqual(ProfileHelper.formatCurrentUserLabel("You"), "You")
+        XCTAssertEqual(ProfileHelper.formatCurrentUserLabel("you"), "You")
+        XCTAssertEqual(ProfileHelper.formatCurrentUserLabel(""), "You")
+        XCTAssertEqual(ProfileHelper.formatCurrentUserLabel("   "), "You")
+        XCTAssertEqual(ProfileHelper.formatCurrentUserLabel("Alex"), "You (Alex)")
     }
 
     func testTripDateFormatterAndNameFormatter() {

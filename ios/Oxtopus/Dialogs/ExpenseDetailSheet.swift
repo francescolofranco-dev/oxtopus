@@ -123,7 +123,7 @@ struct ExpenseDetailSheet: View {
                                             size: 28,
                                             avatarPhotoPath: share.member.avatarPhotoPath
                                         )
-                                        Text(share.member.isCurrentUser ? "You (\(share.member.firstName))" : share.member.name)
+                                        Text(share.member.isCurrentUser ? ProfileHelper.formatCurrentUserLabel(share.member.firstName) : share.member.name)
                                             .font(.system(size: 14, weight: .medium))
                                             .foregroundStyle(c.ink)
                                         Spacer()

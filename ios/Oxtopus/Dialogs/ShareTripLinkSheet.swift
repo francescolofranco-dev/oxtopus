@@ -37,7 +37,9 @@ struct ShareTripLinkSheet: View {
                             Text("Invite friends to \(payload.groupName)")
                                 .font(.system(size: 17, weight: .bold))
                                 .foregroundStyle(c.ink)
-                            Text("\(payload.members.count) members · \(payload.expenses.count) expenses")
+                            let memberLabel = payload.members.count == 1 ? "1 member" : "\(payload.members.count) members"
+                            let expenseLabel = payload.expenses.count == 1 ? "1 expense" : "\(payload.expenses.count) expenses"
+                            Text("\(memberLabel) · \(expenseLabel)")
                                 .font(.system(size: 13))
                                 .foregroundStyle(c.muted)
                         }

@@ -74,9 +74,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.lofrancolabs.oxtopus.data.PhotoStorageHelper
+import dev.lofrancolabs.oxtopus.domain.AmountInputResult
 import dev.lofrancolabs.oxtopus.domain.CurrencyFormatter
 import dev.lofrancolabs.oxtopus.domain.ExpenseBalanceImpact
 import dev.lofrancolabs.oxtopus.domain.ExpenseComposerHelper
+import dev.lofrancolabs.oxtopus.domain.ProfileHelper
 import dev.lofrancolabs.oxtopus.domain.SplitCalculationResult
 import dev.lofrancolabs.oxtopus.domain.SplitCalculator
 import dev.lofrancolabs.oxtopus.model.ActivityItemUiModel
@@ -291,7 +293,17 @@ fun AddEditExpenseScreen(
         }
     }
 
-    val parsedTotalCents = CurrencyFormatter.parseInputToCents(amountText, currency)
+    val amountValidation = CurrencyFormatter.validateAndParseInput(amountText, currency)
+    val parsedTotalCents = (amountValidation as? AmountInputResult.Valid)?.cents
+    val liveAmountWarning = if (
+        amountText.isNotBlank() &&
+        amountValidation is AmountInputResult.Invalid &&
+        (amountText.trim().replace(',', '.').toBigDecimalOrNull()?.let { it > BigDecimal.ZERO } == true)
+    ) {
+        amountValidation.message
+    } else {
+        null
+    }
 
     val livePreviewResult = parsedTotalCents?.let { totalCents ->
         when (splitType) {
@@ -300,12 +312,25 @@ fun AddEditExpenseScreen(
                 SplitCalculator.calculateEqualSplits(totalCents, ids, paidByMemberId)
             }
             SplitType.EXACT -> {
+                var invalidExactMessage: String? = null
                 val map = trip.members.associate { member ->
                     val raw = exactInputs[member.id].orEmpty()
-                    val cents = CurrencyFormatter.parseInputToCents(raw, currency) ?: 0L
+                    val normalized = raw.trim().replace(',', '.')
+                    val cents = if (normalized.isEmpty() || normalized.toBigDecimalOrNull()?.compareTo(BigDecimal.ZERO) == 0) {
+                        0L
+                    } else {
+                        when (val res = CurrencyFormatter.validateAndParseInput(raw, currency)) {
+                            is AmountInputResult.Valid -> res.cents
+                            is AmountInputResult.Invalid -> {
+                                if (invalidExactMessage == null) invalidExactMessage = res.message
+                                0L
+                            }
+                        }
+                    }
                     member.id to cents
                 }
-                SplitCalculator.validateAndBuildExactSplits(totalCents, map)
+                invalidExactMessage?.let { SplitCalculationResult.Error(it) }
+                    ?: SplitCalculator.validateAndBuildExactSplits(totalCents, map)
             }
             SplitType.PERCENT -> {
                 val map = trip.members.associate { member ->
@@ -344,7 +369,8 @@ fun AddEditExpenseScreen(
                     errorMessage = "Enter a description."
                     descriptionFocusRequester.requestFocus()
                 } else {
-                    errorMessage = "Enter a valid amount greater than zero."
+                    errorMessage = (amountValidation as? AmountInputResult.Invalid)?.message
+                        ?: "Enter a valid amount greater than zero."
                     amountFocusRequester.requestFocus()
                 }
             }
@@ -904,9 +930,10 @@ fun AddEditExpenseScreen(
                     }
                 }
 
-                if (errorMessage != null) {
+                val displayedError = errorMessage ?: liveAmountWarning
+                if (displayedError != null) {
                     Text(
-                        text = errorMessage!!,
+                        text = displayedError,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = c.debt,
@@ -1337,7 +1364,7 @@ private fun PayerPickerSheetContent(
                                 avatarPhotoPath = member.avatarPhotoPath
                             )
                             Text(
-                                text = if (member.id == groupSelfId) "You (${member.name})" else member.name,
+                                text = if (member.id == groupSelfId) ProfileHelper.formatCurrentUserLabel(member.name) else member.name,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = c.ink
@@ -1460,7 +1487,7 @@ private fun SplitOptionsSheetContent(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             members.forEach { member ->
-                val memberName = if (member.id == groupSelfId) "You (${member.firstName})" else member.name
+                val memberName = if (member.id == groupSelfId) ProfileHelper.formatCurrentUserLabel(member.firstName) else member.name
                 val shareCents = previewSplits?.get(member.id)
                 when (splitType) {
                     SplitType.EQUAL -> {

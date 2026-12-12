@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import dev.lofrancolabs.oxtopus.domain.CurrencyFormatter
+import dev.lofrancolabs.oxtopus.domain.ProfileHelper
 import dev.lofrancolabs.oxtopus.model.ActivityItemUiModel
 import dev.lofrancolabs.oxtopus.model.CurrencyOption
 import dev.lofrancolabs.oxtopus.model.GroupThemeColor
@@ -221,7 +222,7 @@ fun ExpenseDetailDialog(
                                     avatarPhotoPath = share.member.avatarPhotoPath
                                 )
                                 Text(
-                                    text = if (share.member.isCurrentUser) "You (${share.member.firstName})" else share.member.name,
+                                    text = if (share.member.isCurrentUser) ProfileHelper.formatCurrentUserLabel(share.member.firstName) else share.member.name,
                                     fontSize = 14.sp,
                                     color = c.ink,
                                     fontWeight = FontWeight.Medium,

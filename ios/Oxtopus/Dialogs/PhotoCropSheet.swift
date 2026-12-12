@@ -145,11 +145,11 @@ struct PhotoCropSheet: View {
                 }
 
                 HStack(spacing: 10) {
-                    rotateButton(icon: "rotate.left", label: "-90°") {
+                    rotateButton(icon: "rotate.left", label: "Rotate left") {
                         workingImage = workingImage.rotated90(clockwise: false)
                         resetTransform()
                     }
-                    rotateButton(icon: "rotate.right", label: "+90°") {
+                    rotateButton(icon: "rotate.right", label: "Rotate right") {
                         workingImage = workingImage.rotated90(clockwise: true)
                         resetTransform()
                     }
@@ -420,11 +420,11 @@ struct ReceiptCropSheet: View {
                 }
 
                 HStack(spacing: 10) {
-                    receiptActionButton(icon: "rotate.left", label: "-90°") {
+                    receiptActionButton(icon: "rotate.left", label: "Rotate left") {
                         workingImage = workingImage.rotated90(clockwise: false)
                         resetCropBox()
                     }
-                    receiptActionButton(icon: "rotate.right", label: "+90°") {
+                    receiptActionButton(icon: "rotate.right", label: "Rotate right") {
                         workingImage = workingImage.rotated90(clockwise: true)
                         resetCropBox()
                     }
