@@ -498,15 +498,18 @@ private struct TripTotalsSheet: View {
         let trip = detail.summary
         let currency = trip.currency
         let nonSettlement = detail.activities.filter { !$0.isSettlement }
-        var yourShareByCurrency: [CurrencyOption: Int64] = [:]
-        for activity in nonSettlement {
-            let share = activity.shares
-                .filter { $0.member.id == trip.identityMemberId }
-                .reduce(Int64(0)) { $0 + $1.owedAmountCents }
-            if share > 0 {
-                yourShareByCurrency[activity.currency, default: 0] += share
+        let yourShareByCurrency: [CurrencyOption: Int64] = {
+            var map: [CurrencyOption: Int64] = [:]
+            for activity in nonSettlement {
+                let share = activity.shares
+                    .filter { $0.member.id == trip.identityMemberId }
+                    .reduce(Int64(0)) { $0 + $1.owedAmountCents }
+                if share > 0 {
+                    map[activity.currency, default: 0] += share
+                }
             }
-        }
+            return map
+        }()
         let yourShareCents = yourShareByCurrency[currency] ?? 0
 
         NavigationStack {
@@ -547,7 +550,7 @@ private struct TripTotalsSheet: View {
                                     ? ProfileHelper.formatCurrentUserLabel(member.firstName)
                                     : member.name
                                 let memberBalancesMap = detail.memberBalancesByCurrency
-                                    .mapValues { $0.value[member.id] ?? 0 }
+                                    .mapValues { $0[member.id] ?? 0 }
                                     .filter { $0.value != 0 }
                                 let balText: String = {
                                     if trip.isMultiCurrency {
@@ -642,7 +645,7 @@ private struct TripMembersSheet: View {
                                         .foregroundStyle(c.ink)
                                     Spacer()
                                     let memberBalancesMap = detail.memberBalancesByCurrency
-                                        .mapValues { $0.value[member.id] ?? 0 }
+                                        .mapValues { $0[member.id] ?? 0 }
                                         .filter { $0.value != 0 }
                                     let balText: String = {
                                         if trip.isMultiCurrency {

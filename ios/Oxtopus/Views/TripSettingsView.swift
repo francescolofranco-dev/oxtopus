@@ -162,72 +162,7 @@ struct TripSettingsView: View {
                 actionRow(icon: "link", tint: c.ink, label: "Invite via link", action: onInviteViaLink)
 
                 ForEach(orderedMembers) { member in
-                    let isSelf = member.id == trip.identityMemberId
-                    let displayName = isSelf
-                        ? (member.name.caseInsensitiveCompare("You") == .orderedSame ? "You" : "\(member.name) (you)")
-                        : member.name
-                    let paidCount = paidCounts[member.id] ?? 0
-                    let subtitle: String = {
-                        if paidCount > 0 && isSelf { return "Admin · Paid \(paidCount) \(paidCount == 1 ? "expense" : "expenses")" }
-                        if paidCount > 0 { return "Paid \(paidCount) \(paidCount == 1 ? "expense" : "expenses")" }
-                        return isSelf ? "Admin" : "Trip member"
-                    }()
-                    let balance = detail.memberBalances[member.id] ?? 0
-
-                    Button {
-                        onClickMember(member)
-                    } label: {
-                        HStack(spacing: 14) {
-                            MemberAvatar(
-                                initials: member.initials,
-                                colorTheme: member.avatarColorKey,
-                                size: 40,
-                                avatarPhotoPath: member.avatarPhotoPath
-                            )
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(displayName)
-                                    .font(.system(size: 16, weight: .medium))
-                                    .foregroundStyle(c.ink)
-                                    .lineLimit(1)
-                                Text(subtitle)
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(c.muted)
-                                    .lineLimit(1)
-                            }
-                            Spacer()
-                            let memberBalancesMap = detail.memberBalancesByCurrency
-                                .mapValues { $0.value[member.id] ?? 0 }
-                                .filter { $0.value != 0 }
-                            if trip.isMultiCurrency && !memberBalancesMap.isEmpty {
-                                let posMap = memberBalancesMap.filter { $0.value > 0 }
-                                let negMap = memberBalancesMap.filter { $0.value < 0 }.mapValues { -$0 }
-                                VStack(alignment: .trailing, spacing: 2) {
-                                    if !posMap.isEmpty {
-                                        Text("gets back \(CurrencyConverter.formatMultiCurrencyAmounts(posMap, primaryCurrency: currency))")
-                                            .font(.system(size: 12, weight: .semibold))
-                                            .foregroundStyle(c.primary)
-                                    }
-                                    if !negMap.isEmpty {
-                                        Text("owes \(CurrencyConverter.formatMultiCurrencyAmounts(negMap, primaryCurrency: currency))")
-                                            .font(.system(size: 12, weight: .semibold))
-                                            .foregroundStyle(c.debt)
-                                    }
-                                }
-                            } else if balance != 0 {
-                                VStack(alignment: .trailing, spacing: 1) {
-                                    Text(balance < 0 ? "owes" : "gets back")
-                                        .font(.system(size: 12))
-                                        .foregroundStyle(balance < 0 ? c.debt : c.primary)
-                                    Text(CurrencyFormatter.format(abs(balance), currency: currency))
-                                        .font(.system(size: 15, weight: .semibold))
-                                        .foregroundStyle(balance < 0 ? c.debt : c.primary)
-                                }
-                            }
-                        }
-                        .padding(.horizontal, 18)
-                        .padding(.vertical, 8)
-                    }
-                    .buttonStyle(.plain)
+                    memberRow(member: member, trip: trip, currency: currency, paidCounts: paidCounts)
                 }
 
                 Text("Advanced settings")
@@ -494,6 +429,97 @@ struct TripSettingsView: View {
                 Text("Convert existing expenses to \(newCurrency.code) using \(source) (\(CurrencyConverter.formatRate(from: currency, to: newCurrency, table: rates))), or only change the default currency for new expenses.")
             } else {
                 Text("Fetching live ECB exchange rate… You can convert existing expenses to \(newCurrency.code) or only change the default currency.")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func memberRow(
+        member: Member,
+        trip: GroupSummary,
+        currency: CurrencyOption,
+        paidCounts: [Int64: Int]
+    ) -> some View {
+        let isSelf = member.id == trip.identityMemberId
+        let displayName = isSelf
+            ? (member.name.caseInsensitiveCompare("You") == .orderedSame ? "You" : "\(member.name) (you)")
+            : member.name
+        let paidCount = paidCounts[member.id] ?? 0
+        let expenseWord = paidCount == 1 ? "expense" : "expenses"
+        let subtitle: String = {
+            if paidCount > 0 && isSelf { return "Admin · Paid \(paidCount) \(expenseWord)" }
+            if paidCount > 0 { return "Paid \(paidCount) \(expenseWord)" }
+            return isSelf ? "Admin" : "Trip member"
+        }()
+        let balance = detail.memberBalances[member.id] ?? 0
+        let memberBalancesMap: [CurrencyOption: Int64] = detail.memberBalancesByCurrency
+            .mapValues { $0[member.id] ?? 0 }
+            .filter { $0.value != 0 }
+
+        Button {
+            onClickMember(member)
+        } label: {
+            HStack(spacing: 14) {
+                MemberAvatar(
+                    initials: member.initials,
+                    colorTheme: member.avatarColorKey,
+                    size: 40,
+                    avatarPhotoPath: member.avatarPhotoPath
+                )
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(displayName)
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(c.ink)
+                        .lineLimit(1)
+                    Text(subtitle)
+                        .font(.system(size: 13))
+                        .foregroundStyle(c.muted)
+                        .lineLimit(1)
+                }
+                Spacer()
+                memberBalanceBadge(
+                    trip: trip,
+                    currency: currency,
+                    balance: balance,
+                    memberBalancesMap: memberBalancesMap
+                )
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 8)
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private func memberBalanceBadge(
+        trip: GroupSummary,
+        currency: CurrencyOption,
+        balance: Int64,
+        memberBalancesMap: [CurrencyOption: Int64]
+    ) -> some View {
+        if trip.isMultiCurrency && !memberBalancesMap.isEmpty {
+            let posMap = memberBalancesMap.filter { $0.value > 0 }
+            let negMap = memberBalancesMap.filter { $0.value < 0 }.mapValues { -$0 }
+            VStack(alignment: .trailing, spacing: 2) {
+                if !posMap.isEmpty {
+                    Text("gets back \(CurrencyConverter.formatMultiCurrencyAmounts(posMap, primaryCurrency: currency))")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(c.primary)
+                }
+                if !negMap.isEmpty {
+                    Text("owes \(CurrencyConverter.formatMultiCurrencyAmounts(negMap, primaryCurrency: currency))")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(c.debt)
+                }
+            }
+        } else if balance != 0 {
+            VStack(alignment: .trailing, spacing: 1) {
+                Text(balance < 0 ? "owes" : "gets back")
+                    .font(.system(size: 12))
+                    .foregroundStyle(balance < 0 ? c.debt : c.primary)
+                Text(CurrencyFormatter.format(abs(balance), currency: currency))
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(balance < 0 ? c.debt : c.primary)
             }
         }
     }

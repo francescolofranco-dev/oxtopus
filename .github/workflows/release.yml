@@ -129,7 +129,7 @@ jobs:
             fi
           done
 
-          VALUES_XML=$(find app/build/generated/res -path "*release*" -name "values.xml" | xargs grep -l "gcm_defaultSenderId" 2>/dev/null | head -n 1 || true)
+          VALUES_XML=$(find app/build/generated/res -ipath "*release*" -name "values.xml" | xargs grep -l "gcm_defaultSenderId" 2>/dev/null | head -n 1 || true)
           test -n "$VALUES_XML" || { echo "::error::Generated release Google Services values.xml with gcm_defaultSenderId not found"; exit 1; }
           for key in "gcm_defaultSenderId" "google_app_id"; do
             if ! grep -Eq "<string name=\"${key}\"[^>]*>[^<]+</string>" "$VALUES_XML"; then
