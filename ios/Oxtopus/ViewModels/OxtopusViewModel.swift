@@ -7,6 +7,7 @@ import OxtopusCore
 final class OxtopusViewModel {
     private let store: OxtopusLocalStore
     private let syncCoordinator: TripSyncCoordinator
+    private let exchangeRateService = ExchangeRateService()
     private var isCloudConnected = false
     private var joiningShareTokens: Set<String> = []
 
@@ -78,7 +79,8 @@ final class OxtopusViewModel {
         splitsByMember: [Int64: Int64],
         notes: String = "",
         receiptPhotoPath: String? = nil,
-        createdAtEpochMs: Int64? = nil
+        createdAtEpochMs: Int64? = nil,
+        currency: CurrencyOption? = nil
     ) {
         Task {
             let savedId = await store.saveExpense(
@@ -92,7 +94,8 @@ final class OxtopusViewModel {
                 splitsByMember: splitsByMember,
                 notes: notes,
                 receiptPhotoPath: receiptPhotoPath,
-                createdAtEpochMs: createdAtEpochMs
+                createdAtEpochMs: createdAtEpochMs,
+                currency: currency
             )
             await refreshUiState()
             await syncCoordinator.onExpenseSaved(groupId: groupId, expenseId: savedId)
@@ -199,7 +202,8 @@ final class OxtopusViewModel {
         payerMemberId: Int64,
         receiverMemberId: Int64,
         amountCents: Int64,
-        notes: String = ""
+        notes: String = "",
+        currency: CurrencyOption? = nil
     ) {
         Task {
             let savedId = await store.recordSettlement(
@@ -207,10 +211,36 @@ final class OxtopusViewModel {
                 payerMemberId: payerMemberId,
                 receiverMemberId: receiverMemberId,
                 amountCents: amountCents,
-                notes: notes
+                notes: notes,
+                currency: currency
             )
             await refreshUiState()
             await syncCoordinator.onExpenseSaved(groupId: groupId, expenseId: savedId)
+        }
+    }
+
+    func fetchExchangeRates(forceRefresh: Bool = false) async -> ExchangeRateTable {
+        await exchangeRateService.getRates(forceRefresh: forceRefresh)
+    }
+
+    func convertTripToCurrency(
+        groupId: Int64,
+        targetCurrency: CurrencyOption,
+        rates: ExchangeRateTable,
+        onComplete: @escaping () -> Void = {}
+    ) {
+        Task {
+            let updatedIds = await store.convertTripExpensesToCurrency(
+                groupId: groupId,
+                targetCurrency: targetCurrency,
+                rates: rates
+            )
+            await refreshUiState()
+            await syncCoordinator.onGroupSaved(groupId: groupId)
+            for id in updatedIds {
+                await syncCoordinator.onExpenseSaved(groupId: groupId, expenseId: id)
+            }
+            onComplete()
         }
     }
 

@@ -1,6 +1,8 @@
 package dev.lofrancolabs.oxtopus.data
 
 import androidx.room.withTransaction
+import dev.lofrancolabs.oxtopus.domain.CurrencyConverter
+import dev.lofrancolabs.oxtopus.domain.ExchangeRateTable
 import dev.lofrancolabs.oxtopus.domain.InviteLinkCodec
 import dev.lofrancolabs.oxtopus.domain.SharedTripPayload
 import dev.lofrancolabs.oxtopus.domain.TripIconResolver
@@ -179,7 +181,8 @@ class ShareMigoRepository(
                 createdAtEpochMs = sharedExpense.createdAtEpochMs,
                 notes = sharedExpense.notes,
                 syncKey = sharedExpense.syncKey,
-                receiptPhotoPath = existingExpense?.receiptPhotoPath
+                receiptPhotoPath = existingExpense?.receiptPhotoPath,
+                currencyCode = resolvedCurrency
             )
             dao.saveExpenseWithSplits(expenseEntity, splitsMap)
         }
@@ -230,9 +233,12 @@ class ShareMigoRepository(
         splitsByMember: Map<Long, Long>,
         notes: String = "",
         receiptPhotoPath: String? = null,
-        createdAtEpochMs: Long? = null
+        createdAtEpochMs: Long? = null,
+        currency: CurrencyOption? = null
     ): Long = database.withTransaction {
         val existing = expenseId?.let { dao.getExpenseById(it) }
+        val groupCurrency = dao.getGroupById(groupId)?.currencyCode ?: CurrencyOption.EUR.code
+        val resolvedCurrencyCode = currency?.code ?: existing?.currencyCode ?: groupCurrency
         val receiptChanged = existing?.receiptPhotoPath != receiptPhotoPath
         val now = System.currentTimeMillis()
         val entity = ExpenseEntity(
@@ -249,7 +255,8 @@ class ShareMigoRepository(
             syncKey = existing?.syncKey ?: InviteLinkCodec.generateCompactSyncKey(),
             receiptPhotoPath = receiptPhotoPath,
             receiptPhotoStoragePath = if (receiptChanged) null else existing?.receiptPhotoStoragePath,
-            updatedAtEpochMs = now
+            updatedAtEpochMs = now,
+            currencyCode = resolvedCurrencyCode
         )
         val savedId = dao.saveExpenseWithSplits(entity, splitsByMember)
         if (expenseId == null) {
@@ -263,8 +270,10 @@ class ShareMigoRepository(
         payerMemberId: Long,
         receiverMemberId: Long,
         amountCents: Long,
-        notes: String = ""
+        notes: String = "",
+        currency: CurrencyOption? = null
     ): Long {
+        val groupCurrency = dao.getGroupById(groupId)?.currencyCode ?: CurrencyOption.EUR.code
         val entity = ExpenseEntity(
             groupId = groupId,
             description = "Settlement recorded",
@@ -274,7 +283,8 @@ class ShareMigoRepository(
             categoryIconKey = IconKey.CHECK.name,
             isSettlement = true,
             createdAtEpochMs = System.currentTimeMillis(),
-            notes = notes.trim()
+            notes = notes.trim(),
+            currencyCode = currency?.code ?: groupCurrency
         )
         return dao.saveExpenseWithSplits(entity, mapOf(receiverMemberId to amountCents))
     }
@@ -299,7 +309,8 @@ class ShareMigoRepository(
                     categoryIconKey = IconKey.CHECK.name,
                     isSettlement = true,
                     createdAtEpochMs = baseTime + index,
-                    notes = notes.trim()
+                    notes = notes.trim(),
+                    currencyCode = transfer.currency.code
                 )
                 insertedIds += dao.saveExpenseWithSplits(entity, mapOf(transfer.toMemberId to transfer.amountCents))
             }
@@ -308,6 +319,48 @@ class ShareMigoRepository(
             dao.updateGroupManuallySettled(groupId, true)
         }
         insertedIds
+    }
+
+    suspend fun convertTripExpensesToCurrency(
+        groupId: Long,
+        targetCurrency: CurrencyOption,
+        rates: ExchangeRateTable
+    ): List<Long> = database.withTransaction {
+        val group = dao.getGroupById(groupId) ?: return@withTransaction emptyList()
+        val groupFallbackCurrency = CurrencyOption.fromCode(group.currencyCode)
+        val now = System.currentTimeMillis()
+        if (group.currencyCode != targetCurrency.code) {
+            dao.updateGroup(
+                group.copy(
+                    currencyCode = targetCurrency.code,
+                    updatedAtEpochMs = now
+                )
+            )
+        }
+        val updatedIds = mutableListOf<Long>()
+        val expenses = dao.getExpensesWithSplitsForGroup(groupId)
+        for (rel in expenses) {
+            val exp = rel.expense
+            val sourceCurrency = exp.currencyCode?.let { CurrencyOption.fromCode(it) } ?: groupFallbackCurrency
+            if (sourceCurrency == targetCurrency && exp.currencyCode == targetCurrency.code) continue
+
+            val splitMap = rel.splits.associate { it.memberId to it.owedAmountCents }
+            val (convertedTotal, convertedSplits) = CurrencyConverter.convertExpenseSplits(
+                totalAmountCents = exp.totalAmountCents,
+                splits = splitMap,
+                from = sourceCurrency,
+                to = targetCurrency,
+                table = rates
+            )
+            val updatedEntity = exp.copy(
+                totalAmountCents = convertedTotal,
+                currencyCode = targetCurrency.code,
+                updatedAtEpochMs = now
+            )
+            dao.saveExpenseWithSplits(updatedEntity, convertedSplits)
+            updatedIds += exp.id
+        }
+        updatedIds
     }
 
     suspend fun setTripManuallySettled(groupId: Long, settled: Boolean) {

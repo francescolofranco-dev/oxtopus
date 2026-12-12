@@ -146,7 +146,8 @@ actor TripSyncCoordinator {
             receiptPhotoStoragePath: expense.receiptPhotoStoragePath,
             deleted: false,
             actorUid: uid,
-            actorName: actorName
+            actorName: actorName,
+            currencyCode: expense.currencyCode
         )
 
         if let refreshedGroup = await store.getGroupRecord(id: groupId) {
@@ -183,7 +184,8 @@ actor TripSyncCoordinator {
             deletedByUid: uid,
             deletedByName: actorName,
             actorUid: uid,
-            actorName: actorName
+            actorName: actorName,
+            currencyCode: deletedExpense.currencyCode
         )
         await backend.softDeleteExpense(shareToken: shareToken, expense: cloudExpense, actorUid: uid, actorName: actorName)
     }
@@ -389,7 +391,8 @@ actor TripSyncCoordinator {
                 receiptPhotoStoragePath: exp.receiptPhotoStoragePath,
                 deleted: false,
                 actorUid: uid,
-                actorName: actorName
+                actorName: actorName,
+                currencyCode: exp.currencyCode
             )
         }
 

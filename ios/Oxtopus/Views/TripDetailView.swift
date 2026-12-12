@@ -15,6 +15,8 @@ struct TripDetailView: View {
     let onReopenTrip: () -> Void
     let onClickActivity: (ActivityItemUiModel) -> Void
     let onClickMember: (Member) -> Void
+    var onFetchExchangeRates: () async -> ExchangeRateTable = { CurrencyConverter.fallbackRates }
+    var onConvertTripToCurrency: (CurrencyOption, ExchangeRateTable) -> Void = { _, _ in }
 
     @State private var showSettlementsSheet = false
     @State private var showTotalsSheet = false
@@ -147,39 +149,61 @@ struct TripDetailView: View {
                             Button { onSettleTransfer(t) } label: {
                                 if t.currentUserIsPayer {
                                     (Text("You owe \(TripDateFormatter.shortMemberName(t.toMemberName)) ").foregroundColor(c.ink)
-                                        + Text(CurrencyFormatter.format(t.amountCents, currency: currency)).foregroundColor(c.debt).bold())
+                                        + Text(CurrencyFormatter.format(t.amountCents, currency: t.currency)).foregroundColor(c.debt).bold())
                                         .font(.system(size: 18, weight: .semibold))
                                 } else {
                                     (Text("\(TripDateFormatter.shortMemberName(t.fromMemberName)) owes you ").foregroundColor(c.ink)
-                                        + Text(CurrencyFormatter.format(t.amountCents, currency: currency)).foregroundColor(c.primary).bold())
+                                        + Text(CurrencyFormatter.format(t.amountCents, currency: t.currency)).foregroundColor(c.primary).bold())
                                         .font(.system(size: 18, weight: .semibold))
                                 }
                             }
                             .buttonStyle(.plain)
                         } else if userTransfers.count > 1 {
-                            let netCents = trip.owedToYouCents - trip.youOweCents
-                            Group {
-                                if netCents > 0 {
-                                    (Text("Overall, you are owed ").foregroundColor(c.ink)
-                                        + Text(CurrencyFormatter.format(netCents, currency: currency)).foregroundColor(c.primary).bold())
-                                } else if netCents < 0 {
-                                    (Text("Overall, you owe ").foregroundColor(c.ink)
-                                        + Text(CurrencyFormatter.format(-netCents, currency: currency)).foregroundColor(c.debt).bold())
-                                } else {
-                                    Text("Your trip balances offset").foregroundColor(c.ink)
+                            if trip.isMultiCurrency {
+                                let owedMap = trip.currentUserBalancesByCurrency.filter { $0.value > 0 }
+                                let oweMap = trip.currentUserBalancesByCurrency.filter { $0.value < 0 }.mapValues { -$0 }
+                                Group {
+                                    if !owedMap.isEmpty && oweMap.isEmpty {
+                                        (Text("Overall, you are owed ").foregroundColor(c.ink)
+                                            + Text(CurrencyConverter.formatMultiCurrencyAmounts(owedMap, primaryCurrency: currency)).foregroundColor(c.primary).bold())
+                                    } else if !oweMap.isEmpty && owedMap.isEmpty {
+                                        (Text("Overall, you owe ").foregroundColor(c.ink)
+                                            + Text(CurrencyConverter.formatMultiCurrencyAmounts(oweMap, primaryCurrency: currency)).foregroundColor(c.debt).bold())
+                                    } else if !owedMap.isEmpty && !oweMap.isEmpty {
+                                        (Text("Overall: ").foregroundColor(c.ink)
+                                            + Text("+\(CurrencyConverter.formatMultiCurrencyAmounts(owedMap, primaryCurrency: currency))").foregroundColor(c.primary).bold()
+                                            + Text(" · ").foregroundColor(c.muted)
+                                            + Text("−\(CurrencyConverter.formatMultiCurrencyAmounts(oweMap, primaryCurrency: currency))").foregroundColor(c.debt).bold())
+                                    } else {
+                                        Text("Your trip balances offset").foregroundColor(c.ink)
+                                    }
                                 }
+                                .font(.system(size: 18, weight: .semibold))
+                            } else {
+                                let netCents = trip.owedToYouCents - trip.youOweCents
+                                Group {
+                                    if netCents > 0 {
+                                        (Text("Overall, you are owed ").foregroundColor(c.ink)
+                                            + Text(CurrencyFormatter.format(netCents, currency: currency)).foregroundColor(c.primary).bold())
+                                    } else if netCents < 0 {
+                                        (Text("Overall, you owe ").foregroundColor(c.ink)
+                                            + Text(CurrencyFormatter.format(-netCents, currency: currency)).foregroundColor(c.debt).bold())
+                                    } else {
+                                        Text("Your trip balances offset").foregroundColor(c.ink)
+                                    }
+                                }
+                                .font(.system(size: 18, weight: .semibold))
                             }
-                            .font(.system(size: 18, weight: .semibold))
 
                             ForEach(Array(userTransfers.prefix(4))) { transfer in
                                 Button { onSettleTransfer(transfer) } label: {
                                     if transfer.currentUserIsPayer {
                                         (Text("You owe \(TripDateFormatter.shortMemberName(transfer.toMemberName)) ").foregroundColor(c.muted)
-                                            + Text(CurrencyFormatter.format(transfer.amountCents, currency: currency)).foregroundColor(c.debt).fontWeight(.semibold))
+                                            + Text(CurrencyFormatter.format(transfer.amountCents, currency: transfer.currency)).foregroundColor(c.debt).fontWeight(.semibold))
                                             .font(.system(size: 13))
                                     } else {
                                         (Text("\(TripDateFormatter.shortMemberName(transfer.fromMemberName)) owes you ").foregroundColor(c.muted)
-                                            + Text(CurrencyFormatter.format(transfer.amountCents, currency: currency)).foregroundColor(c.primary).fontWeight(.semibold))
+                                            + Text(CurrencyFormatter.format(transfer.amountCents, currency: transfer.currency)).foregroundColor(c.primary).fontWeight(.semibold))
                                             .font(.system(size: 13))
                                     }
                                 }
@@ -190,7 +214,7 @@ struct TripDetailView: View {
                                 .font(.system(size: 17, weight: .semibold))
                                 .foregroundStyle(c.primary)
                             Button { showSettlementsSheet = true } label: {
-                                Text("\(TripDateFormatter.shortMemberName(firstOther.fromMemberName)) owes \(TripDateFormatter.shortMemberName(firstOther.toMemberName)) \(CurrencyFormatter.format(firstOther.amountCents, currency: currency))")
+                                Text("\(TripDateFormatter.shortMemberName(firstOther.fromMemberName)) owes \(TripDateFormatter.shortMemberName(firstOther.toMemberName)) \(CurrencyFormatter.format(firstOther.amountCents, currency: firstOther.currency))")
                                     .font(.system(size: 13))
                                     .foregroundStyle(c.muted)
                             }
@@ -243,7 +267,7 @@ struct TripDetailView: View {
                         } else {
                             LazyVStack(spacing: 0) {
                                 ForEach(detail.activities) { item in
-                                    expenseRow(item: item, currency: currency, identityMemberId: trip.identityMemberId)
+                                    expenseRow(item: item, currency: item.currency, identityMemberId: trip.identityMemberId)
                                 }
                             }
                             .padding(.top, 8)
@@ -314,7 +338,9 @@ struct TripDetailView: View {
                 onClickSettlementActivity: { item in
                     showSettlementsSheet = false
                     onClickActivity(item)
-                }
+                },
+                onFetchExchangeRates: onFetchExchangeRates,
+                onConvertTripToCurrency: onConvertTripToCurrency
             )
         }
         .sheet(isPresented: $showTotalsSheet) {
@@ -472,22 +498,39 @@ private struct TripTotalsSheet: View {
         let trip = detail.summary
         let currency = trip.currency
         let nonSettlement = detail.activities.filter { !$0.isSettlement }
-        let yourShareCents = nonSettlement.reduce(Int64(0)) { sum, activity in
-            sum + activity.shares
+        var yourShareByCurrency: [CurrencyOption: Int64] = [:]
+        for activity in nonSettlement {
+            let share = activity.shares
                 .filter { $0.member.id == trip.identityMemberId }
                 .reduce(Int64(0)) { $0 + $1.owedAmountCents }
+            if share > 0 {
+                yourShareByCurrency[activity.currency, default: 0] += share
+            }
         }
+        let yourShareCents = yourShareByCurrency[currency] ?? 0
 
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     CardListContainer(cornerRadius: 16) {
                         VStack(spacing: 10) {
-                            totalRow("Total trip spend", CurrencyFormatter.format(trip.totalSpentCents, currency: currency), c.ink)
+                            totalRow(
+                                "Total trip spend",
+                                trip.isMultiCurrency ? CurrencyConverter.formatMultiCurrencyAmounts(trip.totalSpentByCurrency, primaryCurrency: currency) : CurrencyFormatter.format(trip.totalSpentCents, currency: currency),
+                                c.ink
+                            )
                             Divider().overlay(c.line)
-                            totalRow("Total you paid for", CurrencyFormatter.format(trip.youPaidCents, currency: currency), c.primary)
+                            totalRow(
+                                "Total you paid for",
+                                trip.isMultiCurrency ? CurrencyConverter.formatMultiCurrencyAmounts(trip.youPaidByCurrency, primaryCurrency: currency) : CurrencyFormatter.format(trip.youPaidCents, currency: currency),
+                                c.primary
+                            )
                             Divider().overlay(c.line)
-                            totalRow("Your total share", CurrencyFormatter.format(yourShareCents, currency: currency), c.ink)
+                            totalRow(
+                                "Your total share",
+                                trip.isMultiCurrency ? CurrencyConverter.formatMultiCurrencyAmounts(yourShareByCurrency, primaryCurrency: currency) : CurrencyFormatter.format(yourShareCents, currency: currency),
+                                c.ink
+                            )
                         }
                         .padding(14)
                     }
@@ -503,12 +546,30 @@ private struct TripTotalsSheet: View {
                                 let name = member.id == trip.identityMemberId
                                     ? ProfileHelper.formatCurrentUserLabel(member.firstName)
                                     : member.name
+                                let memberBalancesMap = detail.memberBalancesByCurrency
+                                    .mapValues { $0.value[member.id] ?? 0 }
+                                    .filter { $0.value != 0 }
+                                let balText: String = {
+                                    if trip.isMultiCurrency {
+                                        if memberBalancesMap.isEmpty { return "Settled" }
+                                        return memberBalancesMap
+                                            .sorted { lhs, rhs in
+                                                if lhs.key == currency && rhs.key != currency { return true }
+                                                if rhs.key == currency && lhs.key != currency { return false }
+                                                return lhs.key.code < rhs.key.code
+                                            }
+                                            .map { CurrencyFormatter.formatSigned($0.value, currency: $0.key) }
+                                            .joined(separator: " · ")
+                                    } else {
+                                        return bal == 0 ? "Settled" : CurrencyFormatter.formatSigned(bal, currency: currency)
+                                    }
+                                }()
                                 HStack {
                                     Text(name)
                                         .font(.system(size: 14, weight: .medium))
                                         .foregroundStyle(c.ink)
                                     Spacer()
-                                    Text(bal == 0 ? "Settled" : CurrencyFormatter.formatSigned(bal, currency: currency))
+                                    Text(balText)
                                         .font(.system(size: 14, weight: .bold))
                                         .foregroundStyle(bal > 0 ? c.primary : (bal < 0 ? c.debt : c.muted))
                                 }
@@ -580,7 +641,25 @@ private struct TripMembersSheet: View {
                                         .font(.system(size: 14, weight: .semibold))
                                         .foregroundStyle(c.ink)
                                     Spacer()
-                                    Text(bal == 0 ? "Settled" : CurrencyFormatter.formatSigned(bal, currency: currency))
+                                    let memberBalancesMap = detail.memberBalancesByCurrency
+                                        .mapValues { $0.value[member.id] ?? 0 }
+                                        .filter { $0.value != 0 }
+                                    let balText: String = {
+                                        if trip.isMultiCurrency {
+                                            if memberBalancesMap.isEmpty { return "Settled" }
+                                            return memberBalancesMap
+                                                .sorted { lhs, rhs in
+                                                    if lhs.key == currency && rhs.key != currency { return true }
+                                                    if rhs.key == currency && lhs.key != currency { return false }
+                                                    return lhs.key.code < rhs.key.code
+                                                }
+                                                .map { CurrencyFormatter.formatSigned($0.value, currency: $0.key) }
+                                                .joined(separator: " · ")
+                                        } else {
+                                            return bal == 0 ? "Settled" : CurrencyFormatter.formatSigned(bal, currency: currency)
+                                        }
+                                    }()
+                                    Text(balText)
                                         .font(.system(size: 13, weight: .bold))
                                         .foregroundStyle(bal > 0 ? c.primary : (bal < 0 ? c.debt : c.muted))
                                 }
@@ -617,13 +696,18 @@ private struct TripSettlementsSheet: View {
     let onSettleWholeTrip: () -> Void
     let onReopenTrip: () -> Void
     let onClickSettlementActivity: (ActivityItemUiModel) -> Void
+    var onFetchExchangeRates: () async -> ExchangeRateTable = { CurrencyConverter.fallbackRates }
+    var onConvertTripToCurrency: (CurrencyOption, ExchangeRateTable) -> Void = { _, _ in }
 
     @State private var showSettleMyPartConfirm = false
     @State private var showSettleWholeTripConfirm = false
+    @State private var isFetchingFx = false
+    @State private var pendingConvertRates: ExchangeRateTable?
 
     var body: some View {
         let trip = detail.summary
         let currency = trip.currency
+        let foreignCurrencies = trip.currenciesUsed.filter { $0 != currency }
         let myTransfers = detail.suggestedTransfers.filter { $0.involvesCurrentUser }
         let otherOpenTransfers = detail.suggestedTransfers.filter { !$0.involvesCurrentUser }
         let canSettleMyPart = !trip.isSettled && !myTransfers.isEmpty
@@ -677,6 +761,32 @@ private struct TripSettlementsSheet: View {
                         .background(c.bg)
                         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
 
+                        if !foreignCurrencies.isEmpty {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("Convert all to \(currency.code)")
+                                    .font(.system(size: 15, weight: .bold))
+                                    .foregroundStyle(c.ink)
+                                Text("Combine \(foreignCurrencies.map(\.code).joined(separator: ", ")) expenses into \(currency.code) using live ECB exchange rates for one unified settlement.")
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(c.muted)
+                                OxtopusButton(
+                                    title: isFetchingFx ? "Fetching ECB rates…" : "Convert all to \(currency.code)",
+                                    isEnabled: !isFetchingFx
+                                ) {
+                                    isFetchingFx = true
+                                    Task {
+                                        let rates = await onFetchExchangeRates()
+                                        isFetchingFx = false
+                                        pendingConvertRates = rates
+                                    }
+                                }
+                            }
+                            .padding(14)
+                            .background(c.mint)
+                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(c.mintBorder, lineWidth: 1))
+                        }
+
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Settle whole trip")
                                 .font(.system(size: 15, weight: .bold))
@@ -727,7 +837,7 @@ private struct TripSettlementsSheet: View {
                                                 Text(transferHeadline(transfer, identityMemberId: trip.identityMemberId))
                                                     .font(.system(size: 14, weight: .semibold))
                                                     .foregroundStyle(c.ink)
-                                                Text(CurrencyFormatter.format(transfer.amountCents, currency: currency))
+                                                Text(CurrencyFormatter.format(transfer.amountCents, currency: transfer.currency))
                                                     .font(.system(size: 14, weight: .bold))
                                                     .foregroundStyle(transfer.currentUserIsPayer ? c.debt : (transfer.involvesCurrentUser ? c.primary : c.ink))
                                             }
@@ -765,7 +875,7 @@ private struct TripSettlementsSheet: View {
                                                 .foregroundStyle(c.muted)
                                         }
                                         Spacer()
-                                        Text(CurrencyFormatter.format(item.totalAmountCents, currency: currency))
+                                        Text(CurrencyFormatter.format(item.totalAmountCents, currency: item.currency))
                                             .font(.system(size: 14, weight: .bold))
                                             .foregroundStyle(c.primary)
                                     }
@@ -798,7 +908,7 @@ private struct TripSettlementsSheet: View {
                 Button("Cancel", role: .cancel) {}
             } message: {
                 let lines = myTransfers.map {
-                    "• \(transferHeadline($0, identityMemberId: trip.identityMemberId)): \(CurrencyFormatter.format($0.amountCents, currency: currency))"
+                    "• \(transferHeadline($0, identityMemberId: trip.identityMemberId)): \(CurrencyFormatter.format($0.amountCents, currency: $0.currency))"
                 }.joined(separator: "\n")
                 let extra = otherOpenTransfers.isEmpty ? "" : "\n\nOther members still have open balances in this trip."
                 Text("This will record settlement entries outside Oxtopus so your balance in \(trip.name) becomes zero:\n\n\(lines)\(extra)")
@@ -811,10 +921,34 @@ private struct TripSettlementsSheet: View {
                     Text("This will mark all remaining balances in \(trip.name) as settled outside Oxtopus.")
                 } else {
                     let lines = detail.suggestedTransfers.map {
-                        "• \(transferHeadline($0, identityMemberId: trip.identityMemberId)): \(CurrencyFormatter.format($0.amountCents, currency: currency))"
+                        "• \(transferHeadline($0, identityMemberId: trip.identityMemberId)): \(CurrencyFormatter.format($0.amountCents, currency: $0.currency))"
                     }.joined(separator: "\n")
                     Text("This will mark all remaining balances in \(trip.name) as settled outside Oxtopus:\n\n\(lines)")
                 }
+            }
+            .alert(
+                "Convert all to \(currency.code)?",
+                isPresented: Binding(
+                    get: { pendingConvertRates != nil },
+                    set: { if !$0 { pendingConvertRates = nil } }
+                ),
+                presenting: pendingConvertRates
+            ) { rates in
+                Button("Convert all") {
+                    pendingConvertRates = nil
+                    onConvertTripToCurrency(currency, rates)
+                    onDismiss()
+                }
+                Button("Cancel", role: .cancel) {
+                    pendingConvertRates = nil
+                }
+            } message: { rates in
+                let foreignCount = detail.activities.filter { $0.currency != currency }.count
+                let rateLines = foreignCurrencies.map { fromCur in
+                    "• \(CurrencyConverter.formatRate(from: fromCur, to: currency, table: rates))"
+                }.joined(separator: "\n")
+                let sourceLabel = rates.isFallback ? rates.date : "ECB rates · \(rates.date)"
+                Text("\(foreignCount) \(foreignCount == 1 ? "entry" : "entries") will be converted to \(currency.code) (\(sourceLabel)):\n\n\(rateLines)")
             }
         }
         .presentationDragIndicator(.visible)

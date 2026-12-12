@@ -124,7 +124,7 @@ struct OxtopusRootView: View {
                                 showExpenseScreen = false
                                 editingExpense = nil
                             },
-                            onSave: { id, groupId, desc, totalCents, payerId, splitType, icon, splits, notes, receiptPath, createdAt in
+                            onSave: { id, groupId, desc, totalCents, payerId, splitType, icon, splits, notes, receiptPath, createdAt, currency in
                                 viewModel.saveExpense(
                                     expenseId: id,
                                     groupId: groupId,
@@ -136,7 +136,8 @@ struct OxtopusRootView: View {
                                     splitsByMember: splits,
                                     notes: notes,
                                     receiptPhotoPath: receiptPath,
-                                    createdAtEpochMs: createdAt
+                                    createdAtEpochMs: createdAt,
+                                    currency: currency
                                 )
                                 showExpenseScreen = false
                                 editingExpense = nil
@@ -231,13 +232,14 @@ struct OxtopusRootView: View {
                                 showSettleSheet = false
                                 settleInitialTransfer = nil
                             },
-                            onConfirmSettlement: { groupId, payerId, receiverId, amountCents, notes in
+                            onConfirmSettlement: { groupId, payerId, receiverId, amountCents, notes, currency in
                                 viewModel.recordSettlement(
                                     groupId: groupId,
                                     payerMemberId: payerId,
                                     receiverMemberId: receiverId,
                                     amountCents: amountCents,
-                                    notes: notes
+                                    notes: notes,
+                                    currency: currency
                                 )
                                 showSettleSheet = false
                                 settleInitialTransfer = nil
@@ -499,6 +501,16 @@ struct OxtopusRootView: View {
                     viewModel.deleteGroup(groupId: selectedDetail.summary.id)
                     showTripSettings = false
                     selectedTripId = nil
+                },
+                onFetchExchangeRates: {
+                    await viewModel.fetchExchangeRates()
+                },
+                onConvertTripToCurrency: { targetCurrency, rates in
+                    viewModel.convertTripToCurrency(
+                        groupId: selectedDetail.summary.id,
+                        targetCurrency: targetCurrency,
+                        rates: rates
+                    )
                 }
             )
         } else if let selectedDetail {
@@ -525,6 +537,16 @@ struct OxtopusRootView: View {
                 onClickActivity: { selectedActivityDetail = $0 },
                 onClickMember: { member in
                     viewingProfileTarget = ProfileTarget(member: member, contextTripId: selectedDetail.summary.id)
+                },
+                onFetchExchangeRates: {
+                    await viewModel.fetchExchangeRates()
+                },
+                onConvertTripToCurrency: { targetCurrency, rates in
+                    viewModel.convertTripToCurrency(
+                        groupId: selectedDetail.summary.id,
+                        targetCurrency: targetCurrency,
+                        rates: rates
+                    )
                 }
             )
         } else {

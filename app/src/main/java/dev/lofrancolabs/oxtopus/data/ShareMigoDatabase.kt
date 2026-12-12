@@ -16,7 +16,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ExpenseSplitEntity::class,
         UserPreferencesEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = false
 )
 abstract class ShareMigoDatabase : RoomDatabase() {
@@ -81,6 +81,15 @@ abstract class ShareMigoDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE expenses ADD COLUMN currencyCode TEXT DEFAULT NULL")
+                db.execSQL(
+                    "UPDATE expenses SET currencyCode = COALESCE((SELECT currencyCode FROM expense_groups WHERE expense_groups.id = expenses.groupId), 'EUR') WHERE currencyCode IS NULL"
+                )
+            }
+        }
+
         fun getInstance(context: Context): ShareMigoDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -94,7 +103,8 @@ abstract class ShareMigoDatabase : RoomDatabase() {
                         MIGRATION_4_5,
                         MIGRATION_5_6,
                         MIGRATION_6_7,
-                        MIGRATION_7_8
+                        MIGRATION_7_8,
+                        MIGRATION_8_9
                     )
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()

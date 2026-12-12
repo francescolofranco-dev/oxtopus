@@ -104,6 +104,7 @@ import java.util.Locale
 
 private enum class ExpenseSheet {
     CATEGORY,
+    CURRENCY,
     PAYER,
     SPLIT,
     RECEIPT,
@@ -128,12 +129,16 @@ fun AddEditExpenseScreen(
         splitsByMember: Map<Long, Long>,
         notes: String,
         receiptPhotoPath: String?,
-        createdAtEpochMs: Long?
+        createdAtEpochMs: Long?,
+        currency: CurrencyOption
     ) -> Unit
 ) {
     val c = ShareMigoTheme.colors
     val context = LocalContext.current
-    val currency = trip.currency
+    var selectedCurrency by remember(trip.id, editingExpense?.id) {
+        mutableStateOf(editingExpense?.currency ?: trip.currency)
+    }
+    val currency = selectedCurrency
     val groupSelfId = trip.identityMemberId
 
     val initialReceiptPath = remember(editingExpense?.id) { editingExpense?.receiptPhotoPath }
@@ -393,7 +398,8 @@ fun AddEditExpenseScreen(
                     livePreviewResult.splits,
                     notes.trim(),
                     receiptPhotoPath,
-                    selectedDateEpochMs
+                    selectedDateEpochMs,
+                    selectedCurrency
                 )
             }
             else -> errorMessage = "Enter a valid amount."
@@ -625,12 +631,33 @@ fun AddEditExpenseScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text(
-                                text = currency.symbol.trim(),
-                                fontSize = 24.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (isAmountError) c.debt else c.muted
-                            )
+                            Surface(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { activeSheet = ExpenseSheet.CURRENCY },
+                                shape = RoundedCornerShape(12.dp),
+                                color = c.mint,
+                                border = BorderStroke(1.dp, c.mintBorder)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = currency.symbol.trim(),
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isAmountError) c.debt else c.primary
+                                    )
+                                    Icon(
+                                        imageVector = ShareMigoIcons.ChevronDown,
+                                        contentDescription = "Change currency",
+                                        tint = if (isAmountError) c.debt else c.primary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            }
 
                             Box(modifier = Modifier.weight(1f)) {
                                 if (amountText.isEmpty()) {
@@ -1014,6 +1041,65 @@ fun AddEditExpenseScreen(
                     },
                     onClose = { activeSheet = null }
                 )
+
+                ExpenseSheet.CURRENCY -> Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .padding(bottom = 26.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Expense currency",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = c.ink
+                    )
+                    Text(
+                        text = "Changing currency keeps the entered amount as-is.",
+                        fontSize = 12.sp,
+                        color = c.muted
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    CurrencyOption.entries.forEach { option ->
+                        val isSelected = option == selectedCurrency
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable {
+                                    selectedCurrency = option
+                                    activeSheet = null
+                                },
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (isSelected) c.mint else c.bg,
+                            border = BorderStroke(1.dp, if (isSelected) c.primary else c.line)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "${option.symbol.trim()}  ${option.displayName}",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isSelected) c.primary else c.ink
+                                )
+                                if (isSelected) {
+                                    Icon(
+                                        imageVector = ShareMigoIcons.Check,
+                                        contentDescription = "Selected",
+                                        tint = c.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
 
                 ExpenseSheet.PAYER -> PayerPickerSheetContent(
                     members = trip.members,

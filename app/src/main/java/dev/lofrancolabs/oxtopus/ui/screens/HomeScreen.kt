@@ -40,6 +40,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.lofrancolabs.oxtopus.domain.CurrencyConverter
 import dev.lofrancolabs.oxtopus.domain.CurrencyFormatter
 import dev.lofrancolabs.oxtopus.model.GroupSummary
 import dev.lofrancolabs.oxtopus.model.Member
@@ -473,8 +474,13 @@ private fun SleekTripCard(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        val currencySubtitle = if (trip.isMultiCurrency) {
+                            trip.currenciesUsed.joinToString(" · ") { it.code }
+                        } else {
+                            currency.code
+                        }
                         Text(
-                            text = "${trip.members.size} ${if (trip.members.size == 1) "person" else "people"} · ${currency.code}",
+                            text = "${trip.members.size} ${if (trip.members.size == 1) "person" else "people"} · $currencySubtitle",
                             fontSize = 12.sp,
                             color = Color.White.copy(alpha = 0.85f)
                         )
@@ -492,32 +498,69 @@ private fun SleekTripCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column {
-                    val (balanceLabel, balanceValue, balanceColor) = when {
-                        isSoloTrip -> Triple(
-                            "Total spent",
-                            CurrencyFormatter.format(trip.totalSpentCents, currency),
-                            c.ink
-                        )
-                        netCents > 0L -> Triple(
-                            "You are owed",
-                            CurrencyFormatter.format(netCents, currency),
-                            c.primary
-                        )
-                        netCents < 0L -> Triple(
-                            "You owe",
-                            CurrencyFormatter.format(-netCents, currency),
-                            c.debt
-                        )
-                        trip.expenseCount == 0 -> Triple(
-                            "Balance",
-                            "No expenses yet",
-                            c.muted
-                        )
-                        else -> Triple(
-                            "Your balance",
-                            "Settled up",
-                            c.primary
-                        )
+                    val (balanceLabel, balanceValue, balanceColor) = if (trip.isMultiCurrency) {
+                        val owedMap = trip.currentUserBalancesByCurrency.filterValues { it > 0L }
+                        val oweMap = trip.currentUserBalancesByCurrency.filterValues { it < 0L }.mapValues { -it.value }
+                        when {
+                            isSoloTrip -> Triple(
+                                "Total spent",
+                                CurrencyConverter.formatMultiCurrencyAmounts(trip.totalSpentByCurrency, currency),
+                                c.ink
+                            )
+                            owedMap.isNotEmpty() && oweMap.isEmpty() -> Triple(
+                                "You are owed",
+                                CurrencyConverter.formatMultiCurrencyAmounts(owedMap, currency),
+                                c.primary
+                            )
+                            oweMap.isNotEmpty() && owedMap.isEmpty() -> Triple(
+                                "You owe",
+                                CurrencyConverter.formatMultiCurrencyAmounts(oweMap, currency),
+                                c.debt
+                            )
+                            owedMap.isNotEmpty() && oweMap.isNotEmpty() -> Triple(
+                                "Your balance",
+                                "+${CurrencyConverter.formatMultiCurrencyAmounts(owedMap, currency)} · −${CurrencyConverter.formatMultiCurrencyAmounts(oweMap, currency)}",
+                                c.ink
+                            )
+                            trip.expenseCount == 0 -> Triple(
+                                "Balance",
+                                "No expenses yet",
+                                c.muted
+                            )
+                            else -> Triple(
+                                "Your balance",
+                                "Settled up",
+                                c.primary
+                            )
+                        }
+                    } else {
+                        when {
+                            isSoloTrip -> Triple(
+                                "Total spent",
+                                CurrencyFormatter.format(trip.totalSpentCents, currency),
+                                c.ink
+                            )
+                            netCents > 0L -> Triple(
+                                "You are owed",
+                                CurrencyFormatter.format(netCents, currency),
+                                c.primary
+                            )
+                            netCents < 0L -> Triple(
+                                "You owe",
+                                CurrencyFormatter.format(-netCents, currency),
+                                c.debt
+                            )
+                            trip.expenseCount == 0 -> Triple(
+                                "Balance",
+                                "No expenses yet",
+                                c.muted
+                            )
+                            else -> Triple(
+                                "Your balance",
+                                "Settled up",
+                                c.primary
+                            )
+                        }
                     }
                     Text(
                         text = balanceLabel,
@@ -540,10 +583,17 @@ private fun SleekTripCard(
                         color = c.muted
                     )
                     Text(
-                        text = CurrencyFormatter.format(
-                            if (isSoloTrip) trip.youPaidCents else trip.totalSpentCents,
-                            currency
-                        ),
+                        text = if (trip.isMultiCurrency) {
+                            CurrencyConverter.formatMultiCurrencyAmounts(
+                                if (isSoloTrip) trip.youPaidByCurrency else trip.totalSpentByCurrency,
+                                currency
+                            )
+                        } else {
+                            CurrencyFormatter.format(
+                                if (isSoloTrip) trip.youPaidCents else trip.totalSpentCents,
+                                currency
+                            )
+                        },
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         color = c.ink

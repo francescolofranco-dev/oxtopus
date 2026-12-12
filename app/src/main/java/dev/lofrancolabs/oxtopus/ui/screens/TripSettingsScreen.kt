@@ -44,7 +44,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -69,7 +71,9 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.lofrancolabs.oxtopus.data.PhotoStorageHelper
+import dev.lofrancolabs.oxtopus.domain.CurrencyConverter
 import dev.lofrancolabs.oxtopus.domain.CurrencyFormatter
+import dev.lofrancolabs.oxtopus.domain.ExchangeRateTable
 import dev.lofrancolabs.oxtopus.domain.TripActionCheck
 import dev.lofrancolabs.oxtopus.domain.TripAdminRules
 import dev.lofrancolabs.oxtopus.domain.TripNameFormatter
@@ -99,11 +103,14 @@ fun TripSettingsScreen(
     onReopenTrip: () -> Unit,
     onLeaveTrip: () -> Unit,
     onDeleteTrip: () -> Unit,
+    onFetchExchangeRates: suspend () -> ExchangeRateTable = { CurrencyConverter.FALLBACK_RATES },
+    onConvertTripToCurrency: (CurrencyOption, ExchangeRateTable) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val c = ShareMigoTheme.colors
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
+    val scope = rememberCoroutineScope()
     val trip = detail.summary
     val currency = trip.currency
 
@@ -172,6 +179,8 @@ fun TripSettingsScreen(
     var showLeaveConfirmDialog by remember { mutableStateOf(false) }
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
     var pendingCurrencyChange by remember { mutableStateOf<CurrencyOption?>(null) }
+    var isFetchingRatesForChange by remember { mutableStateOf(false) }
+    var fetchedRatesForChange by remember { mutableStateOf<ExchangeRateTable?>(null) }
     var blockedNotice by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     val orderedMembers = remember(trip.members, trip.identityMemberId) {
@@ -432,6 +441,12 @@ fun TripSettingsScreen(
                                             onSaveTripDetails(currentValidName(), option, trip.customPhotoPath)
                                         } else {
                                             pendingCurrencyChange = option
+                                            fetchedRatesForChange = null
+                                            isFetchingRatesForChange = true
+                                            scope.launch {
+                                                fetchedRatesForChange = onFetchExchangeRates()
+                                                isFetchingRatesForChange = false
+                                            }
                                         }
                                     },
                                 shape = RoundedCornerShape(50),
@@ -518,7 +533,31 @@ fun TripSettingsScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                if (balance != 0L) {
+                val memberBalancesMap = detail.memberBalancesByCurrency
+                    .mapValues { (_, map) -> map[member.id] ?: 0L }
+                    .filterValues { it != 0L }
+                if (trip.isMultiCurrency && memberBalancesMap.isNotEmpty()) {
+                    val posMap = memberBalancesMap.filterValues { it > 0L }
+                    val negMap = memberBalancesMap.filterValues { it < 0L }.mapValues { -it.value }
+                    Column(horizontalAlignment = Alignment.End) {
+                        if (posMap.isNotEmpty()) {
+                            Text(
+                                text = "gets back ${CurrencyConverter.formatMultiCurrencyAmounts(posMap, currency)}",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = c.primary
+                            )
+                        }
+                        if (negMap.isNotEmpty()) {
+                            Text(
+                                text = "owes ${CurrencyConverter.formatMultiCurrencyAmounts(negMap, currency)}",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = c.debt
+                            )
+                        }
+                    }
+                } else if (balance != 0L) {
                     Column(horizontalAlignment = Alignment.End) {
                         Text(
                             text = if (balance < 0L) "owes" else "gets back",
@@ -970,11 +1009,10 @@ fun TripSettingsScreen(
     }
 
     pendingCurrencyChange?.let { newCurrency ->
-        val message = if (currency.decimalDigits != newCurrency.decimalDigits && newCurrency.decimalDigits == 0) {
-            "Changing the currency from ${currency.code} to ${newCurrency.code} will only change the currency symbol — existing expense amounts will not be converted using exchange rates, and decimals will be rounded to whole numbers."
-        } else {
-            "Changing the currency from ${currency.code} to ${newCurrency.code} will only change the currency symbol — existing expense amounts will not be converted using exchange rates."
-        }
+        val rates = fetchedRatesForChange
+        val rateLine = rates?.let {
+            "\n\nExchange rate (${if (it.isFallback) it.date else "ECB · ${it.date}"}): ${CurrencyConverter.formatRate(currency, newCurrency, it)}"
+        } ?: "\n\nFetching live ECB exchange rate…"
         AlertDialog(
             onDismissRequest = { pendingCurrencyChange = null },
             containerColor = c.card,
@@ -987,23 +1025,37 @@ fun TripSettingsScreen(
             },
             text = {
                 Text(
-                    text = message,
+                    text = "You can convert existing expenses to ${newCurrency.code} using ECB exchange rates, or only change the default currency for new expenses.$rateLine",
                     color = c.muted
                 )
             },
             confirmButton = {
-                TextButton(
-                    onClick = {
-                        pendingCurrencyChange = null
-                        onSaveTripDetails(currentValidName(), newCurrency, trip.customPhotoPath)
+                Column(horizontalAlignment = Alignment.End) {
+                    TextButton(
+                        enabled = !isFetchingRatesForChange && rates != null,
+                        onClick = {
+                            val resolvedRates = rates ?: CurrencyConverter.FALLBACK_RATES
+                            pendingCurrencyChange = null
+                            onConvertTripToCurrency(newCurrency, resolvedRates)
+                        }
+                    ) {
+                        Text(
+                            "Convert all to ${newCurrency.code}",
+                            color = if (!isFetchingRatesForChange && rates != null) c.primary else c.muted,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
-                ) {
-                    Text("Change to ${newCurrency.code}", color = c.primary, fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingCurrencyChange = null }) {
-                    Text("Cancel", color = c.muted)
+                    TextButton(
+                        onClick = {
+                            pendingCurrencyChange = null
+                            onSaveTripDetails(currentValidName(), newCurrency, trip.customPhotoPath)
+                        }
+                    ) {
+                        Text("Only change default", color = c.ink, fontWeight = FontWeight.SemiBold)
+                    }
+                    TextButton(onClick = { pendingCurrencyChange = null }) {
+                        Text("Cancel", color = c.muted)
+                    }
                 }
             }
         )

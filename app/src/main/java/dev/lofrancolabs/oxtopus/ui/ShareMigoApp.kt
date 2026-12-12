@@ -283,6 +283,10 @@ fun ShareMigoApp(
                                     customPhotoPath = customPhotoPath
                                 )
                             },
+                            onFetchExchangeRates = viewModel::fetchExchangeRates,
+                            onConvertTripToCurrency = { targetCurrency, rates ->
+                                viewModel.convertTripToCurrency(selectedDetail.summary.id, targetCurrency, rates)
+                            },
                             onInviteViaLink = {
                                 shareTripPayload = viewModel.generateSharePayload(selectedDetail.summary.id)
                             },
@@ -351,6 +355,10 @@ fun ShareMigoApp(
                             onClickActivity = { selectedActivityDetail = it },
                             onClickMember = { member ->
                                 viewingProfileTarget = member to selectedDetail.summary.id
+                            },
+                            onFetchExchangeRates = viewModel::fetchExchangeRates,
+                            onConvertTripToCurrency = { targetCurrency, rates ->
+                                viewModel.convertTripToCurrency(selectedDetail.summary.id, targetCurrency, rates)
                             }
                         )
                     }
@@ -489,7 +497,7 @@ fun ShareMigoApp(
                     showExpenseScreen = false
                     editingExpense = null
                 },
-                onSave = { id, groupId, desc, totalCents, payerId, splitType, categoryIconKey, splits, notes, receiptPhotoPath, createdAt ->
+                onSave = { id, groupId, desc, totalCents, payerId, splitType, categoryIconKey, splits, notes, receiptPhotoPath, createdAt, currency ->
                     viewModel.saveExpense(
                         expenseId = id,
                         groupId = groupId,
@@ -501,7 +509,8 @@ fun ShareMigoApp(
                         splitsByMember = splits,
                         notes = notes,
                         receiptPhotoPath = receiptPhotoPath,
-                        createdAtEpochMs = createdAt
+                        createdAtEpochMs = createdAt,
+                        currency = currency
                     )
                     showExpenseScreen = false
                     editingExpense = null
@@ -607,13 +616,14 @@ fun ShareMigoApp(
                     showSettleDialog = false
                     settleInitialTransfer = null
                 },
-                onConfirmSettlement = { groupId, payerId, receiverId, amountCents, notes ->
+                onConfirmSettlement = { groupId, payerId, receiverId, amountCents, notes, currency ->
                     viewModel.recordSettlement(
                         groupId = groupId,
                         payerMemberId = payerId,
                         receiverMemberId = receiverId,
                         amountCents = amountCents,
-                        notes = notes
+                        notes = notes,
+                        currency = currency
                     )
                     showSettleDialog = false
                     settleInitialTransfer = null

@@ -17,6 +17,7 @@ public struct LedgerEntry: Equatable, Sendable {
     public let totalAmountCents: Int64
     public let isSettlement: Bool
     public let splits: [LedgerSplit]
+    public let currency: CurrencyOption
 
     public init(
         id: Int64,
@@ -24,7 +25,8 @@ public struct LedgerEntry: Equatable, Sendable {
         paidByMemberId: Int64,
         totalAmountCents: Int64,
         isSettlement: Bool,
-        splits: [LedgerSplit]
+        splits: [LedgerSplit],
+        currency: CurrencyOption = .eur
     ) {
         self.id = id
         self.groupId = groupId
@@ -32,6 +34,7 @@ public struct LedgerEntry: Equatable, Sendable {
         self.totalAmountCents = totalAmountCents
         self.isSettlement = isSettlement
         self.splits = splits
+        self.currency = currency
     }
 }
 
@@ -45,6 +48,8 @@ public struct GlobalLedgerSummary: Equatable, Sendable {
     public let totalYouOweCents: Int64
     public let netBalanceCents: Int64
     public let friendBalances: [FriendBalance]
+    public let groupNetBalancesByCurrency: [Int64: [CurrencyOption: [Int64: Int64]]]
+    public let currentUserGroupBalancesByCurrency: [Int64: [CurrencyOption: Int64]]
 
     public init(
         groupNetBalancesByMember: [Int64: [Int64: Int64]],
@@ -55,7 +60,9 @@ public struct GlobalLedgerSummary: Equatable, Sendable {
         totalOwedToYouCents: Int64,
         totalYouOweCents: Int64,
         netBalanceCents: Int64,
-        friendBalances: [FriendBalance]
+        friendBalances: [FriendBalance],
+        groupNetBalancesByCurrency: [Int64: [CurrencyOption: [Int64: Int64]]] = [:],
+        currentUserGroupBalancesByCurrency: [Int64: [CurrencyOption: Int64]] = [:]
     ) {
         self.groupNetBalancesByMember = groupNetBalancesByMember
         self.groupSuggestedTransfers = groupSuggestedTransfers
@@ -66,6 +73,8 @@ public struct GlobalLedgerSummary: Equatable, Sendable {
         self.totalYouOweCents = totalYouOweCents
         self.netBalanceCents = netBalanceCents
         self.friendBalances = friendBalances
+        self.groupNetBalancesByCurrency = groupNetBalancesByCurrency
+        self.currentUserGroupBalancesByCurrency = currentUserGroupBalancesByCurrency
     }
 }
 
@@ -109,7 +118,8 @@ public enum BalanceCalculator {
     public static func simplifyDebts(
         netBalances: [Int64: Int64],
         membersById: [Int64: Member],
-        currentUserId: Int64
+        currentUserId: Int64,
+        currency: CurrencyOption = .eur
     ) -> [SuggestedTransfer] {
         var creditors = netBalances
             .filter { $0.value > 0 }
@@ -147,7 +157,8 @@ public enum BalanceCalculator {
                         toMemberName: membersById[creditorId]?.name ?? "Member #\(creditorId)",
                         amountCents: transferAmount,
                         involvesCurrentUser: debtorId == currentUserId || creditorId == currentUserId,
-                        currentUserIsPayer: debtorId == currentUserId
+                        currentUserIsPayer: debtorId == currentUserId,
+                        currency: currency
                     )
                 )
             }
@@ -174,7 +185,8 @@ public enum BalanceCalculator {
     public static func pairwiseDebts(
         entries: [LedgerEntry],
         membersById: [Int64: Member],
-        currentUserId: Int64
+        currentUserId: Int64,
+        currency: CurrencyOption = .eur
     ) -> [SuggestedTransfer] {
         struct PairKey: Hashable {
             let a: Int64
@@ -211,7 +223,8 @@ public enum BalanceCalculator {
                     toMemberName: membersById[pair.a]?.name ?? "Member #\(pair.a)",
                     amountCents: net,
                     involvesCurrentUser: pair.a == currentUserId || pair.b == currentUserId,
-                    currentUserIsPayer: pair.b == currentUserId
+                    currentUserIsPayer: pair.b == currentUserId,
+                    currency: currency
                 )
             } else if net < 0 {
                 return SuggestedTransfer(
@@ -221,7 +234,8 @@ public enum BalanceCalculator {
                     toMemberName: membersById[pair.b]?.name ?? "Member #\(pair.b)",
                     amountCents: -net,
                     involvesCurrentUser: pair.a == currentUserId || pair.b == currentUserId,
-                    currentUserIsPayer: pair.a == currentUserId
+                    currentUserIsPayer: pair.a == currentUserId,
+                    currency: currency
                 )
             } else {
                 return nil
@@ -240,28 +254,43 @@ public enum BalanceCalculator {
         simplifyDebtsByGroup: [Int64: Bool] = [:]
     ) -> GlobalLedgerSummary {
         var groupNetBalances: [Int64: [Int64: Int64]] = [:]
+        var groupNetBalancesByCurrency: [Int64: [CurrencyOption: [Int64: Int64]]] = [:]
         var groupTransfers: [Int64: [SuggestedTransfer]] = [:]
         var userGroupBalances: [Int64: Int64] = [:]
+        var currentUserGroupBalancesByCurrency: [Int64: [CurrencyOption: Int64]] = [:]
         var groupOwedToYou: [Int64: Int64] = [:]
         var groupYouOwe: [Int64: Int64] = [:]
 
         for (groupId, memberIds) in groupMembers {
             let activeUserId = identityMemberIdByGroup[groupId] ?? currentUserId
             let entries = entriesByGroup[groupId] ?? []
-            let netMap = computeGroupNetBalances(memberIds: memberIds, entries: entries)
-            groupNetBalances[groupId] = netMap
-            userGroupBalances[groupId] = netMap[activeUserId] ?? 0
-
             let shouldSimplify = simplifyDebtsByGroup[groupId] ?? simplifyDebtsDefault
-            let transfers = shouldSimplify
-                ? simplifyDebts(netBalances: netMap, membersById: membersById, currentUserId: activeUserId)
-                : pairwiseDebts(entries: entries, membersById: membersById, currentUserId: activeUserId)
 
-            groupTransfers[groupId] = transfers
-            groupOwedToYou[groupId] = transfers
+            let entriesByCurrency = Dictionary(grouping: entries, by: \.currency)
+            var perCurrencyNetMap: [CurrencyOption: [Int64: Int64]] = [:]
+            var perCurrencyUserBalances: [CurrencyOption: Int64] = [:]
+            var allTransfers: [SuggestedTransfer] = []
+
+            for (cur, curEntries) in entriesByCurrency {
+                let curNetMap = computeGroupNetBalances(memberIds: memberIds, entries: curEntries)
+                perCurrencyNetMap[cur] = curNetMap
+                perCurrencyUserBalances[cur] = curNetMap[activeUserId] ?? 0
+                let curTransfers = shouldSimplify
+                    ? simplifyDebts(netBalances: curNetMap, membersById: membersById, currentUserId: activeUserId, currency: cur)
+                    : pairwiseDebts(entries: curEntries, membersById: membersById, currentUserId: activeUserId, currency: cur)
+                allTransfers.append(contentsOf: curTransfers)
+            }
+
+            let combinedNetMap = computeGroupNetBalances(memberIds: memberIds, entries: entries)
+            groupNetBalances[groupId] = combinedNetMap
+            groupNetBalancesByCurrency[groupId] = perCurrencyNetMap
+            userGroupBalances[groupId] = combinedNetMap[activeUserId] ?? 0
+            currentUserGroupBalancesByCurrency[groupId] = perCurrencyUserBalances
+            groupTransfers[groupId] = allTransfers
+            groupOwedToYou[groupId] = allTransfers
                 .filter { $0.toMemberId == activeUserId }
                 .reduce(Int64(0)) { $0 + $1.amountCents }
-            groupYouOwe[groupId] = transfers
+            groupYouOwe[groupId] = allTransfers
                 .filter { $0.fromMemberId == activeUserId }
                 .reduce(Int64(0)) { $0 + $1.amountCents }
         }
@@ -312,7 +341,9 @@ public enum BalanceCalculator {
             totalOwedToYouCents: totalOwedToYou,
             totalYouOweCents: totalYouOwe,
             netBalanceCents: netBalance,
-            friendBalances: friendBalances
+            friendBalances: friendBalances,
+            groupNetBalancesByCurrency: groupNetBalancesByCurrency,
+            currentUserGroupBalancesByCurrency: currentUserGroupBalancesByCurrency
         )
     }
 }

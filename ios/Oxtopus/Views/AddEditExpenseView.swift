@@ -13,8 +13,9 @@ struct AddEditExpenseView: View {
     let editingExpense: ActivityItemUiModel?
     let defaultSplitType: SplitType
     let onDismiss: () -> Void
-    let onSave: (Int64?, Int64, String, Int64, Int64, SplitType, IconKey, [Int64: Int64], String, String?, Int64?) -> Void
+    let onSave: (Int64?, Int64, String, Int64, Int64, SplitType, IconKey, [Int64: Int64], String, String?, Int64?, CurrencyOption) -> Void
 
+    @State private var selectedCurrency: CurrencyOption
     @State private var descriptionText: String
     @State private var amountText: String
     @State private var notes: String
@@ -48,7 +49,7 @@ struct AddEditExpenseView: View {
         editingExpense: ActivityItemUiModel? = nil,
         defaultSplitType: SplitType = .equal,
         onDismiss: @escaping () -> Void,
-        onSave: @escaping (Int64?, Int64, String, Int64, Int64, SplitType, IconKey, [Int64: Int64], String, String?, Int64?) -> Void
+        onSave: @escaping (Int64?, Int64, String, Int64, Int64, SplitType, IconKey, [Int64: Int64], String, String?, Int64?, CurrencyOption) -> Void
     ) {
         self.trip = trip
         self.editingExpense = editingExpense
@@ -56,7 +57,8 @@ struct AddEditExpenseView: View {
         self.onDismiss = onDismiss
         self.onSave = onSave
 
-        let currency = trip.currency
+        let currency = editingExpense?.currency ?? trip.currency
+        _selectedCurrency = State(initialValue: currency)
         _descriptionText = State(initialValue: editingExpense?.description ?? "")
         _amountText = State(initialValue: editingExpense.map {
             CurrencyFormatter.centsToInputString($0.totalAmountCents, currency: currency)
@@ -121,7 +123,7 @@ struct AddEditExpenseView: View {
     }
 
     private var amountValidation: AmountInputResult {
-        CurrencyFormatter.validateAndParseInput(amountText, currency: trip.currency)
+        CurrencyFormatter.validateAndParseInput(amountText, currency: selectedCurrency)
     }
 
     private var totalCents: Int64? {
@@ -156,7 +158,7 @@ struct AddEditExpenseView: View {
                 if normalized.isEmpty || (Decimal(string: normalized, locale: Locale(identifier: "en_US_POSIX")) == 0) {
                     map[m.id] = 0
                 } else {
-                    switch CurrencyFormatter.validateAndParseInput(raw, currency: trip.currency) {
+                    switch CurrencyFormatter.validateAndParseInput(raw, currency: selectedCurrency) {
                     case .valid(let exactCents):
                         map[m.id] = exactCents
                     case .invalid(let msg):
@@ -190,7 +192,7 @@ struct AddEditExpenseView: View {
         } ?? "You"
         let trimmedDesc = descriptionText.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedNotes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
-        let amountPlaceholder = trip.currency.decimalDigits == 0 ? "0" : "0.00"
+        let amountPlaceholder = selectedCurrency.decimalDigits == 0 ? "0" : "0.00"
 
         NavigationStack {
             ScrollView {
@@ -245,9 +247,35 @@ struct AddEditExpenseView: View {
 
                     // Amount
                     HStack(spacing: 10) {
-                        Text(trip.currency.symbol.trimmingCharacters(in: .whitespaces))
-                            .font(.system(size: 26, weight: .bold))
+                        Menu {
+                            ForEach(CurrencyOption.allCases, id: \.code) { option in
+                                Button {
+                                    selectedCurrency = option
+                                } label: {
+                                    if option == selectedCurrency {
+                                        Label(option.displayName, systemImage: "checkmark")
+                                    } else {
+                                        Text(option.displayName)
+                                    }
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text(selectedCurrency.symbol.trimmingCharacters(in: .whitespaces))
+                                    .font(.system(size: 20, weight: .bold))
+                                Image(systemName: "chevron.down")
+                                    .font(.system(size: 11, weight: .bold))
+                            }
                             .foregroundStyle(isAmountError ? c.debt : c.primary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(c.mint)
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .stroke(c.mintBorder, lineWidth: 1)
+                            )
+                        }
                         TextField(amountPlaceholder, text: $amountText)
                             .keyboardType(.decimalPad)
                             .font(.system(size: 30, weight: .heavy))
@@ -324,7 +352,7 @@ struct AddEditExpenseView: View {
                                     totalCents: totalCents,
                                     includedCount: includedCount,
                                     totalMembers: trip.members.count,
-                                    currency: trip.currency
+                                    currency: selectedCurrency
                                 ))
                                 .font(.system(size: 14, weight: .bold))
                                 .foregroundStyle(c.ink)
@@ -446,7 +474,7 @@ struct AddEditExpenseView: View {
                         Text(editingExpense == nil ? "Add expense" : "Edit expense")
                             .font(.system(size: 16, weight: .bold))
                             .foregroundStyle(c.ink)
-                        Text("\(trip.name) · \(trip.currency.code)")
+                        Text("\(trip.name) · \(selectedCurrency.code)")
                             .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(c.muted)
                     }
@@ -551,9 +579,9 @@ struct AddEditExpenseView: View {
     private func impactPill(impact: ExpenseBalanceImpact) -> some View {
         let (text, bg, fg): (String, Color, Color) = switch impact {
         case .lend(let cents):
-            ("You lent \(CurrencyFormatter.format(cents, currency: trip.currency))", c.mint, c.primary)
+            ("You lent \(CurrencyFormatter.format(cents, currency: selectedCurrency))", c.mint, c.primary)
         case .owe(let cents):
-            ("You owe \(CurrencyFormatter.format(cents, currency: trip.currency))", c.coralBg, c.debt)
+            ("You owe \(CurrencyFormatter.format(cents, currency: selectedCurrency))", c.coralBg, c.debt)
         case .allYours:
             ("Paid by you · Personal expense", c.card, c.muted)
         case .notInvolved:
@@ -618,7 +646,8 @@ struct AddEditExpenseView: View {
                 splits,
                 notes.trimmingCharacters(in: .whitespacesAndNewlines),
                 receiptPhotoPath,
-                epochMs
+                epochMs,
+                selectedCurrency
             )
         }
     }

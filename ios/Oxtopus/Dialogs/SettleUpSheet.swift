@@ -8,9 +8,10 @@ struct SettleUpSheet: View {
     let initialTransfer: SuggestedTransfer?
     var onInviteFriends: ((Int64) -> Void)? = nil
     let onDismiss: () -> Void
-    let onConfirmSettlement: (Int64, Int64, Int64, Int64, String) -> Void
+    let onConfirmSettlement: (Int64, Int64, Int64, Int64, String, CurrencyOption) -> Void
 
     @State private var selectedGroupId: Int64
+    @State private var selectedCurrency: CurrencyOption
     @State private var payerId: Int64
     @State private var receiverId: Int64
     @State private var amountText: String
@@ -25,7 +26,7 @@ struct SettleUpSheet: View {
         initialTransfer: SuggestedTransfer? = nil,
         onInviteFriends: ((Int64) -> Void)? = nil,
         onDismiss: @escaping () -> Void,
-        onConfirmSettlement: @escaping (Int64, Int64, Int64, Int64, String) -> Void
+        onConfirmSettlement: @escaping (Int64, Int64, Int64, Int64, String, CurrencyOption) -> Void
     ) {
         self.groupDetails = groupDetails
         self.initialGroupId = initialGroupId
@@ -45,12 +46,14 @@ struct SettleUpSheet: View {
         let initialReceiver = defaultTransfer?.toMemberId
             ?? initialDetail.summary.members.first { $0.id != initialPayer }?.id
             ?? selfId
+        let initialCurrency = defaultTransfer?.currency ?? initialDetail.summary.currency
 
         _selectedGroupId = State(initialValue: initialDetail.summary.id)
+        _selectedCurrency = State(initialValue: initialCurrency)
         _payerId = State(initialValue: initialPayer)
         _receiverId = State(initialValue: initialReceiver)
         _amountText = State(initialValue: defaultTransfer.map {
-            CurrencyFormatter.centsToInputString($0.amountCents, currency: initialDetail.summary.currency)
+            CurrencyFormatter.centsToInputString($0.amountCents, currency: initialCurrency)
         } ?? "")
     }
 
@@ -59,7 +62,7 @@ struct SettleUpSheet: View {
     }
 
     var body: some View {
-        let currency = activeDetail.summary.currency
+        let currency = selectedCurrency
         let members = activeDetail.summary.members
         let isSoloTrip = members.count <= 1
 
@@ -94,11 +97,13 @@ struct SettleUpSheet: View {
                             if let first = detail.suggestedTransfers.first {
                                 payerId = first.fromMemberId
                                 receiverId = first.toMemberId
-                                amountText = CurrencyFormatter.centsToInputString(first.amountCents, currency: detail.summary.currency)
+                                selectedCurrency = first.currency
+                                amountText = CurrencyFormatter.centsToInputString(first.amountCents, currency: first.currency)
                             } else {
                                 let selfId = detail.summary.identityMemberId
                                 payerId = selfId
                                 receiverId = detail.summary.members.first { $0.id != selfId }?.id ?? selfId
+                                selectedCurrency = detail.summary.currency
                                 amountText = ""
                             }
                             errorMessage = nil
@@ -132,15 +137,18 @@ struct SettleUpSheet: View {
                             ScrollView(.horizontal, showsIndicators: false) {
                                 HStack(spacing: 8) {
                                     ForEach(activeDetail.suggestedTransfers) { transfer in
-                                        let selected = payerId == transfer.fromMemberId && receiverId == transfer.toMemberId
+                                        let selected = payerId == transfer.fromMemberId &&
+                                            receiverId == transfer.toMemberId &&
+                                            selectedCurrency == transfer.currency
                                         SoftPillBadge(
-                                            text: "\(TripDateFormatter.shortMemberName(transfer.fromMemberName)) → \(TripDateFormatter.shortMemberName(transfer.toMemberName)) (\(CurrencyFormatter.format(transfer.amountCents, currency: currency)))",
+                                            text: "\(TripDateFormatter.shortMemberName(transfer.fromMemberName)) → \(TripDateFormatter.shortMemberName(transfer.toMemberName)) (\(CurrencyFormatter.format(transfer.amountCents, currency: transfer.currency)))",
                                             containerColor: selected ? c.mint : c.bg,
                                             contentColor: selected ? c.primary : c.muted
                                         ) {
                                             payerId = transfer.fromMemberId
                                             receiverId = transfer.toMemberId
-                                            amountText = CurrencyFormatter.centsToInputString(transfer.amountCents, currency: currency)
+                                            selectedCurrency = transfer.currency
+                                            amountText = CurrencyFormatter.centsToInputString(transfer.amountCents, currency: transfer.currency)
                                             errorMessage = nil
                                             isMemberError = false
                                             isAmountError = false
@@ -165,7 +173,24 @@ struct SettleUpSheet: View {
                         }
 
                         HStack(spacing: 10) {
-                            VStack(alignment: .leading, spacing: 4) {
+                            if activeDetail.summary.currenciesUsed.count > 1 {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    ForEach(activeDetail.summary.currenciesUsed, id: \.code) { curOption in
+                                        let selected = curOption == selectedCurrency
+                                        SoftPillBadge(
+                                            text: "\(curOption.code) \(curOption.symbol.trimmingCharacters(in: .whitespaces))",
+                                            containerColor: selected ? c.mint : c.bg,
+                                            contentColor: selected ? c.primary : c.muted
+                                        ) {
+                                            selectedCurrency = curOption
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        VStack(alignment: .leading, spacing: 4) {
                                 Text("Who paid")
                                     .font(.system(size: 12, weight: .semibold))
                                     .foregroundStyle(isMemberError ? c.debt : c.muted)
@@ -193,7 +218,24 @@ struct SettleUpSheet: View {
                                 }
                             }
 
-                            VStack(alignment: .leading, spacing: 4) {
+                            if activeDetail.summary.currenciesUsed.count > 1 {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    ForEach(activeDetail.summary.currenciesUsed, id: \.code) { curOption in
+                                        let selected = curOption == selectedCurrency
+                                        SoftPillBadge(
+                                            text: "\(curOption.code) \(curOption.symbol.trimmingCharacters(in: .whitespaces))",
+                                            containerColor: selected ? c.mint : c.bg,
+                                            contentColor: selected ? c.primary : c.muted
+                                        ) {
+                                            selectedCurrency = curOption
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        VStack(alignment: .leading, spacing: 4) {
                                 Text("Who received")
                                     .font(.system(size: 12, weight: .semibold))
                                     .foregroundStyle(isMemberError ? c.debt : c.muted)
@@ -222,6 +264,23 @@ struct SettleUpSheet: View {
                             }
                         }
 
+                        if activeDetail.summary.currenciesUsed.count > 1 {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    ForEach(activeDetail.summary.currenciesUsed, id: \.code) { curOption in
+                                        let selected = curOption == selectedCurrency
+                                        SoftPillBadge(
+                                            text: "\(curOption.code) \(curOption.symbol.trimmingCharacters(in: .whitespaces))",
+                                            containerColor: selected ? c.mint : c.bg,
+                                            contentColor: selected ? c.primary : c.muted
+                                        ) {
+                                            selectedCurrency = curOption
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Amount (\(currency.code))")
                                 .font(.system(size: 12, weight: .semibold))
@@ -241,6 +300,23 @@ struct SettleUpSheet: View {
                                     isAmountError = false
                                     errorMessage = nil
                                 }
+                        }
+
+                        if activeDetail.summary.currenciesUsed.count > 1 {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    ForEach(activeDetail.summary.currenciesUsed, id: \.code) { curOption in
+                                        let selected = curOption == selectedCurrency
+                                        SoftPillBadge(
+                                            text: "\(curOption.code) \(curOption.symbol.trimmingCharacters(in: .whitespaces))",
+                                            containerColor: selected ? c.mint : c.bg,
+                                            contentColor: selected ? c.primary : c.muted
+                                        ) {
+                                            selectedCurrency = curOption
+                                        }
+                                    }
+                                }
+                            }
                         }
 
                         VStack(alignment: .leading, spacing: 4) {
@@ -292,7 +368,8 @@ struct SettleUpSheet: View {
                                     payerId,
                                     receiverId,
                                     cents,
-                                    notes.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    notes.trimmingCharacters(in: .whitespacesAndNewlines),
+                                    selectedCurrency
                                 )
                             }
                         }

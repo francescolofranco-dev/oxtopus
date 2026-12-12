@@ -58,7 +58,8 @@ fun SettleUpDialog(
         payerMemberId: Long,
         receiverMemberId: Long,
         amountCents: Long,
-        notes: String
+        notes: String,
+        currency: CurrencyOption
     ) -> Unit
 ) {
     val c = ShareMigoTheme.colors
@@ -68,13 +69,17 @@ fun SettleUpDialog(
 
     var selectedGroupId by remember { mutableStateOf(initialDetail.summary.id) }
     val activeDetail = groupDetails.firstOrNull { it.summary.id == selectedGroupId } ?: initialDetail
-    val currency = activeDetail.summary.currency
     val members = activeDetail.summary.members
     val isSoloTrip = members.size <= 1
     val groupSelfId = activeDetail.summary.identityMemberId
 
     val defaultTransfer = initialTransfer ?: activeDetail.suggestedTransfers.firstOrNull { it.involvesCurrentUser }
         ?: activeDetail.suggestedTransfers.firstOrNull()
+
+    var selectedCurrency by remember(selectedGroupId) {
+        mutableStateOf(defaultTransfer?.currency ?: activeDetail.summary.currency)
+    }
+    val currency = selectedCurrency
 
     var payerId by remember {
         mutableStateOf(defaultTransfer?.fromMemberId ?: groupSelfId)
@@ -160,12 +165,14 @@ fun SettleUpDialog(
                                     if (first != null) {
                                         payerId = first.fromMemberId
                                         receiverId = first.toMemberId
-                                        amountText = CurrencyFormatter.centsToInputString(first.amountCents, nextCurrency)
+                                        amountText = CurrencyFormatter.centsToInputString(first.amountCents, first.currency)
+                                        selectedCurrency = first.currency
                                     } else {
                                         val nextSelfId = detail.summary.identityMemberId
                                         payerId = nextSelfId
                                         receiverId = detail.summary.members.firstOrNull { it.id != nextSelfId }?.id ?: nextSelfId
                                         amountText = ""
+                                        selectedCurrency = nextCurrency
                                     }
                                     groupMenuExpanded = false
                                     errorMessage = null
@@ -222,15 +229,18 @@ fun SettleUpDialog(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             activeDetail.suggestedTransfers.forEach { transfer ->
-                                val isSelected = payerId == transfer.fromMemberId && receiverId == transfer.toMemberId
+                                val isSelected = payerId == transfer.fromMemberId &&
+                                    receiverId == transfer.toMemberId &&
+                                    selectedCurrency == transfer.currency
                                 SoftPillBadge(
-                                    text = "${transfer.fromMemberName.substringBefore(' ')} → ${transfer.toMemberName.substringBefore(' ')} (${CurrencyFormatter.format(transfer.amountCents, currency)})",
+                                    text = "${transfer.fromMemberName.substringBefore(' ')} → ${transfer.toMemberName.substringBefore(' ')} (${CurrencyFormatter.format(transfer.amountCents, transfer.currency)})",
                                     containerColor = if (isSelected) c.mint else c.bg,
                                     contentColor = if (isSelected) c.primary else c.muted,
                                     onClick = {
                                         payerId = transfer.fromMemberId
                                         receiverId = transfer.toMemberId
-                                        amountText = CurrencyFormatter.centsToInputString(transfer.amountCents, currency)
+                                        selectedCurrency = transfer.currency
+                                        amountText = CurrencyFormatter.centsToInputString(transfer.amountCents, transfer.currency)
                                         errorMessage = null
                                         isMemberError = false
                                         isAmountError = false
@@ -334,6 +344,24 @@ fun SettleUpDialog(
                         }
                     }
 
+                    if (activeDetail.summary.currenciesUsed.size > 1) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            activeDetail.summary.currenciesUsed.forEach { curOption ->
+                                val selected = curOption == selectedCurrency
+                                SoftPillBadge(
+                                    text = "${curOption.code} ${curOption.symbol.trim()}",
+                                    containerColor = if (selected) c.mint else c.bg,
+                                    contentColor = if (selected) c.primary else c.muted,
+                                    onClick = { selectedCurrency = curOption }
+                                )
+                            }
+                        }
+                    }
+
                     Spacer(modifier = Modifier.height(10.dp))
 
                     OutlinedTextField(
@@ -350,6 +378,24 @@ fun SettleUpDialog(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+
+                    if (activeDetail.summary.currenciesUsed.size > 1) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            activeDetail.summary.currenciesUsed.forEach { curOption ->
+                                val selected = curOption == selectedCurrency
+                                SoftPillBadge(
+                                    text = "${curOption.code} ${curOption.symbol.trim()}",
+                                    containerColor = if (selected) c.mint else c.bg,
+                                    contentColor = if (selected) c.primary else c.muted,
+                                    onClick = { selectedCurrency = curOption }
+                                )
+                            }
+                        }
+                    }
 
                     Spacer(modifier = Modifier.height(10.dp))
 
@@ -413,7 +459,8 @@ fun SettleUpDialog(
                                     payerId,
                                     receiverId,
                                     parsedAmount,
-                                    notes.trim()
+                                    notes.trim(),
+                                    selectedCurrency
                                 )
                             },
                             modifier = Modifier.weight(1f)

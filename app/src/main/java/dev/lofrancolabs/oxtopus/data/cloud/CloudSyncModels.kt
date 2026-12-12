@@ -36,7 +36,8 @@ data class CloudExpenseDoc(
     val deletedByUid: String? = null,
     val deletedByName: String? = null,
     val actorUid: String? = null,
-    val actorName: String? = null
+    val actorName: String? = null,
+    val currencyCode: String? = null
 ) {
     fun toMap(): Map<String, Any?> = hashMapOf<String, Any?>(
         "syncKey" to syncKey,
@@ -56,7 +57,11 @@ data class CloudExpenseDoc(
         "deletedByName" to deletedByName,
         "actorUid" to actorUid,
         "actorName" to actorName
-    )
+    ).apply {
+        if (!currencyCode.isNullOrBlank()) {
+            put("currencyCode", currencyCode)
+        }
+    }
 
     companion object {
         fun fromMap(map: Map<*, *>, fallbackSyncKey: String = ""): CloudExpenseDoc? {
@@ -93,7 +98,8 @@ data class CloudExpenseDoc(
                 deletedByUid = (map["deletedByUid"] as? String)?.takeIf { it.isNotBlank() },
                 deletedByName = (map["deletedByName"] as? String)?.takeIf { it.isNotBlank() },
                 actorUid = (map["actorUid"] as? String)?.takeIf { it.isNotBlank() },
-                actorName = (map["actorName"] as? String)?.takeIf { it.isNotBlank() }
+                actorName = (map["actorName"] as? String)?.takeIf { it.isNotBlank() },
+                currencyCode = (map["currencyCode"] as? String)?.takeIf { it.isNotBlank() }
             )
         }
     }

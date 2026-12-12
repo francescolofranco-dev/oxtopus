@@ -33,7 +33,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,7 +53,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import dev.lofrancolabs.oxtopus.domain.CurrencyConverter
 import dev.lofrancolabs.oxtopus.domain.CurrencyFormatter
+import dev.lofrancolabs.oxtopus.domain.ExchangeRateTable
 import dev.lofrancolabs.oxtopus.domain.ProfileHelper
 import dev.lofrancolabs.oxtopus.domain.TripDateFormatter
 import dev.lofrancolabs.oxtopus.model.ActivityItemUiModel
@@ -124,6 +128,8 @@ fun TripDetailScreen(
     onReopenTrip: () -> Unit,
     onClickActivity: (ActivityItemUiModel) -> Unit,
     onClickMember: (Member) -> Unit,
+    onFetchExchangeRates: suspend () -> ExchangeRateTable = { CurrencyConverter.FALLBACK_RATES },
+    onConvertTripToCurrency: (CurrencyOption, ExchangeRateTable) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val c = ShareMigoTheme.colors
@@ -265,8 +271,13 @@ fun TripDetailScreen(
                         modifier = Modifier.clickable { showSettlementsDialog = true }
                     )
                     if (trip.totalSpentCents > 0L) {
+                        val spentText = if (trip.isMultiCurrency) {
+                            CurrencyConverter.formatMultiCurrencyAmounts(trip.totalSpentByCurrency, currency)
+                        } else {
+                            CurrencyFormatter.format(trip.totalSpentCents, currency)
+                        }
                         Text(
-                            text = "Total trip spend ${CurrencyFormatter.format(trip.totalSpentCents, currency)} · All payments sorted out",
+                            text = "Total trip spend $spentText · All payments sorted out",
                             fontSize = 13.sp,
                             color = c.muted
                         )
@@ -275,13 +286,18 @@ fun TripDetailScreen(
 
                 trip.members.size <= 1 -> {
                     if (trip.totalSpentCents > 0L) {
+                        val spentText = if (trip.isMultiCurrency) {
+                            CurrencyConverter.formatMultiCurrencyAmounts(trip.totalSpentByCurrency, currency)
+                        } else {
+                            CurrencyFormatter.format(trip.totalSpentCents, currency)
+                        }
                         Text(
                             text = buildAnnotatedString {
                                 withStyle(SpanStyle(color = c.ink)) {
                                     append("Total trip spend ")
                                 }
                                 withStyle(SpanStyle(color = c.primary, fontWeight = FontWeight.Bold)) {
-                                    append(CurrencyFormatter.format(trip.totalSpentCents, currency))
+                                    append(spentText)
                                 }
                             },
                             fontSize = 18.sp,
@@ -311,14 +327,14 @@ fun TripDetailScreen(
                                     append("You owe ${TripDateFormatter.shortMemberName(t.toMemberName)} ")
                                 }
                                 withStyle(SpanStyle(color = c.debt, fontWeight = FontWeight.Bold)) {
-                                    append(CurrencyFormatter.format(t.amountCents, currency))
+                                    append(CurrencyFormatter.format(t.amountCents, t.currency))
                                 }
                             } else {
                                 withStyle(SpanStyle(color = c.ink)) {
                                     append("${TripDateFormatter.shortMemberName(t.fromMemberName)} owes you ")
                                 }
                                 withStyle(SpanStyle(color = c.primary, fontWeight = FontWeight.Bold)) {
-                                    append(CurrencyFormatter.format(t.amountCents, currency))
+                                    append(CurrencyFormatter.format(t.amountCents, t.currency))
                                 }
                             }
                         },
@@ -329,30 +345,68 @@ fun TripDetailScreen(
                 }
 
                 userTransfers.size > 1 -> {
-                    val netCents = trip.owedToYouCents - trip.youOweCents
-                    Text(
-                        text = buildAnnotatedString {
-                            when {
-                                netCents > 0L -> {
-                                    withStyle(SpanStyle(color = c.ink)) { append("Overall, you are owed ") }
-                                    withStyle(SpanStyle(color = c.primary, fontWeight = FontWeight.Bold)) {
-                                        append(CurrencyFormatter.format(netCents, currency))
+                    if (trip.isMultiCurrency) {
+                        val owedMap = trip.currentUserBalancesByCurrency.filterValues { it > 0L }
+                        val oweMap = trip.currentUserBalancesByCurrency.filterValues { it < 0L }.mapValues { -it.value }
+                        Text(
+                            text = buildAnnotatedString {
+                                when {
+                                    owedMap.isNotEmpty() && oweMap.isEmpty() -> {
+                                        withStyle(SpanStyle(color = c.ink)) { append("Overall, you are owed ") }
+                                        withStyle(SpanStyle(color = c.primary, fontWeight = FontWeight.Bold)) {
+                                            append(CurrencyConverter.formatMultiCurrencyAmounts(owedMap, currency))
+                                        }
+                                    }
+                                    oweMap.isNotEmpty() && owedMap.isEmpty() -> {
+                                        withStyle(SpanStyle(color = c.ink)) { append("Overall, you owe ") }
+                                        withStyle(SpanStyle(color = c.debt, fontWeight = FontWeight.Bold)) {
+                                            append(CurrencyConverter.formatMultiCurrencyAmounts(oweMap, currency))
+                                        }
+                                    }
+                                    owedMap.isNotEmpty() && oweMap.isNotEmpty() -> {
+                                        withStyle(SpanStyle(color = c.ink)) { append("Overall: ") }
+                                        withStyle(SpanStyle(color = c.primary, fontWeight = FontWeight.Bold)) {
+                                            append("+${CurrencyConverter.formatMultiCurrencyAmounts(owedMap, currency)}")
+                                        }
+                                        withStyle(SpanStyle(color = c.muted)) { append(" · ") }
+                                        withStyle(SpanStyle(color = c.debt, fontWeight = FontWeight.Bold)) {
+                                            append("−${CurrencyConverter.formatMultiCurrencyAmounts(oweMap, currency)}")
+                                        }
+                                    }
+                                    else -> {
+                                        withStyle(SpanStyle(color = c.ink)) { append("Your trip balances offset") }
                                     }
                                 }
-                                netCents < 0L -> {
-                                    withStyle(SpanStyle(color = c.ink)) { append("Overall, you owe ") }
-                                    withStyle(SpanStyle(color = c.debt, fontWeight = FontWeight.Bold)) {
-                                        append(CurrencyFormatter.format(-netCents, currency))
+                            },
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    } else {
+                        val netCents = trip.owedToYouCents - trip.youOweCents
+                        Text(
+                            text = buildAnnotatedString {
+                                when {
+                                    netCents > 0L -> {
+                                        withStyle(SpanStyle(color = c.ink)) { append("Overall, you are owed ") }
+                                        withStyle(SpanStyle(color = c.primary, fontWeight = FontWeight.Bold)) {
+                                            append(CurrencyFormatter.format(netCents, currency))
+                                        }
+                                    }
+                                    netCents < 0L -> {
+                                        withStyle(SpanStyle(color = c.ink)) { append("Overall, you owe ") }
+                                        withStyle(SpanStyle(color = c.debt, fontWeight = FontWeight.Bold)) {
+                                            append(CurrencyFormatter.format(-netCents, currency))
+                                        }
+                                    }
+                                    else -> {
+                                        withStyle(SpanStyle(color = c.ink)) { append("Your trip balances offset") }
                                     }
                                 }
-                                else -> {
-                                    withStyle(SpanStyle(color = c.ink)) { append("Your trip balances offset") }
-                                }
-                            }
-                        },
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                            },
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         userTransfers.take(4).forEach { transfer ->
                             Text(
@@ -362,14 +416,14 @@ fun TripDetailScreen(
                                             append("You owe ${TripDateFormatter.shortMemberName(transfer.toMemberName)} ")
                                         }
                                         withStyle(SpanStyle(color = c.debt, fontWeight = FontWeight.SemiBold)) {
-                                            append(CurrencyFormatter.format(transfer.amountCents, currency))
+                                            append(CurrencyFormatter.format(transfer.amountCents, transfer.currency))
                                         }
                                     } else {
                                         withStyle(SpanStyle(color = c.muted)) {
                                             append("${TripDateFormatter.shortMemberName(transfer.fromMemberName)} owes you ")
                                         }
                                         withStyle(SpanStyle(color = c.primary, fontWeight = FontWeight.SemiBold)) {
-                                            append(CurrencyFormatter.format(transfer.amountCents, currency))
+                                            append(CurrencyFormatter.format(transfer.amountCents, transfer.currency))
                                         }
                                     }
                                 },
@@ -391,7 +445,7 @@ fun TripDetailScreen(
                                 color = c.primary
                             )
                             Text(
-                                text = "${TripDateFormatter.shortMemberName(firstOther.fromMemberName)} owes ${TripDateFormatter.shortMemberName(firstOther.toMemberName)} ${CurrencyFormatter.format(firstOther.amountCents, currency)}",
+                                text = "${TripDateFormatter.shortMemberName(firstOther.fromMemberName)} owes ${TripDateFormatter.shortMemberName(firstOther.toMemberName)} ${CurrencyFormatter.format(firstOther.amountCents, firstOther.currency)}",
                                 fontSize = 13.sp,
                                 color = c.muted,
                                 modifier = Modifier.clickable { showSettlementsDialog = true }
@@ -482,7 +536,7 @@ fun TripDetailScreen(
                 detail.activities.forEach { item ->
                     SplitwiseExpenseRow(
                         item = item,
-                        currency = currency,
+                        currency = item.currency,
                         identityMemberId = trip.identityMemberId,
                         onClick = { onClickActivity(item) }
                     )
@@ -538,7 +592,9 @@ fun TripDetailScreen(
             onClickSettlementActivity = { item ->
                 showSettlementsDialog = false
                 onClickActivity(item)
-            }
+            },
+            onFetchExchangeRates = onFetchExchangeRates,
+            onConvertTripToCurrency = onConvertTripToCurrency
         )
     }
 
@@ -834,11 +890,16 @@ private fun TripTotalsDialog(
     val trip = detail.summary
     val currency = trip.currency
     val nonSettlement = detail.activities.filterNot { it.isSettlement }
-    val yourShareCents = nonSettlement.sumOf { activity ->
-        activity.shares
-            .filter { it.member.id == trip.identityMemberId }
-            .sumOf { it.owedAmountCents }
-    }
+    val yourShareByCurrency = nonSettlement
+        .groupBy { it.currency }
+        .mapValues { (_, list) ->
+            list.sumOf { activity ->
+                activity.shares
+                    .filter { it.member.id == trip.identityMemberId }
+                    .sumOf { it.owedAmountCents }
+            }
+        }
+    val yourShareCents = yourShareByCurrency[currency] ?: 0L
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -871,11 +932,23 @@ private fun TripTotalsDialog(
                         modifier = Modifier.padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        TotalSummaryRow("Total trip spend", CurrencyFormatter.format(trip.totalSpentCents, currency), c.ink)
+                        TotalSummaryRow(
+                            "Total trip spend",
+                            if (trip.isMultiCurrency) CurrencyConverter.formatMultiCurrencyAmounts(trip.totalSpentByCurrency, currency) else CurrencyFormatter.format(trip.totalSpentCents, currency),
+                            c.ink
+                        )
                         HorizontalDivider(color = c.line)
-                        TotalSummaryRow("Total you paid for", CurrencyFormatter.format(trip.youPaidCents, currency), c.primary)
+                        TotalSummaryRow(
+                            "Total you paid for",
+                            if (trip.isMultiCurrency) CurrencyConverter.formatMultiCurrencyAmounts(trip.youPaidByCurrency, currency) else CurrencyFormatter.format(trip.youPaidCents, currency),
+                            c.primary
+                        )
                         HorizontalDivider(color = c.line)
-                        TotalSummaryRow("Your total share", CurrencyFormatter.format(yourShareCents, currency), c.ink)
+                        TotalSummaryRow(
+                            "Your total share",
+                            if (trip.isMultiCurrency) CurrencyConverter.formatMultiCurrencyAmounts(yourShareByCurrency, currency) else CurrencyFormatter.format(yourShareCents, currency),
+                            c.ink
+                        )
                     }
                 }
 
@@ -906,6 +979,17 @@ private fun TripTotalsDialog(
                                     bal < 0L -> c.debt
                                     else -> c.muted
                                 }
+                                val memberBalancesMap = detail.memberBalancesByCurrency
+                                    .mapValues { (_, map) -> map[member.id] ?: 0L }
+                                    .filterValues { it != 0L }
+                                val balText = if (trip.isMultiCurrency) {
+                                    if (memberBalancesMap.isEmpty()) "Settled"
+                                    else memberBalancesMap.entries
+                                        .sortedWith(compareByDescending<Map.Entry<CurrencyOption, Long>> { it.key == currency }.thenBy { it.key.ordinal })
+                                        .joinToString(" · ") { (cur, amt) -> CurrencyFormatter.formatSigned(amt, cur) }
+                                } else {
+                                    if (bal == 0L) "Settled" else CurrencyFormatter.formatSigned(bal, currency)
+                                }
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -920,7 +1004,7 @@ private fun TripTotalsDialog(
                                         color = c.ink
                                     )
                                     Text(
-                                        text = if (bal == 0L) "Settled" else CurrencyFormatter.formatSigned(bal, currency),
+                                        text = balText,
                                         fontSize = 14.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = balColor
@@ -1016,6 +1100,17 @@ private fun TripMembersDialog(
                                 bal < 0L -> c.debt
                                 else -> c.muted
                             }
+                            val memberBalancesMap = detail.memberBalancesByCurrency
+                                .mapValues { (_, map) -> map[member.id] ?: 0L }
+                                .filterValues { it != 0L }
+                            val balText = if (trip.isMultiCurrency) {
+                                if (memberBalancesMap.isEmpty()) "Settled"
+                                else memberBalancesMap.entries
+                                    .sortedWith(compareByDescending<Map.Entry<CurrencyOption, Long>> { it.key == currency }.thenBy { it.key.ordinal })
+                                    .joinToString(" · ") { (cur, amt) -> CurrencyFormatter.formatSigned(amt, cur) }
+                            } else {
+                                if (bal == 0L) "Settled" else CurrencyFormatter.formatSigned(bal, currency)
+                            }
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1038,7 +1133,7 @@ private fun TripMembersDialog(
                                     modifier = Modifier.weight(1f)
                                 )
                                 Text(
-                                    text = if (bal == 0L) "Settled" else CurrencyFormatter.formatSigned(bal, currency),
+                                    text = balText,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = balColor
@@ -1078,9 +1173,12 @@ private fun TripSettlementsDialog(
     onSettleMyPart: () -> Unit,
     onSettleWholeTrip: () -> Unit,
     onReopenTrip: () -> Unit,
-    onClickSettlementActivity: (ActivityItemUiModel) -> Unit
+    onClickSettlementActivity: (ActivityItemUiModel) -> Unit,
+    onFetchExchangeRates: suspend () -> ExchangeRateTable = { CurrencyConverter.FALLBACK_RATES },
+    onConvertTripToCurrency: (CurrencyOption, ExchangeRateTable) -> Unit = { _, _ -> }
 ) {
     val c = ShareMigoTheme.colors
+    val scope = rememberCoroutineScope()
     val trip = detail.summary
     val currency = trip.currency
     val options = remember(detail) { computeTripSettlementOptions(detail) }
@@ -1090,9 +1188,14 @@ private fun TripSettlementsDialog(
     val membersById = remember(trip.members) {
         trip.members.associateBy { it.id }
     }
+    val foreignCurrencies = remember(trip.currenciesUsed, currency) {
+        trip.currenciesUsed.filter { it != currency }
+    }
 
     var showSettleMyPartConfirm by remember { mutableStateOf(false) }
     var showSettleWholeTripConfirm by remember { mutableStateOf(false) }
+    var isFetchingFx by remember { mutableStateOf(false) }
+    var pendingConvertRates by remember { mutableStateOf<ExchangeRateTable?>(null) }
 
     val subtitle = when {
         options.isTripSettled -> "All balances in ${trip.name} are settled"
@@ -1188,7 +1291,7 @@ private fun TripSettlementsDialog(
                             val myPartDesc = when {
                                 options.myTransfers.size == 1 -> {
                                     val t = options.myTransfers.first()
-                                    "${formatTransferHeadline(t, trip.identityMemberId)} ${CurrencyFormatter.format(t.amountCents, currency)} · Records a settlement entry so your balance becomes zero."
+                                    "${formatTransferHeadline(t, trip.identityMemberId)} ${CurrencyFormatter.format(t.amountCents, t.currency)} · Records a settlement entry so your balance becomes zero."
                                 }
                                 options.myTransfers.size > 1 -> {
                                     "${options.myTransfers.size} open payments involving you · Records settlement entries so your balance becomes zero."
@@ -1213,6 +1316,46 @@ private fun TripSettlementsDialog(
                                 onClick = { showSettleMyPartConfirm = true },
                                 modifier = Modifier.fillMaxWidth()
                             )
+                        }
+                    }
+
+                    if (foreignCurrencies.isNotEmpty()) {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = c.mint,
+                            border = BorderStroke(1.dp, c.mintBorder),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = "Convert all to ${currency.code}",
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = c.ink
+                                )
+                                Text(
+                                    text = "Combine ${foreignCurrencies.joinToString(", ") { it.code }} expenses into ${currency.code} using live ECB exchange rates for one unified settlement.",
+                                    fontSize = 13.sp,
+                                    lineHeight = 18.sp,
+                                    color = c.muted
+                                )
+                                ShareMigoButton(
+                                    text = if (isFetchingFx) "Fetching ECB rates…" else "Convert all to ${currency.code}",
+                                    enabled = !isFetchingFx,
+                                    onClick = {
+                                        isFetchingFx = true
+                                        scope.launch {
+                                            val rates = onFetchExchangeRates()
+                                            isFetchingFx = false
+                                            pendingConvertRates = rates
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                         }
                     }
 
@@ -1314,7 +1457,7 @@ private fun TripSettlementsDialog(
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             Text(
-                                                text = CurrencyFormatter.format(transfer.amountCents, currency),
+                                                text = CurrencyFormatter.format(transfer.amountCents, transfer.currency),
                                                 fontSize = 14.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 color = amountColor
@@ -1381,7 +1524,7 @@ private fun TripSettlementsDialog(
                                         )
                                     }
                                     Text(
-                                        text = CurrencyFormatter.format(item.totalAmountCents, currency),
+                                        text = CurrencyFormatter.format(item.totalAmountCents, item.currency),
                                         fontSize = 14.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = c.primary
@@ -1460,7 +1603,7 @@ private fun TripSettlementsDialog(
 
     if (showSettleMyPartConfirm) {
         val summaryLines = options.myTransfers.joinToString("\n") { t ->
-            "• ${formatTransferHeadline(t, trip.identityMemberId)}: ${CurrencyFormatter.format(t.amountCents, currency)}"
+            "• ${formatTransferHeadline(t, trip.identityMemberId)}: ${CurrencyFormatter.format(t.amountCents, t.currency)}"
         }
         val extraNote = if (options.otherTransfers.isNotEmpty()) {
             "\n\nOther members' remaining balances will stay open until they settle their part or the whole trip is settled."
@@ -1504,7 +1647,7 @@ private fun TripSettlementsDialog(
     if (showSettleWholeTripConfirm) {
         val remainingText = if (detail.suggestedTransfers.isNotEmpty()) {
             val lines = detail.suggestedTransfers.joinToString("\n") { t ->
-                "• ${formatTransferHeadline(t, trip.identityMemberId)}: ${CurrencyFormatter.format(t.amountCents, currency)}"
+                "• ${formatTransferHeadline(t, trip.identityMemberId)}: ${CurrencyFormatter.format(t.amountCents, t.currency)}"
             }
             "\n\nSettlement entries will be added to the trip expenses so everyone's balance becomes zero:\n\n$lines"
         } else {
@@ -1538,6 +1681,47 @@ private fun TripSettlementsDialog(
             },
             dismissButton = {
                 TextButton(onClick = { showSettleWholeTripConfirm = false }) {
+                    Text("Cancel", color = c.muted)
+                }
+            }
+        )
+    }
+
+    pendingConvertRates?.let { rates ->
+        val foreignCount = detail.activities.count { it.currency != currency }
+        val rateLines = foreignCurrencies.joinToString("\n") { fromCur ->
+            "• ${CurrencyConverter.formatRate(fromCur, currency, rates)}"
+        }
+        val sourceLabel = if (rates.isFallback) rates.date else "ECB rates · ${rates.date}"
+        AlertDialog(
+            onDismissRequest = { pendingConvertRates = null },
+            containerColor = c.card,
+            title = {
+                Text(
+                    text = "Convert all to ${currency.code}?",
+                    color = c.ink,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = "$foreignCount ${if (foreignCount == 1) "entry" else "entries"} will be converted to ${currency.code} ($sourceLabel):\n\n$rateLines",
+                    color = c.muted
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingConvertRates = null
+                        onConvertTripToCurrency(currency, rates)
+                        onDismiss()
+                    }
+                ) {
+                    Text("Convert all", color = c.primary, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingConvertRates = null }) {
                     Text("Cancel", color = c.muted)
                 }
             }

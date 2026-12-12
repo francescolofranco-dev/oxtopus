@@ -239,7 +239,7 @@ public struct UserPreferences: Equatable, Codable, Sendable {
 }
 
 public struct SuggestedTransfer: Identifiable, Equatable, Hashable, Sendable {
-    public var id: String { "\(fromMemberId)->\(toMemberId):\(amountCents)" }
+    public var id: String { "\(fromMemberId)->\(toMemberId):\(amountCents):\(currency.code)" }
     public let fromMemberId: Int64
     public let fromMemberName: String
     public let toMemberId: Int64
@@ -247,6 +247,7 @@ public struct SuggestedTransfer: Identifiable, Equatable, Hashable, Sendable {
     public let amountCents: Int64
     public let involvesCurrentUser: Bool
     public let currentUserIsPayer: Bool
+    public let currency: CurrencyOption
 
     public init(
         fromMemberId: Int64,
@@ -255,7 +256,8 @@ public struct SuggestedTransfer: Identifiable, Equatable, Hashable, Sendable {
         toMemberName: String,
         amountCents: Int64,
         involvesCurrentUser: Bool,
-        currentUserIsPayer: Bool
+        currentUserIsPayer: Bool,
+        currency: CurrencyOption = .eur
     ) {
         self.fromMemberId = fromMemberId
         self.fromMemberName = fromMemberName
@@ -264,6 +266,7 @@ public struct SuggestedTransfer: Identifiable, Equatable, Hashable, Sendable {
         self.amountCents = amountCents
         self.involvesCurrentUser = involvesCurrentUser
         self.currentUserIsPayer = currentUserIsPayer
+        self.currency = currency
     }
 }
 
@@ -372,6 +375,14 @@ public struct GroupSummary: Identifiable, Equatable, Hashable, Sendable {
     public let youPaidCents: Int64
     public let dateRangeLabel: String
     public let isManuallySettled: Bool
+    public let totalSpentByCurrency: [CurrencyOption: Int64]
+    public let youPaidByCurrency: [CurrencyOption: Int64]
+    public let currentUserBalancesByCurrency: [CurrencyOption: Int64]
+    public let currenciesUsed: [CurrencyOption]
+
+    public var isMultiCurrency: Bool {
+        currenciesUsed.count > 1 || currenciesUsed.contains { $0 != currency }
+    }
 
     public init(
         id: Int64,
@@ -394,7 +405,11 @@ public struct GroupSummary: Identifiable, Equatable, Hashable, Sendable {
         totalSpentCents: Int64 = 0,
         youPaidCents: Int64 = 0,
         dateRangeLabel: String = "",
-        isManuallySettled: Bool = false
+        isManuallySettled: Bool = false,
+        totalSpentByCurrency: [CurrencyOption: Int64] = [:],
+        youPaidByCurrency: [CurrencyOption: Int64] = [:],
+        currentUserBalancesByCurrency: [CurrencyOption: Int64] = [:],
+        currenciesUsed: [CurrencyOption]? = nil
     ) {
         self.id = id
         self.name = name
@@ -417,6 +432,10 @@ public struct GroupSummary: Identifiable, Equatable, Hashable, Sendable {
         self.youPaidCents = youPaidCents
         self.dateRangeLabel = dateRangeLabel
         self.isManuallySettled = isManuallySettled
+        self.totalSpentByCurrency = totalSpentByCurrency
+        self.youPaidByCurrency = youPaidByCurrency
+        self.currentUserBalancesByCurrency = currentUserBalancesByCurrency
+        self.currenciesUsed = currenciesUsed ?? [currency]
     }
 }
 
@@ -426,17 +445,20 @@ public struct GroupDetailUiModel: Identifiable, Equatable, Sendable {
     public let memberBalances: [Int64: Int64]
     public let suggestedTransfers: [SuggestedTransfer]
     public let activities: [ActivityItemUiModel]
+    public let memberBalancesByCurrency: [CurrencyOption: [Int64: Int64]]
 
     public init(
         summary: GroupSummary,
         memberBalances: [Int64: Int64],
         suggestedTransfers: [SuggestedTransfer],
-        activities: [ActivityItemUiModel]
+        activities: [ActivityItemUiModel],
+        memberBalancesByCurrency: [CurrencyOption: [Int64: Int64]] = [:]
     ) {
         self.summary = summary
         self.memberBalances = memberBalances
         self.suggestedTransfers = suggestedTransfers
         self.activities = activities
+        self.memberBalancesByCurrency = memberBalancesByCurrency
     }
 }
 

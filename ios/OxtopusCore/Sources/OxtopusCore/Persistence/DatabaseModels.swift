@@ -102,6 +102,7 @@ public struct ExpenseRecord: Codable, Equatable, Sendable {
     public var receiptPhotoPath: String?
     public var receiptPhotoStoragePath: String?
     public var updatedAtEpochMs: Int64
+    public var currencyCode: String?
     public var splits: [ExpenseSplitRecord]
 
     public init(
@@ -119,6 +120,7 @@ public struct ExpenseRecord: Codable, Equatable, Sendable {
         receiptPhotoPath: String? = nil,
         receiptPhotoStoragePath: String? = nil,
         updatedAtEpochMs: Int64,
+        currencyCode: String? = nil,
         splits: [ExpenseSplitRecord]
     ) {
         self.id = id
@@ -135,6 +137,7 @@ public struct ExpenseRecord: Codable, Equatable, Sendable {
         self.receiptPhotoPath = receiptPhotoPath
         self.receiptPhotoStoragePath = receiptPhotoStoragePath
         self.updatedAtEpochMs = updatedAtEpochMs
+        self.currencyCode = currencyCode
         self.splits = splits
     }
 }

@@ -248,4 +248,51 @@ final class DomainTests: XCTestCase {
         let friendTrips = ProfileHelper.tripsForProfile(allTrips: allTrips, memberId: 2, isSelf: false)
         XCTAssertEqual(friendTrips.map(\.id), [20])
     }
+
+    func testCurrencyConverterAndMultiCurrencyLedger() {
+        let table = ExchangeRateTable(
+            base: .eur,
+            rates: [.eur: 1.0, .usd: 1.10, .gbp: 0.85, .chf: 0.95, .jpy: 160.0],
+            date: "2026-12-10",
+            isFallback: false
+        )
+        XCTAssertEqual(CurrencyConverter.convertAmountCents(1100, from: .usd, to: .eur, table: table), 1000)
+        XCTAssertEqual(CurrencyConverter.convertAmountCents(1000, from: .eur, to: .jpy, table: table), 160_000)
+        XCTAssertEqual(CurrencyConverter.convertAmountCents(160_000, from: .jpy, to: .eur, table: table), 1000)
+
+        let splits: [Int64: Int64] = [1: 3334, 2: 3333, 3: 3333]
+        let (jpyTotal, jpySplits) = CurrencyConverter.convertExpenseSplits(
+            totalAmountCents: 10_000,
+            splits: splits,
+            from: .eur,
+            to: .jpy,
+            table: table
+        )
+        XCTAssertEqual(jpyTotal, jpySplits.values.reduce(0, +))
+        XCTAssertEqual(jpyTotal % 100, 0)
+
+        let you = Member(id: 1, name: "You", isCurrentUser: true)
+        let alex = Member(id: 2, name: "Alex", isCurrentUser: false)
+        let eurEntry = LedgerEntry(
+            id: 1, groupId: 1, paidByMemberId: 1, totalAmountCents: 2000, isSettlement: false,
+            splits: [LedgerSplit(memberId: 1, owedAmountCents: 1000), LedgerSplit(memberId: 2, owedAmountCents: 1000)],
+            currency: .eur
+        )
+        let jpyEntry = LedgerEntry(
+            id: 2, groupId: 1, paidByMemberId: 2, totalAmountCents: 200_000, isSettlement: false,
+            splits: [LedgerSplit(memberId: 1, owedAmountCents: 100_000), LedgerSplit(memberId: 2, owedAmountCents: 100_000)],
+            currency: .jpy
+        )
+        let summary = BalanceCalculator.computeGlobalLedger(
+            groupMembers: [1: [1, 2]],
+            entriesByGroup: [1: [eurEntry, jpyEntry]],
+            membersById: [1: you, 2: alex],
+            currentUserId: 1,
+            simplifyDebts: true
+        )
+        let transfers = summary.groupSuggestedTransfers[1] ?? []
+        XCTAssertEqual(transfers.count, 2)
+        XCTAssertEqual(summary.currentUserGroupBalancesByCurrency[1]?[.eur], 1000)
+        XCTAssertEqual(summary.currentUserGroupBalancesByCurrency[1]?[.jpy], -100_000)
+    }
 }

@@ -3,12 +3,14 @@ package dev.lofrancolabs.oxtopus.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import dev.lofrancolabs.oxtopus.data.ExchangeRateService
 import dev.lofrancolabs.oxtopus.data.PhotoStorageHelper
 import dev.lofrancolabs.oxtopus.data.ShareMigoDatabase
 import dev.lofrancolabs.oxtopus.data.ShareMigoRepository
 import dev.lofrancolabs.oxtopus.data.cloud.FirebaseBackendClient
 import dev.lofrancolabs.oxtopus.data.cloud.TripSyncCoordinator
 import dev.lofrancolabs.oxtopus.domain.BalanceCalculator
+import dev.lofrancolabs.oxtopus.domain.ExchangeRateTable
 import dev.lofrancolabs.oxtopus.domain.LedgerEntry
 import dev.lofrancolabs.oxtopus.domain.LedgerSplit
 import dev.lofrancolabs.oxtopus.domain.SharedExpensePayload
@@ -40,6 +42,7 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val repository: ShareMigoRepository
     private val syncCoordinator: TripSyncCoordinator
+    private val exchangeRateService = ExchangeRateService(application.applicationContext)
     private val joiningShareTokens = mutableSetOf<String>()
 
     init {
@@ -115,8 +118,10 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
 
         val entriesByGroup = expenseRelations
             .groupBy { it.expense.groupId }
-            .mapValues { (_, list) ->
+            .mapValues { (groupId, list) ->
+                val groupFallbackCode = groupsById[groupId]?.group?.currencyCode ?: "EUR"
                 list.map { rel ->
+                    val expenseCurrency = CurrencyOption.fromCode(rel.expense.currencyCode ?: groupFallbackCode)
                     LedgerEntry(
                         id = rel.expense.id,
                         groupId = rel.expense.groupId,
@@ -128,7 +133,8 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
                                 memberId = it.memberId,
                                 owedAmountCents = it.owedAmountCents
                             )
-                        }
+                        },
+                        currency = expenseCurrency
                     )
                 }
             }
@@ -147,7 +153,7 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
             val expense = rel.expense
             val group = groupsById[expense.groupId]?.group
             val groupName = group?.name ?: "Trip"
-            val tripCurrency = CurrencyOption.fromCode(group?.currencyCode ?: "EUR")
+            val tripCurrency = CurrencyOption.fromCode(expense.currencyCode ?: group?.currencyCode ?: "EUR")
             val groupIdentityId = identityMemberIdByGroup[expense.groupId] ?: currentUser.id
             val payer = membersById[expense.paidByMemberId]
             val payerName = payer?.name ?: "Another member"
@@ -233,6 +239,18 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
                 memberCount = gMembers.size,
                 isManuallySettled = g.isManuallySettled
             )
+            val gCurrency = CurrencyOption.fromCode(g.currencyCode)
+            val totalSpentByCurrency = nonSettlementActivities
+                .groupBy { it.currency }
+                .mapValues { (_, list) -> list.sumOf { it.totalAmountCents } }
+            val youPaidByCurrency = nonSettlementActivities
+                .filter { it.paidByMemberId == identityId }
+                .groupBy { it.currency }
+                .mapValues { (_, list) -> list.sumOf { it.totalAmountCents } }
+            val currentUserBalancesByCurrency = ledger.currentUserGroupBalancesByCurrency[g.id].orEmpty()
+            val currenciesUsed = (groupActivities.map { it.currency } + gCurrency)
+                .distinct()
+                .sortedWith(compareByDescending<CurrencyOption> { it == gCurrency }.thenBy { it.ordinal })
             GroupSummary(
                 id = g.id,
                 name = g.name,
@@ -248,7 +266,7 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
                 identityMemberName = identityName,
                 isSettled = isSettled,
                 latestActivityEpochMs = latestActivityEpochMs,
-                currency = CurrencyOption.fromCode(g.currencyCode),
+                currency = gCurrency,
                 simplifyDebts = g.simplifyDebts,
                 customPhotoPath = g.customPhotoPath,
                 owedToYouCents = ledger.groupOwedToYouCents[g.id] ?: 0L,
@@ -256,7 +274,11 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
                 totalSpentCents = totalSpentCents,
                 youPaidCents = youPaidCents,
                 dateRangeLabel = dateRangeLabel,
-                isManuallySettled = g.isManuallySettled
+                isManuallySettled = g.isManuallySettled,
+                totalSpentByCurrency = totalSpentByCurrency,
+                youPaidByCurrency = youPaidByCurrency,
+                currentUserBalancesByCurrency = currentUserBalancesByCurrency,
+                currenciesUsed = currenciesUsed
             )
         }.sortedWith(
             compareByDescending<GroupSummary> { it.latestActivityEpochMs }
@@ -268,7 +290,8 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
                 summary = summary,
                 memberBalances = ledger.groupNetBalancesByMember[summary.id].orEmpty(),
                 suggestedTransfers = ledger.groupSuggestedTransfers[summary.id].orEmpty(),
-                activities = activitiesByGroup[summary.id].orEmpty()
+                activities = activitiesByGroup[summary.id].orEmpty(),
+                memberBalancesByCurrency = ledger.groupNetBalancesByCurrency[summary.id].orEmpty()
             )
         }
 
@@ -298,7 +321,8 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
         splitsByMember: Map<Long, Long>,
         notes: String = "",
         receiptPhotoPath: String? = null,
-        createdAtEpochMs: Long? = null
+        createdAtEpochMs: Long? = null,
+        currency: CurrencyOption? = null
     ) {
         viewModelScope.launch {
             val savedId = repository.saveExpense(
@@ -312,7 +336,8 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
                 splitsByMember = splitsByMember,
                 notes = notes,
                 receiptPhotoPath = receiptPhotoPath,
-                createdAtEpochMs = createdAtEpochMs
+                createdAtEpochMs = createdAtEpochMs,
+                currency = currency
             )
             syncCoordinator.onExpenseSaved(groupId, savedId)
         }
@@ -410,7 +435,8 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
         payerMemberId: Long,
         receiverMemberId: Long,
         amountCents: Long,
-        notes: String = ""
+        notes: String = "",
+        currency: CurrencyOption? = null
     ) {
         viewModelScope.launch {
             val savedId = repository.recordSettlement(
@@ -418,9 +444,27 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
                 payerMemberId = payerMemberId,
                 receiverMemberId = receiverMemberId,
                 amountCents = amountCents,
-                notes = notes
+                notes = notes,
+                currency = currency
             )
             syncCoordinator.onExpenseSaved(groupId, savedId)
+        }
+    }
+
+    suspend fun fetchExchangeRates(forceRefresh: Boolean = false): ExchangeRateTable =
+        exchangeRateService.getRates(forceRefresh)
+
+    fun convertTripToCurrency(
+        groupId: Long,
+        targetCurrency: CurrencyOption,
+        rates: ExchangeRateTable,
+        onComplete: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val updatedIds = repository.convertTripExpensesToCurrency(groupId, targetCurrency, rates)
+            syncCoordinator.onGroupSaved(groupId)
+            updatedIds.forEach { syncCoordinator.onExpenseSaved(groupId, it) }
+            onComplete()
         }
     }
 

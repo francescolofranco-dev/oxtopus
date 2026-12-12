@@ -128,13 +128,16 @@ public actor OxtopusLocalStore {
 
         var entriesByGroup: [Int64: [LedgerEntry]] = [:]
         for exp in snapshot.expenses {
+            let groupFallback = groupsById[exp.groupId]?.currencyCode ?? "EUR"
+            let expCurrency = CurrencyOption.fromCode(exp.currencyCode ?? groupFallback)
             let entry = LedgerEntry(
                 id: exp.id,
                 groupId: exp.groupId,
                 paidByMemberId: exp.paidByMemberId,
                 totalAmountCents: exp.totalAmountCents,
                 isSettlement: exp.isSettlement,
-                splits: exp.splits.map { LedgerSplit(memberId: $0.memberId, owedAmountCents: $0.owedAmountCents) }
+                splits: exp.splits.map { LedgerSplit(memberId: $0.memberId, owedAmountCents: $0.owedAmountCents) },
+                currency: expCurrency
             )
             entriesByGroup[exp.groupId, default: []].append(entry)
         }
@@ -159,7 +162,7 @@ public actor OxtopusLocalStore {
         let allActivities: [ActivityItemUiModel] = sortedExpenses.map { expense in
             let group = groupsById[expense.groupId]
             let groupName = group?.name ?? "Trip"
-            let tripCurrency = CurrencyOption.fromCode(group?.currencyCode ?? "EUR")
+            let tripCurrency = CurrencyOption.fromCode(expense.currencyCode ?? group?.currencyCode ?? "EUR")
             let groupIdentityId = identityMemberIdByGroup[expense.groupId] ?? currentUser.id
             let payer = membersById[expense.paidByMemberId]
             let payerName = payer?.name ?? "Another member"
@@ -244,6 +247,23 @@ public actor OxtopusLocalStore {
                 memberCount: gMembers.count,
                 isManuallySettled: g.isManuallySettled
             )
+            let gCurrency = CurrencyOption.fromCode(g.currencyCode)
+            var totalSpentByCurrency: [CurrencyOption: Int64] = [:]
+            var youPaidByCurrency: [CurrencyOption: Int64] = [:]
+            for act in nonSettlement {
+                totalSpentByCurrency[act.currency, default: 0] += act.totalAmountCents
+                if act.paidByMemberId == identityId {
+                    youPaidByCurrency[act.currency, default: 0] += act.totalAmountCents
+                }
+            }
+            let currentUserBalancesByCurrency = ledger.currentUserGroupBalancesByCurrency[g.id] ?? [:]
+            var seenCurrencies = Set(groupActivities.map(\.currency))
+            seenCurrencies.insert(gCurrency)
+            let currenciesUsed = seenCurrencies.sorted { lhs, rhs in
+                if lhs == gCurrency && rhs != gCurrency { return true }
+                if rhs == gCurrency && lhs != gCurrency { return false }
+                return lhs.code < rhs.code
+            }
             return GroupSummary(
                 id: g.id,
                 name: g.name,
@@ -257,7 +277,7 @@ public actor OxtopusLocalStore {
                 identityMemberName: identityName,
                 isSettled: isSettled,
                 latestActivityEpochMs: latestActivityEpochMs,
-                currency: CurrencyOption.fromCode(g.currencyCode),
+                currency: gCurrency,
                 simplifyDebts: g.simplifyDebts,
                 customPhotoPath: g.customPhotoPath,
                 owedToYouCents: ledger.groupOwedToYouCents[g.id] ?? 0,
@@ -265,7 +285,11 @@ public actor OxtopusLocalStore {
                 totalSpentCents: totalSpentCents,
                 youPaidCents: youPaidCents,
                 dateRangeLabel: dateRangeLabel,
-                isManuallySettled: g.isManuallySettled
+                isManuallySettled: g.isManuallySettled,
+                totalSpentByCurrency: totalSpentByCurrency,
+                youPaidByCurrency: youPaidByCurrency,
+                currentUserBalancesByCurrency: currentUserBalancesByCurrency,
+                currenciesUsed: currenciesUsed
             )
         }.sorted { lhs, rhs in
             if lhs.latestActivityEpochMs != rhs.latestActivityEpochMs {
@@ -281,7 +305,8 @@ public actor OxtopusLocalStore {
                     summary: summary,
                     memberBalances: ledger.groupNetBalancesByMember[summary.id] ?? [:],
                     suggestedTransfers: ledger.groupSuggestedTransfers[summary.id] ?? [],
-                    activities: activitiesByGroup[summary.id] ?? []
+                    activities: activitiesByGroup[summary.id] ?? [],
+                    memberBalancesByCurrency: ledger.groupNetBalancesByCurrency[summary.id] ?? [:]
                 )
             )
         })
@@ -581,9 +606,12 @@ public actor OxtopusLocalStore {
         splitsByMember: [Int64: Int64],
         notes: String = "",
         receiptPhotoPath: String? = nil,
-        createdAtEpochMs: Int64? = nil
+        createdAtEpochMs: Int64? = nil,
+        currency: CurrencyOption? = nil
     ) -> Int64 {
         let existing = expenseId.flatMap { getExpenseRecord(id: $0) }
+        let groupCurrency = getGroupRecord(id: groupId)?.currencyCode ?? CurrencyOption.eur.code
+        let resolvedCurrencyCode = currency?.code ?? existing?.currencyCode ?? groupCurrency
         let receiptChanged = existing?.receiptPhotoPath != receiptPhotoPath
         let now = Self.nowEpochMs()
         let id = existing?.id ?? allocateExpenseId()
@@ -606,6 +634,7 @@ public actor OxtopusLocalStore {
             receiptPhotoPath: receiptPhotoPath,
             receiptPhotoStoragePath: receiptChanged ? nil : existing?.receiptPhotoStoragePath,
             updatedAtEpochMs: now,
+            currencyCode: resolvedCurrencyCode,
             splits: splits
         )
 
@@ -630,10 +659,12 @@ public actor OxtopusLocalStore {
         payerMemberId: Int64,
         receiverMemberId: Int64,
         amountCents: Int64,
-        notes: String = ""
+        notes: String = "",
+        currency: CurrencyOption? = nil
     ) -> Int64 {
         let now = Self.nowEpochMs()
         let id = allocateExpenseId()
+        let groupCurrency = getGroupRecord(id: groupId)?.currencyCode ?? CurrencyOption.eur.code
         let record = ExpenseRecord(
             id: id,
             groupId: groupId,
@@ -647,6 +678,7 @@ public actor OxtopusLocalStore {
             notes: notes.trimmingCharacters(in: .whitespacesAndNewlines),
             syncKey: InviteLinkCodec.generateCompactSyncKey(),
             updatedAtEpochMs: now,
+            currencyCode: currency?.code ?? groupCurrency,
             splits: [ExpenseSplitRecord(memberId: receiverMemberId, owedAmountCents: amountCents)]
         )
         snapshot.expenses.append(record)
@@ -680,6 +712,7 @@ public actor OxtopusLocalStore {
                     notes: notes.trimmingCharacters(in: .whitespacesAndNewlines),
                     syncKey: InviteLinkCodec.generateCompactSyncKey(),
                     updatedAtEpochMs: baseTime + Int64(index),
+                    currencyCode: transfer.currency.code,
                     splits: [ExpenseSplitRecord(memberId: transfer.toMemberId, owedAmountCents: transfer.amountCents)]
                 )
                 snapshot.expenses.append(record)
@@ -733,6 +766,50 @@ public actor OxtopusLocalStore {
             emailNotificationsEnabled: preferences.emailNotificationsEnabled
         )
         persist()
+    }
+
+    @discardableResult
+    public func convertTripExpensesToCurrency(
+        groupId: Int64,
+        targetCurrency: CurrencyOption,
+        rates: ExchangeRateTable
+    ) -> [Int64] {
+        guard let gIdx = snapshot.groups.firstIndex(where: { $0.id == groupId }) else { return [] }
+        let groupFallbackCurrency = CurrencyOption.fromCode(snapshot.groups[gIdx].currencyCode)
+        let now = Self.nowEpochMs()
+        if snapshot.groups[gIdx].currencyCode != targetCurrency.code {
+            snapshot.groups[gIdx].currencyCode = targetCurrency.code
+            snapshot.groups[gIdx].updatedAtEpochMs = now
+        }
+
+        var updatedIds: [Int64] = []
+        for idx in snapshot.expenses.indices where snapshot.expenses[idx].groupId == groupId {
+            let exp = snapshot.expenses[idx]
+            let sourceCurrency = exp.currencyCode.map { CurrencyOption.fromCode($0) } ?? groupFallbackCurrency
+            if sourceCurrency == targetCurrency && exp.currencyCode == targetCurrency.code {
+                continue
+            }
+            var splitMap: [Int64: Int64] = [:]
+            for split in exp.splits {
+                splitMap[split.memberId] = split.owedAmountCents
+            }
+            let (convertedTotal, convertedSplits) = CurrencyConverter.convertExpenseSplits(
+                totalAmountCents: exp.totalAmountCents,
+                splits: splitMap,
+                from: sourceCurrency,
+                to: targetCurrency,
+                table: rates
+            )
+            snapshot.expenses[idx].totalAmountCents = convertedTotal
+            snapshot.expenses[idx].currencyCode = targetCurrency.code
+            snapshot.expenses[idx].updatedAtEpochMs = now
+            snapshot.expenses[idx].splits = convertedSplits
+                .sorted { $0.key < $1.key }
+                .map { ExpenseSplitRecord(memberId: $0.key, owedAmountCents: $0.value) }
+            updatedIds.append(exp.id)
+        }
+        persist()
+        return updatedIds
     }
 
     // MARK: - Cloud Sync Helpers
@@ -915,6 +992,7 @@ public actor OxtopusLocalStore {
                 receiptPhotoPath: existingIdx.flatMap { snapshot.expenses[$0].receiptPhotoPath },
                 receiptPhotoStoragePath: remoteExpense.receiptPhotoStoragePath,
                 updatedAtEpochMs: remoteExpense.updatedAtEpochMs,
+                currencyCode: remoteExpense.currencyCode ?? existingIdx.flatMap { snapshot.expenses[$0].currencyCode },
                 splits: splits
             )
 

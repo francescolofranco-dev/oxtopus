@@ -263,7 +263,10 @@ private struct SleekTripCard: View {
                                         .font(.system(size: 18, weight: .bold))
                                         .foregroundStyle(.white)
                                         .lineLimit(1)
-                                    Text("\(trip.members.count) \(trip.members.count == 1 ? "person" : "people") · \(currency.code)")
+                                    let currencySubtitle = trip.isMultiCurrency
+                                        ? trip.currenciesUsed.map(\.code).joined(separator: " · ")
+                                        : currency.code
+                                    Text("\(trip.members.count) \(trip.members.count == 1 ? "person" : "people") · \(currencySubtitle)")
                                         .font(.system(size: 12))
                                         .foregroundStyle(Color.white.opacity(0.85))
                                 }
@@ -279,6 +282,25 @@ private struct SleekTripCard: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             let (label, value, color): (String, String, Color) = {
+                                if trip.isMultiCurrency {
+                                    let owedMap = trip.currentUserBalancesByCurrency.filter { $0.value > 0 }
+                                    let oweMap = trip.currentUserBalancesByCurrency.filter { $0.value < 0 }.mapValues { -$0 }
+                                    if isSolo {
+                                        return ("Total spent", CurrencyConverter.formatMultiCurrencyAmounts(trip.totalSpentByCurrency, primaryCurrency: currency), c.ink)
+                                    } else if !owedMap.isEmpty && oweMap.isEmpty {
+                                        return ("You are owed", CurrencyConverter.formatMultiCurrencyAmounts(owedMap, primaryCurrency: currency), c.primary)
+                                    } else if !oweMap.isEmpty && owedMap.isEmpty {
+                                        return ("You owe", CurrencyConverter.formatMultiCurrencyAmounts(oweMap, primaryCurrency: currency), c.debt)
+                                    } else if !owedMap.isEmpty && !oweMap.isEmpty {
+                                        let pos = CurrencyConverter.formatMultiCurrencyAmounts(owedMap, primaryCurrency: currency)
+                                        let neg = CurrencyConverter.formatMultiCurrencyAmounts(oweMap, primaryCurrency: currency)
+                                        return ("Your balance", "+\(pos) · −\(neg)", c.ink)
+                                    } else if trip.expenseCount == 0 {
+                                        return ("Balance", "No expenses yet", c.muted)
+                                    } else {
+                                        return ("Your balance", "Settled up", c.primary)
+                                    }
+                                }
                                 if isSolo {
                                     return ("Total spent", CurrencyFormatter.format(trip.totalSpentCents, currency: currency), c.ink)
                                 } else if netCents > 0 {
@@ -305,7 +327,9 @@ private struct SleekTripCard: View {
                             Text(isSolo ? "You paid" : "Trip total")
                                 .font(.system(size: 12))
                                 .foregroundStyle(c.muted)
-                            Text(CurrencyFormatter.format(isSolo ? trip.youPaidCents : trip.totalSpentCents, currency: currency))
+                            Text(trip.isMultiCurrency
+                                 ? CurrencyConverter.formatMultiCurrencyAmounts(isSolo ? trip.youPaidByCurrency : trip.totalSpentByCurrency, primaryCurrency: currency)
+                                 : CurrencyFormatter.format(isSolo ? trip.youPaidCents : trip.totalSpentCents, currency: currency))
                                 .font(.system(size: 14, weight: .bold))
                                 .foregroundStyle(c.ink)
                         }

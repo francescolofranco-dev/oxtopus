@@ -139,7 +139,8 @@ data class SuggestedTransfer(
     val toMemberName: String,
     val amountCents: Long,
     val involvesCurrentUser: Boolean,
-    val currentUserIsPayer: Boolean
+    val currentUserIsPayer: Boolean,
+    val currency: CurrencyOption = CurrencyOption.EUR
 )
 
 data class FriendBalance(
@@ -194,14 +195,22 @@ data class GroupSummary(
     val totalSpentCents: Long = 0L,
     val youPaidCents: Long = 0L,
     val dateRangeLabel: String = "",
-    val isManuallySettled: Boolean = false
-)
+    val isManuallySettled: Boolean = false,
+    val totalSpentByCurrency: Map<CurrencyOption, Long> = emptyMap(),
+    val youPaidByCurrency: Map<CurrencyOption, Long> = emptyMap(),
+    val currentUserBalancesByCurrency: Map<CurrencyOption, Long> = emptyMap(),
+    val currenciesUsed: List<CurrencyOption> = listOf(currency)
+) {
+    val isMultiCurrency: Boolean
+        get() = currenciesUsed.size > 1 || currenciesUsed.any { it != currency }
+}
 
 data class GroupDetailUiModel(
     val summary: GroupSummary,
     val memberBalances: Map<Long, Long>,
     val suggestedTransfers: List<SuggestedTransfer>,
-    val activities: List<ActivityItemUiModel>
+    val activities: List<ActivityItemUiModel>,
+    val memberBalancesByCurrency: Map<CurrencyOption, Map<Long, Long>> = emptyMap()
 )
 
 data class ShareMigoUiState(

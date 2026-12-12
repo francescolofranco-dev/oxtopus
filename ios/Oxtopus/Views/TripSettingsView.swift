@@ -16,6 +16,8 @@ struct TripSettingsView: View {
     let onReopenTrip: () -> Void
     let onLeaveTrip: () -> Void
     let onDeleteTrip: () -> Void
+    var onFetchExchangeRates: () async -> ExchangeRateTable = { CurrencyConverter.fallbackRates }
+    var onConvertTripToCurrency: (CurrencyOption, ExchangeRateTable) -> Void = { _, _ in }
 
     @State private var tripName: String
     @State private var nameError: String?
@@ -32,6 +34,8 @@ struct TripSettingsView: View {
     @State private var showLeaveConfirm = false
     @State private var showDeleteConfirm = false
     @State private var pendingCurrencyChange: CurrencyOption?
+    @State private var fetchedRatesForChange: ExchangeRateTable?
+    @State private var isFetchingRatesForChange = false
     @State private var blockedTitle: String?
     @State private var blockedMessage: String?
 
@@ -46,7 +50,9 @@ struct TripSettingsView: View {
         onSettleWholeTrip: @escaping () -> Void,
         onReopenTrip: @escaping () -> Void,
         onLeaveTrip: @escaping () -> Void,
-        onDeleteTrip: @escaping () -> Void
+        onDeleteTrip: @escaping () -> Void,
+        onFetchExchangeRates: @escaping () async -> ExchangeRateTable = { CurrencyConverter.fallbackRates },
+        onConvertTripToCurrency: @escaping (CurrencyOption, ExchangeRateTable) -> Void = { _, _ in }
     ) {
         self.detail = detail
         self.onBack = onBack
@@ -59,6 +65,8 @@ struct TripSettingsView: View {
         self.onReopenTrip = onReopenTrip
         self.onLeaveTrip = onLeaveTrip
         self.onDeleteTrip = onDeleteTrip
+        self.onFetchExchangeRates = onFetchExchangeRates
+        self.onConvertTripToCurrency = onConvertTripToCurrency
         _tripName = State(initialValue: detail.summary.name)
     }
 
@@ -187,7 +195,25 @@ struct TripSettingsView: View {
                                     .lineLimit(1)
                             }
                             Spacer()
-                            if balance != 0 {
+                            let memberBalancesMap = detail.memberBalancesByCurrency
+                                .mapValues { $0.value[member.id] ?? 0 }
+                                .filter { $0.value != 0 }
+                            if trip.isMultiCurrency && !memberBalancesMap.isEmpty {
+                                let posMap = memberBalancesMap.filter { $0.value > 0 }
+                                let negMap = memberBalancesMap.filter { $0.value < 0 }.mapValues { -$0 }
+                                VStack(alignment: .trailing, spacing: 2) {
+                                    if !posMap.isEmpty {
+                                        Text("gets back \(CurrencyConverter.formatMultiCurrencyAmounts(posMap, primaryCurrency: currency))")
+                                            .font(.system(size: 12, weight: .semibold))
+                                            .foregroundStyle(c.primary)
+                                    }
+                                    if !negMap.isEmpty {
+                                        Text("owes \(CurrencyConverter.formatMultiCurrencyAmounts(negMap, primaryCurrency: currency))")
+                                            .font(.system(size: 12, weight: .semibold))
+                                            .foregroundStyle(c.debt)
+                                    }
+                                }
+                            } else if balance != 0 {
                                 VStack(alignment: .trailing, spacing: 1) {
                                     Text(balance < 0 ? "owes" : "gets back")
                                         .font(.system(size: 12))
@@ -449,7 +475,13 @@ struct TripSettingsView: View {
             ),
             presenting: pendingCurrencyChange
         ) { newCurrency in
-            Button("Change to \(newCurrency.code)") {
+            Button("Convert all to \(newCurrency.code)") {
+                let rates = fetchedRatesForChange ?? CurrencyConverter.fallbackRates
+                pendingCurrencyChange = nil
+                onConvertTripToCurrency(newCurrency, rates)
+            }
+            .disabled(isFetchingRatesForChange)
+            Button("Only change default") {
                 pendingCurrencyChange = nil
                 onSaveTripDetails(currentValidName, newCurrency, trip.customPhotoPath)
             }
@@ -457,10 +489,11 @@ struct TripSettingsView: View {
                 pendingCurrencyChange = nil
             }
         } message: { newCurrency in
-            if currency.decimalDigits != newCurrency.decimalDigits && newCurrency.decimalDigits == 0 {
-                Text("Changing the currency from \(currency.code) to \(newCurrency.code) will only change the currency symbol — existing expense amounts will not be converted using exchange rates, and decimals will be rounded to whole numbers.")
+            if let rates = fetchedRatesForChange {
+                let source = rates.isFallback ? rates.date : "ECB · \(rates.date)"
+                Text("Convert existing expenses to \(newCurrency.code) using \(source) (\(CurrencyConverter.formatRate(from: currency, to: newCurrency, table: rates))), or only change the default currency for new expenses.")
             } else {
-                Text("Changing the currency from \(currency.code) to \(newCurrency.code) will only change the currency symbol — existing expense amounts will not be converted using exchange rates.")
+                Text("Fetching live ECB exchange rate… You can convert existing expenses to \(newCurrency.code) or only change the default currency.")
             }
         }
     }
@@ -567,6 +600,12 @@ struct TripSettingsView: View {
                                 onSaveTripDetails(currentValidName, option, trip.customPhotoPath)
                             } else {
                                 pendingCurrencyChange = option
+                                fetchedRatesForChange = nil
+                                isFetchingRatesForChange = true
+                                Task {
+                                    fetchedRatesForChange = await onFetchExchangeRates()
+                                    isFetchingRatesForChange = false
+                                }
                             }
                         } label: {
                             Text("\(option.code) \(option.symbol.trimmingCharacters(in: .whitespaces))")

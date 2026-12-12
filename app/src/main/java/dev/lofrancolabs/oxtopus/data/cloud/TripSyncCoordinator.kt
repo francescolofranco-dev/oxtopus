@@ -149,7 +149,8 @@ class TripSyncCoordinator(
                 receiptPhotoStoragePath = targetRel.expense.receiptPhotoStoragePath,
                 deleted = false,
                 actorUid = uid,
-                actorName = actorName
+                actorName = actorName,
+                currencyCode = targetRel.expense.currencyCode
             )
 
             // Ensure trip & member docs exist remotely before pushing expense
@@ -185,7 +186,8 @@ class TripSyncCoordinator(
                 deletedByUid = uid,
                 deletedByName = actorName,
                 actorUid = uid,
-                actorName = actorName
+                actorName = actorName,
+                currencyCode = deletedExpense.currencyCode
             )
             backend.softDeleteExpense(shareToken, cloudExpense, uid, actorName)
         }
@@ -416,7 +418,8 @@ class TripSyncCoordinator(
                 receiptPhotoStoragePath = exp.receiptPhotoStoragePath,
                 deleted = false,
                 actorUid = uid,
-                actorName = actorName
+                actorName = actorName,
+                currencyCode = exp.currencyCode
             )
         }
 
@@ -597,7 +600,8 @@ class TripSyncCoordinator(
                         syncKey = remoteExpense.syncKey,
                         receiptPhotoPath = existingExpense?.receiptPhotoPath,
                         receiptPhotoStoragePath = remoteExpense.receiptPhotoStoragePath,
-                        updatedAtEpochMs = remoteExpense.updatedAtEpochMs
+                        updatedAtEpochMs = remoteExpense.updatedAtEpochMs,
+                        currencyCode = remoteExpense.currencyCode ?: existingExpense?.currencyCode
                     ),
                     splitsMap
                 )

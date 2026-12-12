@@ -355,4 +355,53 @@ class BalanceCalculatorTest {
             )
         )
     }
+
+    @Test
+    fun computeGlobalLedger_separatesTransfersByCurrencyWithoutCrossCanceling() {
+        val testMembers = mapOf(
+            1L to Member(1L, "You", isCurrentUser = true),
+            2L to Member(2L, "Alex", isCurrentUser = false)
+        )
+        // You paid €20 split equally (Alex owes you €10)
+        val eurEntry = LedgerEntry(
+            id = 1L,
+            groupId = 1L,
+            paidByMemberId = 1L,
+            totalAmountCents = 2000L,
+            isSettlement = false,
+            splits = listOf(LedgerSplit(1L, 1000L), LedgerSplit(2L, 1000L)),
+            currency = CurrencyOption.EUR
+        )
+        // Alex paid ¥2,000 split equally (You owe Alex ¥1,000 -> 100_000 cents)
+        val jpyEntry = LedgerEntry(
+            id = 2L,
+            groupId = 1L,
+            paidByMemberId = 2L,
+            totalAmountCents = 200_000L,
+            isSettlement = false,
+            splits = listOf(LedgerSplit(1L, 100_000L), LedgerSplit(2L, 100_000L)),
+            currency = CurrencyOption.JPY
+        )
+
+        val summary = BalanceCalculator.computeGlobalLedger(
+            groupMembers = mapOf(1L to listOf(1L, 2L)),
+            entriesByGroup = mapOf(1L to listOf(eurEntry, jpyEntry)),
+            membersById = testMembers,
+            currentUserId = 1L,
+            simplifyDebts = true
+        )
+
+        val transfers = summary.groupSuggestedTransfers[1L].orEmpty()
+        assertEquals(2, transfers.size)
+        val eurTransfer = transfers.first { it.currency == CurrencyOption.EUR }
+        val jpyTransfer = transfers.first { it.currency == CurrencyOption.JPY }
+        assertEquals(2L, eurTransfer.fromMemberId)
+        assertEquals(1L, eurTransfer.toMemberId)
+        assertEquals(1000L, eurTransfer.amountCents)
+        assertEquals(1L, jpyTransfer.fromMemberId)
+        assertEquals(2L, jpyTransfer.toMemberId)
+        assertEquals(100_000L, jpyTransfer.amountCents)
+        assertEquals(1000L, summary.currentUserGroupBalancesByCurrency[1L]?.get(CurrencyOption.EUR))
+        assertEquals(-100_000L, summary.currentUserGroupBalancesByCurrency[1L]?.get(CurrencyOption.JPY))
+    }
 }

@@ -93,7 +93,8 @@ data class ExpenseEntity(
     val syncKey: String = InviteLinkCodec.generateCompactSyncKey(),
     val receiptPhotoPath: String? = null,
     val receiptPhotoStoragePath: String? = null,
-    val updatedAtEpochMs: Long = createdAtEpochMs
+    val updatedAtEpochMs: Long = createdAtEpochMs,
+    val currencyCode: String? = null
 )
 
 @Entity(

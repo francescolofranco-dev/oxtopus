@@ -1,5 +1,6 @@
 package dev.lofrancolabs.oxtopus.domain
 
+import dev.lofrancolabs.oxtopus.model.CurrencyOption
 import dev.lofrancolabs.oxtopus.model.FriendBalance
 import dev.lofrancolabs.oxtopus.model.Member
 import dev.lofrancolabs.oxtopus.model.SuggestedTransfer
@@ -17,7 +18,8 @@ data class LedgerEntry(
     val paidByMemberId: Long,
     val totalAmountCents: Long,
     val isSettlement: Boolean,
-    val splits: List<LedgerSplit>
+    val splits: List<LedgerSplit>,
+    val currency: CurrencyOption = CurrencyOption.EUR
 )
 
 data class GlobalLedgerSummary(
@@ -29,7 +31,9 @@ data class GlobalLedgerSummary(
     val totalOwedToYouCents: Long,
     val totalYouOweCents: Long,
     val netBalanceCents: Long,
-    val friendBalances: List<FriendBalance>
+    val friendBalances: List<FriendBalance>,
+    val groupNetBalancesByCurrency: Map<Long, Map<CurrencyOption, Map<Long, Long>>> = emptyMap(),
+    val currentUserGroupBalancesByCurrency: Map<Long, Map<CurrencyOption, Long>> = emptyMap()
 )
 
 object BalanceCalculator {
@@ -84,7 +88,8 @@ object BalanceCalculator {
     fun simplifyDebts(
         netBalances: Map<Long, Long>,
         membersById: Map<Long, Member>,
-        currentUserId: Long
+        currentUserId: Long,
+        currency: CurrencyOption = CurrencyOption.EUR
     ): List<SuggestedTransfer> {
         val creditors = netBalances
             .filter { it.value > 0L }
@@ -117,7 +122,8 @@ object BalanceCalculator {
                     toMemberName = membersById[creditorId]?.name ?: "Member #$creditorId",
                     amountCents = transferAmount,
                     involvesCurrentUser = debtorId == currentUserId || creditorId == currentUserId,
-                    currentUserIsPayer = debtorId == currentUserId
+                    currentUserIsPayer = debtorId == currentUserId,
+                    currency = currency
                 )
             }
 
@@ -138,7 +144,8 @@ object BalanceCalculator {
     fun pairwiseDebts(
         entries: List<LedgerEntry>,
         membersById: Map<Long, Member>,
-        currentUserId: Long
+        currentUserId: Long,
+        currency: CurrencyOption = CurrencyOption.EUR
     ): List<SuggestedTransfer> {
         // pairNet[(a, b)] with a < b: positive means b owes a; negative means a owes b
         val pairNet = linkedMapOf<Pair<Long, Long>, Long>()
@@ -168,7 +175,8 @@ object BalanceCalculator {
                     toMemberName = membersById[a]?.name ?: "Member #$a",
                     amountCents = net,
                     involvesCurrentUser = a == currentUserId || b == currentUserId,
-                    currentUserIsPayer = b == currentUserId
+                    currentUserIsPayer = b == currentUserId,
+                    currency = currency
                 )
                 net < 0L -> SuggestedTransfer(
                     fromMemberId = a,
@@ -177,7 +185,8 @@ object BalanceCalculator {
                     toMemberName = membersById[b]?.name ?: "Member #$b",
                     amountCents = -net,
                     involvesCurrentUser = a == currentUserId || b == currentUserId,
-                    currentUserIsPayer = a == currentUserId
+                    currentUserIsPayer = a == currentUserId,
+                    currency = currency
                 )
                 else -> null
             }
@@ -201,29 +210,45 @@ object BalanceCalculator {
         simplifyDebtsByGroup: Map<Long, Boolean> = emptyMap()
     ): GlobalLedgerSummary {
         val groupNetBalances = linkedMapOf<Long, Map<Long, Long>>()
+        val groupNetBalancesByCurrency = linkedMapOf<Long, Map<CurrencyOption, Map<Long, Long>>>()
         val groupTransfers = linkedMapOf<Long, List<SuggestedTransfer>>()
         val userGroupBalances = linkedMapOf<Long, Long>()
+        val currentUserGroupBalancesByCurrency = linkedMapOf<Long, Map<CurrencyOption, Long>>()
         val groupOwedToYou = linkedMapOf<Long, Long>()
         val groupYouOwe = linkedMapOf<Long, Long>()
 
         for ((groupId, memberIds) in groupMembers) {
             val activeUserId = identityMemberIdByGroup[groupId] ?: currentUserId
             val entries = entriesByGroup[groupId].orEmpty()
-            val netMap = computeGroupNetBalances(memberIds, entries)
-            groupNetBalances[groupId] = netMap
-            userGroupBalances[groupId] = netMap[activeUserId] ?: 0L
-
             val shouldSimplify = simplifyDebtsByGroup[groupId] ?: simplifyDebts
-            val transfers = if (shouldSimplify) {
-                simplifyDebts(netMap, membersById, activeUserId)
-            } else {
-                pairwiseDebts(entries, membersById, activeUserId)
+
+            val entriesByCurrency = entries.groupBy { it.currency }
+            val perCurrencyNetMap = linkedMapOf<CurrencyOption, Map<Long, Long>>()
+            val perCurrencyUserBalances = linkedMapOf<CurrencyOption, Long>()
+            val allTransfers = mutableListOf<SuggestedTransfer>()
+
+            for ((cur, curEntries) in entriesByCurrency) {
+                val curNetMap = computeGroupNetBalances(memberIds, curEntries)
+                perCurrencyNetMap[cur] = curNetMap
+                perCurrencyUserBalances[cur] = curNetMap[activeUserId] ?: 0L
+                val curTransfers = if (shouldSimplify) {
+                    simplifyDebts(curNetMap, membersById, activeUserId, cur)
+                } else {
+                    pairwiseDebts(curEntries, membersById, activeUserId, cur)
+                }
+                allTransfers += curTransfers
             }
-            groupTransfers[groupId] = transfers
-            groupOwedToYou[groupId] = transfers
+
+            val combinedNetMap = computeGroupNetBalances(memberIds, entries)
+            groupNetBalances[groupId] = combinedNetMap
+            groupNetBalancesByCurrency[groupId] = perCurrencyNetMap
+            userGroupBalances[groupId] = combinedNetMap[activeUserId] ?: 0L
+            currentUserGroupBalancesByCurrency[groupId] = perCurrencyUserBalances
+            groupTransfers[groupId] = allTransfers
+            groupOwedToYou[groupId] = allTransfers
                 .filter { it.toMemberId == activeUserId }
                 .sumOf { it.amountCents }
-            groupYouOwe[groupId] = transfers
+            groupYouOwe[groupId] = allTransfers
                 .filter { it.fromMemberId == activeUserId }
                 .sumOf { it.amountCents }
         }
@@ -271,7 +296,9 @@ object BalanceCalculator {
             totalOwedToYouCents = totalOwedToYou,
             totalYouOweCents = totalYouOwe,
             netBalanceCents = netBalance,
-            friendBalances = friendBalances
+            friendBalances = friendBalances,
+            groupNetBalancesByCurrency = groupNetBalancesByCurrency,
+            currentUserGroupBalancesByCurrency = currentUserGroupBalancesByCurrency
         )
     }
 }

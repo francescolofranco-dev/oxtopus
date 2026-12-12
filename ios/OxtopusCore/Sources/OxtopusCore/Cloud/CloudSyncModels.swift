@@ -44,6 +44,7 @@ public struct CloudExpenseDoc: Equatable, Codable, Sendable {
     public let deletedByName: String?
     public let actorUid: String?
     public let actorName: String?
+    public let currencyCode: String?
 
     public init(
         syncKey: String,
@@ -62,7 +63,8 @@ public struct CloudExpenseDoc: Equatable, Codable, Sendable {
         deletedByUid: String? = nil,
         deletedByName: String? = nil,
         actorUid: String? = nil,
-        actorName: String? = nil
+        actorName: String? = nil,
+        currencyCode: String? = nil
     ) {
         self.syncKey = syncKey
         self.description = description
@@ -81,6 +83,7 @@ public struct CloudExpenseDoc: Equatable, Codable, Sendable {
         self.deletedByName = deletedByName
         self.actorUid = actorUid
         self.actorName = actorName
+        self.currencyCode = currencyCode
     }
 
     public func toDictionary() -> [String: Any] {
@@ -103,6 +106,9 @@ public struct CloudExpenseDoc: Equatable, Codable, Sendable {
         dict["deletedByName"] = deletedByName ?? NSNull()
         dict["actorUid"] = actorUid ?? NSNull()
         dict["actorName"] = actorName ?? NSNull()
+        if let currencyCode, !currencyCode.isEmpty {
+            dict["currencyCode"] = currencyCode
+        }
         return dict
     }
 
@@ -144,7 +150,8 @@ public struct CloudExpenseDoc: Equatable, Codable, Sendable {
             deletedByUid: nonBlankString(dict["deletedByUid"]),
             deletedByName: nonBlankString(dict["deletedByName"]),
             actorUid: nonBlankString(dict["actorUid"]),
-            actorName: nonBlankString(dict["actorName"])
+            actorName: nonBlankString(dict["actorName"]),
+            currencyCode: nonBlankString(dict["currencyCode"])
         )
     }
 }
