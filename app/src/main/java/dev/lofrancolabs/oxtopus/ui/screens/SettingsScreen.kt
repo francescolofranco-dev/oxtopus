@@ -14,8 +14,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -41,12 +43,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import dev.lofrancolabs.oxtopus.BuildConfig
+import dev.lofrancolabs.oxtopus.model.GroupThemeColor
 import dev.lofrancolabs.oxtopus.model.NotificationEventType
 import dev.lofrancolabs.oxtopus.model.ShareMigoUiState
 import dev.lofrancolabs.oxtopus.model.SplitType
@@ -55,6 +59,7 @@ import dev.lofrancolabs.oxtopus.ui.components.CardListContainer
 import dev.lofrancolabs.oxtopus.ui.components.CardRowDivider
 import dev.lofrancolabs.oxtopus.ui.components.ScreenHeader
 import dev.lofrancolabs.oxtopus.ui.components.SectionHeader
+import dev.lofrancolabs.oxtopus.ui.components.themeTileColors
 import dev.lofrancolabs.oxtopus.ui.icons.ShareMigoIcons
 import dev.lofrancolabs.oxtopus.ui.theme.ShareMigoTheme
 
@@ -126,6 +131,8 @@ fun SettingsScreen(
 
         CardListContainer {
             PreferenceRow(
+                icon = ShareMigoIcons.Appearance,
+                colorTheme = GroupThemeColor.LILAC,
                 title = "Appearance",
                 subtitle = prefs.themeMode.label,
                 trailingText = "Change",
@@ -133,6 +140,8 @@ fun SettingsScreen(
             )
             CardRowDivider()
             PreferenceRow(
+                icon = ShareMigoIcons.PieChart,
+                colorTheme = GroupThemeColor.MINT,
                 title = "Default split",
                 subtitle = prefs.defaultSplitType.defaultSummary,
                 trailingText = "Change",
@@ -146,6 +155,10 @@ fun SettingsScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                SettingsIconBadge(
+                    icon = ShareMigoIcons.SimplifyDebts,
+                    colorTheme = GroupThemeColor.SKY
+                )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Simplify trip debts (default)",
@@ -184,6 +197,10 @@ fun SettingsScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                SettingsIconBadge(
+                    icon = ShareMigoIcons.Bell,
+                    colorTheme = GroupThemeColor.CORAL
+                )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Push notifications",
@@ -234,6 +251,10 @@ fun SettingsScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                SettingsIconBadge(
+                    icon = ShareMigoIcons.Mail,
+                    colorTheme = GroupThemeColor.SKY
+                )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Email alerts",
@@ -267,6 +288,8 @@ fun SettingsScreen(
             if (onOpenProfile != null) {
                 CardRowDivider()
                 PreferenceRow(
+                    icon = ShareMigoIcons.Sliders,
+                    colorTheme = GroupThemeColor.MINT,
                     title = "Customize notifications",
                     subtitle = "Choose which push and email alerts you receive",
                     trailingText = "Profile",
@@ -279,6 +302,8 @@ fun SettingsScreen(
 
         CardListContainer {
             PreferenceRow(
+                icon = ShareMigoIcons.Star,
+                colorTheme = GroupThemeColor.SAND,
                 title = "Rate Oxtopus",
                 subtitle = if (hasReviewedApp) {
                     "Thanks for supporting Oxtopus"
@@ -290,6 +315,8 @@ fun SettingsScreen(
             )
             CardRowDivider()
             PreferenceRow(
+                icon = ShareMigoIcons.Coffee,
+                colorTheme = GroupThemeColor.CORAL,
                 title = "Buy me a coffee",
                 subtitle = "Support independent development with an optional tip",
                 trailingText = "Tip",
@@ -297,6 +324,8 @@ fun SettingsScreen(
             )
             CardRowDivider()
             PreferenceRow(
+                icon = ShareMigoIcons.Shield,
+                colorTheme = GroupThemeColor.LILAC,
                 title = "Privacy policy",
                 subtitle = "lofrancolabs.dev/privacy.html",
                 trailingText = "Open",
@@ -484,7 +513,31 @@ fun SettingsScreen(
 }
 
 @Composable
+private fun SettingsIconBadge(
+    icon: ImageVector,
+    colorTheme: GroupThemeColor
+) {
+    val (bg, fg) = themeTileColors(colorTheme)
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .clip(RoundedCornerShape(11.dp))
+            .background(bg),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = fg,
+            modifier = Modifier.size(18.dp)
+        )
+    }
+}
+
+@Composable
 private fun PreferenceRow(
+    icon: ImageVector,
+    colorTheme: GroupThemeColor,
     title: String,
     subtitle: String,
     trailingText: String,
@@ -497,8 +550,9 @@ private fun PreferenceRow(
             .clickable(onClick = onClick)
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        SettingsIconBadge(icon = icon, colorTheme = colorTheme)
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,

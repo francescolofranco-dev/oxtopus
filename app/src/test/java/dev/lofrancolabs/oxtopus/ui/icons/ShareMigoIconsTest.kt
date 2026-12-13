@@ -28,7 +28,14 @@ class ShareMigoIconsTest {
             ShareMigoIcons.SimplifyDebts,
             ShareMigoIcons.LogOut,
             ShareMigoIcons.Equals,
-            ShareMigoIcons.Close
+            ShareMigoIcons.Close,
+            ShareMigoIcons.Appearance,
+            ShareMigoIcons.PieChart,
+            ShareMigoIcons.Bell,
+            ShareMigoIcons.Mail,
+            ShareMigoIcons.Sliders,
+            ShareMigoIcons.Star,
+            ShareMigoIcons.Shield
         )
 
         allVectors.forEach { vector ->

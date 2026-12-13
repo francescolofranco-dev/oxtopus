@@ -343,6 +343,83 @@ object ShareMigoIcons {
         )
     }
 
+    val Appearance: ImageVector by lazy {
+        val builder = ImageVector.Builder(
+            name = "Appearance",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        )
+        val strokeBrush = SolidColor(Color.Black)
+        builder.addPath(
+            pathData = PathParser().parsePathString("M22 12A10 10 0 1 1 2 12a10 10 0 0 1 20 0Z").toNodes(),
+            fill = null,
+            stroke = strokeBrush,
+            strokeLineWidth = 1.8f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round
+        )
+        builder.addPath(
+            pathData = PathParser().parsePathString("M12 6a6 6 0 0 1 0 12Z").toNodes(),
+            fill = strokeBrush
+        )
+        builder.build()
+    }
+
+    val PieChart: ImageVector by lazy {
+        buildStrokeIcon(
+            "PieChart",
+            "M21.21 15.89A10 10 0 1 1 8 2.83",
+            "M22 12A10 10 0 0 0 12 2v10z"
+        )
+    }
+
+    val Bell: ImageVector by lazy {
+        buildStrokeIcon(
+            "Bell",
+            "M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9",
+            "M10.3 21a1.94 1.94 0 0 0 3.4 0"
+        )
+    }
+
+    val Mail: ImageVector by lazy {
+        buildStrokeIcon(
+            "Mail",
+            "M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z",
+            "m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"
+        )
+    }
+
+    val Sliders: ImageVector by lazy {
+        buildStrokeIcon(
+            "Sliders",
+            "M21 4h-7",
+            "M10 4H3",
+            "M21 12h-9",
+            "M8 12H3",
+            "M21 20h-5",
+            "M12 20H3",
+            "M14 2v4",
+            "M8 10v4",
+            "M16 18v4"
+        )
+    }
+
+    val Star: ImageVector by lazy {
+        buildStrokeIcon(
+            "Star",
+            "M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"
+        )
+    }
+
+    val Shield: ImageVector by lazy {
+        buildStrokeIcon(
+            "Shield",
+            "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"
+        )
+    }
+
     val Octopus: ImageVector by lazy {
         val builder = ImageVector.Builder(
             name = "Octopus",

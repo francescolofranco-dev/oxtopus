@@ -40,15 +40,28 @@ struct SettingsView: View {
             SectionHeader(title: "General")
 
             CardListContainer {
-                preferenceRow(title: "Appearance", subtitle: prefs.themeMode.label, trailing: "Change") {
+                preferenceRow(
+                    icon: "circle.lefthalf.filled",
+                    colorTheme: .lilac,
+                    title: "Appearance",
+                    subtitle: prefs.themeMode.label,
+                    trailing: "Change"
+                ) {
                     showThemeDialog = true
                 }
                 Divider().overlay(c.line)
-                preferenceRow(title: "Default split", subtitle: prefs.defaultSplitType.defaultSummary, trailing: "Change") {
+                preferenceRow(
+                    icon: "chart.pie.fill",
+                    colorTheme: .mint,
+                    title: "Default split",
+                    subtitle: prefs.defaultSplitType.defaultSummary,
+                    trailing: "Change"
+                ) {
                     showDefaultSplitDialog = true
                 }
                 Divider().overlay(c.line)
                 HStack(spacing: 12) {
+                    settingsIconBadge(systemName: "arrow.triangle.branch", colorTheme: .sky)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Simplify trip debts (default)")
                             .font(.system(size: 14, weight: .bold))
@@ -75,6 +88,7 @@ struct SettingsView: View {
 
             CardListContainer {
                 HStack(spacing: 12) {
+                    settingsIconBadge(systemName: "bell.fill", colorTheme: .coral)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Push notifications")
                             .font(.system(size: 14, weight: .bold))
@@ -138,6 +152,7 @@ struct SettingsView: View {
                 Divider().overlay(c.line)
 
                 HStack(spacing: 12) {
+                    settingsIconBadge(systemName: "envelope.fill", colorTheme: .sky)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Email alerts")
                             .font(.system(size: 14, weight: .bold))
@@ -165,6 +180,8 @@ struct SettingsView: View {
                 if let onOpenProfile {
                     Divider().overlay(c.line)
                     preferenceRow(
+                        icon: "slider.horizontal.3",
+                        colorTheme: .mint,
                         title: "Customize notifications",
                         subtitle: "Choose which push and email alerts you receive",
                         trailing: "Profile",
@@ -177,6 +194,8 @@ struct SettingsView: View {
 
             CardListContainer {
                 preferenceRow(
+                    icon: "star.fill",
+                    colorTheme: .sand,
                     title: "Rate Oxtopus",
                     subtitle: hasReviewedApp
                         ? "Thanks for supporting Oxtopus"
@@ -186,13 +205,21 @@ struct SettingsView: View {
                 )
                 Divider().overlay(c.line)
                 preferenceRow(
+                    icon: "cup.and.saucer.fill",
+                    colorTheme: .coral,
                     title: "Buy me a coffee",
                     subtitle: "Support independent development with an optional tip",
                     trailing: "Tip",
                     action: onOpenTipJar
                 )
                 Divider().overlay(c.line)
-                preferenceRow(title: "Privacy policy", subtitle: "lofrancolabs.dev/privacy.html", trailing: "Open") {
+                preferenceRow(
+                    icon: "lock.shield.fill",
+                    colorTheme: .lilac,
+                    title: "Privacy policy",
+                    subtitle: "lofrancolabs.dev/privacy.html",
+                    trailing: "Open"
+                ) {
                     if let url = URL(string: "https://lofrancolabs.dev/privacy.html") {
                         openURL(url)
                     }
@@ -357,9 +384,29 @@ struct SettingsView: View {
         }
     }
 
-    private func preferenceRow(title: String, subtitle: String, trailing: String, action: @escaping () -> Void) -> some View {
+    private func settingsIconBadge(systemName: String, colorTheme: GroupThemeColor) -> some View {
+        let colors = c.tileColors(for: colorTheme)
+        return ZStack {
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .fill(colors.bg)
+            Image(systemName: systemName)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(colors.fg)
+        }
+        .frame(width: 36, height: 36)
+    }
+
+    private func preferenceRow(
+        icon: String,
+        colorTheme: GroupThemeColor,
+        title: String,
+        subtitle: String,
+        trailing: String,
+        action: @escaping () -> Void
+    ) -> some View {
         Button(action: action) {
-            HStack {
+            HStack(spacing: 12) {
+                settingsIconBadge(systemName: icon, colorTheme: colorTheme)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
                         .font(.system(size: 14, weight: .bold))
