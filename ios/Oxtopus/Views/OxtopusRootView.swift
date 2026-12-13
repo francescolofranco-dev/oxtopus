@@ -286,11 +286,7 @@ struct OxtopusRootView: View {
                 )) { box in
                     ShareTripLinkSheet(
                         payload: box.payload,
-                        onDismiss: { shareTripPayload = nil },
-                        onPreviewJoinFlow: { previewPayload in
-                            shareTripPayload = nil
-                            joinSheetRequest = JoinSheetRequest(payload: previewPayload, error: nil)
-                        }
+                        onDismiss: { shareTripPayload = nil }
                     )
                     .preferredColorScheme(preferredColorScheme)
                     .tint(colors.primary)

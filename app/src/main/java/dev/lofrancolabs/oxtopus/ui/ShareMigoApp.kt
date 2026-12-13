@@ -782,13 +782,7 @@ fun ShareMigoApp(
         shareTripPayload?.let { payload ->
             ShareGroupLinkDialog(
                 payload = payload,
-                onDismiss = { shareTripPayload = null },
-                onPreviewJoinFlow = { previewPayload ->
-                    shareTripPayload = null
-                    joinInitialPayload = previewPayload
-                    joinInitialError = null
-                    showJoinTripDialog = true
-                }
+                onDismiss = { shareTripPayload = null }
             )
         }
 

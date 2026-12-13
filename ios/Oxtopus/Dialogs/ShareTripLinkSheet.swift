@@ -6,7 +6,6 @@ struct ShareTripLinkSheet: View {
     @Environment(\.oxtopusColors) private var c
     let payload: SharedTripPayload
     let onDismiss: () -> Void
-    let onPreviewJoinFlow: (SharedTripPayload) -> Void
 
     @State private var copied = false
 
@@ -87,17 +86,6 @@ struct ShareTripLinkSheet: View {
                             copied = true
                         }
                     }
-
-                    Button {
-                        onPreviewJoinFlow(payload)
-                    } label: {
-                        Text("Preview friend join screen")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(c.primary)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 8)
-                    }
-                    .buttonStyle(.plain)
                 }
                 .padding(20)
             }
