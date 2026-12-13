@@ -111,7 +111,13 @@ actor TripSyncCoordinator {
             }
         }
 
-        if isNewTrip || (await backend.tripExists(shareToken: group.shareToken)) == false {
+        let shouldPushFull: Bool
+        if isNewTrip {
+            shouldPushFull = true
+        } else {
+            shouldPushFull = (await backend.tripExists(shareToken: group.shareToken)) == false
+        }
+        if shouldPushFull {
             await pushFullGroupInternal(uid: uid, groupId: groupId)
         } else {
             await pushTripMetadataInternal(uid: uid, group: group)
