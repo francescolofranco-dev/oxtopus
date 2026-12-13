@@ -114,44 +114,46 @@ class FirebaseBackendClient(context: Context) : CloudBackendClient {
         val db = firestore ?: return
         val tripRef = db.collection(COLLECTION_TRIPS).document(snapshot.trip.shareToken)
         try {
-            val existingSnap = try {
-                tripRef.get().await()
-            } catch (e: Exception) {
-                Log.w(TAG, "pushTripSnapshot: tripRef.get() failed for ${snapshot.trip.shareToken}, falling back to [actorUid]", e)
-                null
+            val tripMap = snapshot.trip.toMap().toMutableMap().apply {
+                put("memberUids", FieldValue.arrayUnion(actorUid))
             }
-            val mergedUids = if (existingSnap != null && existingSnap.exists()) {
-                val existing = (existingSnap.get("memberUids") as? List<*>)
-                    ?.mapNotNull { it as? String }
-                    .orEmpty()
-                (existing + actorUid).distinct()
-            } else {
-                listOf(actorUid)
-            }
-
-            val tripMap = snapshot.trip.copy(memberUids = mergedUids).toMap()
             tripRef.set(tripMap, SetOptions.merge()).await()
 
-            val writeOps = buildList<Pair<com.google.firebase.firestore.DocumentReference, Map<String, Any?>>> {
-                for (member in snapshot.members) {
-                    add(tripRef.collection(SUBCOLLECTION_MEMBERS).document(member.syncKey) to member.toMap())
-                }
-                for (expense in snapshot.expenses) {
-                    add(tripRef.collection(SUBCOLLECTION_EXPENSES).document(expense.syncKey) to expense.toMap())
-                }
-                for (log in snapshot.activityLogs) {
-                    add(tripRef.collection(SUBCOLLECTION_ACTIVITY).document(log.syncKey) to log.toMap())
-                }
+            val memberOps = snapshot.members.map { member ->
+                tripRef.collection(SUBCOLLECTION_MEMBERS).document(member.syncKey) to member.toMap()
             }
-            for (chunk in writeOps.chunked(400)) {
-                val batch = db.batch()
-                for ((docRef, dataMap) in chunk) {
-                    batch.set(docRef, dataMap, SetOptions.merge())
+            commitBatchedWrites(db, memberOps)
+
+            val expenseOps = snapshot.expenses.map { expense ->
+                tripRef.collection(SUBCOLLECTION_EXPENSES).document(expense.syncKey) to expense.toMap()
+            }
+            commitBatchedWrites(db, expenseOps)
+
+            if (snapshot.activityLogs.isNotEmpty()) {
+                try {
+                    val activityOps = snapshot.activityLogs.map { log ->
+                        tripRef.collection(SUBCOLLECTION_ACTIVITY).document(log.syncKey) to log.toMap()
+                    }
+                    commitBatchedWrites(db, activityOps)
+                } catch (e: Exception) {
+                    Log.w(TAG, "pushTripSnapshot activityLogs failed for ${snapshot.trip.shareToken}", e)
                 }
-                batch.commit().await()
             }
         } catch (e: Exception) {
             Log.w(TAG, "pushTripSnapshot failed for ${snapshot.trip.shareToken}", e)
+        }
+    }
+
+    private suspend fun commitBatchedWrites(
+        db: FirebaseFirestore,
+        ops: List<Pair<com.google.firebase.firestore.DocumentReference, Map<String, Any?>>>
+    ) {
+        for (chunk in ops.chunked(400)) {
+            val batch = db.batch()
+            for ((docRef, dataMap) in chunk) {
+                batch.set(docRef, dataMap, SetOptions.merge())
+            }
+            batch.commit().await()
         }
     }
 
@@ -159,21 +161,10 @@ class FirebaseBackendClient(context: Context) : CloudBackendClient {
         val db = firestore ?: return
         val tripRef = db.collection(COLLECTION_TRIPS).document(trip.shareToken)
         try {
-            val existingSnap = try {
-                tripRef.get().await()
-            } catch (e: Exception) {
-                Log.w(TAG, "pushTripMetadata: tripRef.get() failed for ${trip.shareToken}, falling back to [actorUid]", e)
-                null
+            val tripMap = trip.toMap().toMutableMap().apply {
+                put("memberUids", FieldValue.arrayUnion(actorUid))
             }
-            val mergedUids = if (existingSnap != null && existingSnap.exists()) {
-                val existing = (existingSnap.get("memberUids") as? List<*>)
-                    ?.mapNotNull { it as? String }
-                    .orEmpty()
-                (existing + actorUid).distinct()
-            } else {
-                listOf(actorUid)
-            }
-            tripRef.set(trip.copy(memberUids = mergedUids).toMap(), SetOptions.merge()).await()
+            tripRef.set(tripMap, SetOptions.merge()).await()
         } catch (e: Exception) {
             Log.w(TAG, "pushTripMetadata failed for ${trip.shareToken}", e)
         }
@@ -354,31 +345,40 @@ class FirebaseBackendClient(context: Context) : CloudBackendClient {
             var latestTrip: CloudTripDoc? = null
             var latestMembers: List<CloudMemberDoc>? = null
             var latestExpenses: List<CloudExpenseDoc>? = null
-            var latestActivityLogs: List<CloudActivityLogDoc>? = null
+            var latestActivityLogs: List<CloudActivityLogDoc> = emptyList()
 
             fun tryEmit() {
                 val trip = latestTrip ?: return
                 val members = latestMembers ?: return
                 val expenses = latestExpenses ?: return
-                val activityLogs = latestActivityLogs ?: return
                 trySend(
                     CloudTripSnapshot(
                         trip = trip,
                         members = members,
                         expenses = expenses,
-                        activityLogs = activityLogs
+                        activityLogs = latestActivityLogs
                     )
                 )
             }
 
-            val tripReg = tripRef.addSnapshotListener { snap, _ ->
+            val tripReg = tripRef.addSnapshotListener { snap, error ->
+                if (error != null) {
+                    Log.w(TAG, "observeTrip(trip) failed for $shareToken", error)
+                    close()
+                    return@addSnapshotListener
+                }
                 if (snap != null && snap.exists()) {
                     latestTrip = snap.toCloudTripDoc(shareToken)
                     tryEmit()
                 }
             }
 
-            val membersReg = tripRef.collection(SUBCOLLECTION_MEMBERS).addSnapshotListener { snap, _ ->
+            val membersReg = tripRef.collection(SUBCOLLECTION_MEMBERS).addSnapshotListener { snap, error ->
+                if (error != null) {
+                    Log.w(TAG, "observeTrip(members) failed for $shareToken", error)
+                    close()
+                    return@addSnapshotListener
+                }
                 if (snap != null) {
                     latestMembers = snap.documents.mapNotNull { doc ->
                         doc.data?.let { CloudMemberDoc.fromMap(it, doc.id) }
@@ -387,7 +387,12 @@ class FirebaseBackendClient(context: Context) : CloudBackendClient {
                 }
             }
 
-            val expensesReg = tripRef.collection(SUBCOLLECTION_EXPENSES).addSnapshotListener { snap, _ ->
+            val expensesReg = tripRef.collection(SUBCOLLECTION_EXPENSES).addSnapshotListener { snap, error ->
+                if (error != null) {
+                    Log.w(TAG, "observeTrip(expenses) failed for $shareToken", error)
+                    close()
+                    return@addSnapshotListener
+                }
                 if (snap != null) {
                     latestExpenses = snap.documents.mapNotNull { doc ->
                         doc.data?.let { CloudExpenseDoc.fromMap(it, doc.id) }
@@ -396,7 +401,11 @@ class FirebaseBackendClient(context: Context) : CloudBackendClient {
                 }
             }
 
-            val activityReg = tripRef.collection(SUBCOLLECTION_ACTIVITY).addSnapshotListener { snap, _ ->
+            val activityReg = tripRef.collection(SUBCOLLECTION_ACTIVITY).addSnapshotListener { snap, error ->
+                if (error != null) {
+                    Log.w(TAG, "observeTrip(activity) failed for $shareToken", error)
+                    return@addSnapshotListener
+                }
                 if (snap != null) {
                     latestActivityLogs = snap.documents.mapNotNull { doc ->
                         doc.data?.let { CloudActivityLogDoc.fromMap(it, doc.id) }

@@ -8,7 +8,7 @@ actor TripSyncCoordinator {
     private let onConnectionChanged: @Sendable (Bool) async -> Void
 
     private var cachedUid: String?
-    private var observerTasks: [String: Task<Void, Never>] = [:]
+    private var observerTasks: [String: (id: UUID, task: Task<Void, Never>)] = [:]
 
     init(
         store: OxtopusLocalStore,
@@ -485,18 +485,39 @@ actor TripSyncCoordinator {
 
     private func ensureObservingTrip(shareToken: String) {
         guard observerTasks[shareToken] == nil else { return }
+        let taskId = UUID()
         let task = Task { [weak self] in
             guard let self else { return }
-            let stream = backend.observeTrip(shareToken: shareToken)
-            for await snapshot in stream {
-                await self.applyRemoteSnapshotAndDownloadPhotos(snapshot)
+            let backoffSeconds: [UInt64] = [2, 5, 10]
+            var failedAttempts = 0
+            while !Task.isCancelled,
+                  self.backend.isAvailable,
+                  await self.store.getGroupRecord(shareToken: shareToken) != nil {
+                let stream = self.backend.observeTrip(shareToken: shareToken)
+                for await snapshot in stream {
+                    failedAttempts = 0
+                    await self.applyRemoteSnapshotAndDownloadPhotos(snapshot)
+                }
+                if Task.isCancelled || failedAttempts >= backoffSeconds.count {
+                    break
+                }
+                let delaySeconds = backoffSeconds[failedAttempts]
+                failedAttempts += 1
+                try? await Task.sleep(for: .seconds(delaySeconds))
             }
+            await self.clearObserverTask(shareToken: shareToken, id: taskId)
         }
-        observerTasks[shareToken] = task
+        observerTasks[shareToken] = (id: taskId, task: task)
+    }
+
+    private func clearObserverTask(shareToken: String, id: UUID) {
+        if observerTasks[shareToken]?.id == id {
+            observerTasks.removeValue(forKey: shareToken)
+        }
     }
 
     private func stopObservingTrip(shareToken: String) {
-        observerTasks.removeValue(forKey: shareToken)?.cancel()
+        observerTasks.removeValue(forKey: shareToken)?.task.cancel()
     }
 
     private func applyRemoteSnapshotAndDownloadPhotos(_ snapshot: CloudTripSnapshot) async {

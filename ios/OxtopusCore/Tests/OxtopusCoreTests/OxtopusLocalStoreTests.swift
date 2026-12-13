@@ -462,4 +462,70 @@ final class OxtopusLocalStoreTests: XCTestCase {
         XCTAssertTrue(decodedSnapshot.activityLogs.isEmpty)
         XCTAssertEqual(decodedSnapshot.nextActivityLogId, 1)
     }
+
+    func testApplyRemoteSnapshotWithEmptyMembersPreservesExistingLocalMembers() async {
+        let store = OxtopusLocalStore(storageURL: nil)
+        await store.ensureSeeded()
+        await store.updatePreferences(UserPreferences(userName: "Francesco"))
+
+        let payload = SharedTripPayload(
+            shareToken: "tripEmptyMembers1",
+            groupName: "Valencia",
+            iconKey: "PLANE",
+            colorKey: "MINT",
+            currencyCode: "EUR",
+            sharedByName: "Daniel",
+            members: [
+                SharedMemberPayload(syncKey: "m-daniel", name: "Daniel", avatarColorKey: "MINT")
+            ],
+            expenses: []
+        )
+        let groupId = await store.importOrMergeSharedTrip(
+            payload: payload,
+            claimedMemberSyncKey: nil,
+            newMemberName: "Francesco",
+            newMemberColor: .mint
+        )
+
+        var membersBefore = await store.getMembersForGroup(groupId: groupId)
+        XCTAssertEqual(Set(membersBefore.map(\.name)), Set(["Daniel", "Francesco"]))
+
+        let group = await store.getGroupRecord(id: groupId)!
+        // Remote snapshot with empty members must preserve existing local members
+        let emptyMembersSnapshot = CloudTripSnapshot(
+            trip: CloudTripDoc(
+                shareToken: group.shareToken,
+                name: group.name,
+                iconKey: group.iconKey,
+                colorKey: group.colorKey,
+                currencyCode: group.currencyCode,
+                simplifyDebts: group.simplifyDebts,
+                isManuallySettled: group.isManuallySettled,
+                createdAtEpochMs: group.createdAtEpochMs,
+                updatedAtEpochMs: group.updatedAtEpochMs + 1000,
+                memberUids: ["uid-daniel", "uid-francesco"]
+            ),
+            members: [],
+            expenses: [],
+            activityLogs: []
+        )
+        _ = await store.applyRemoteSnapshot(emptyMembersSnapshot, currentUid: "uid-francesco", cachedFileExists: { _ in nil })
+
+        membersBefore = await store.getMembersForGroup(groupId: groupId)
+        XCTAssertEqual(Set(membersBefore.map(\.name)), Set(["Daniel", "Francesco"]))
+
+        // Non-empty remote members remains authoritative (syncs additions/removals)
+        let authoritativeSnapshot = CloudTripSnapshot(
+            trip: emptyMembersSnapshot.trip,
+            members: [
+                CloudMemberDoc(syncKey: "m-daniel", name: "Daniel", avatarColorKey: "MINT", claimedByUid: "uid-daniel"),
+                CloudMemberDoc(syncKey: "m-elena", name: "Elena", avatarColorKey: "SAND", claimedByUid: "uid-elena")
+            ],
+            expenses: [],
+            activityLogs: []
+        )
+        _ = await store.applyRemoteSnapshot(authoritativeSnapshot, currentUid: "uid-francesco", cachedFileExists: { _ in nil })
+        let membersAfter = await store.getMembersForGroup(groupId: groupId)
+        XCTAssertEqual(Set(membersAfter.map(\.name)), Set(["Daniel", "Elena", "Francesco"]))
+    }
 }

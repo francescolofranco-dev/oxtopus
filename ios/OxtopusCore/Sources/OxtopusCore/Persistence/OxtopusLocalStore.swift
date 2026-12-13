@@ -1151,10 +1151,16 @@ public actor OxtopusLocalStore {
         }
         let resolvedIdentityId = claimedMemberId ?? existingGroup?.identityMemberId ?? currentUser?.id
 
-        var allMemberIds = Array(memberIdsBySyncKey.values)
+        var allMemberIds: [Int64] = []
+        if remote.members.isEmpty, let existingGroup {
+            allMemberIds.append(contentsOf: existingGroup.memberIds)
+        }
+        allMemberIds.append(contentsOf: memberIdsBySyncKey.values)
         if let resolvedIdentityId, !allMemberIds.contains(resolvedIdentityId) {
             allMemberIds.append(resolvedIdentityId)
         }
+        var seenMemberIds = Set<Int64>()
+        allMemberIds = allMemberIds.filter { seenMemberIds.insert($0).inserted }
 
         let trimmedRemoteName = remote.trip.name.trimmingCharacters(in: .whitespacesAndNewlines)
         let resolvedName = trimmedRemoteName.isEmpty ? "Shared trip" : trimmedRemoteName

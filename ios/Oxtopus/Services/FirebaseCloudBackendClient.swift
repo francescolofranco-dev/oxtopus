@@ -112,61 +112,29 @@ final class FirebaseCloudBackendClient: CloudBackendClient, @unchecked Sendable 
         let db = Firestore.firestore()
         let tripRef = db.collection(Self.collectionTrips).document(snapshot.trip.shareToken)
         do {
-            let existingSnap: DocumentSnapshot?
-            do {
-                existingSnap = try await tripRef.getDocument()
-            } catch {
-                Self.logger.warning("pushTripSnapshot getDocument failed for \(snapshot.trip.shareToken, privacy: .public): \(error.localizedDescription, privacy: .public)")
-                existingSnap = nil
+            var tripDict = snapshot.trip.toDictionary()
+            tripDict["memberUids"] = FieldValue.arrayUnion([actorUid])
+            try await tripRef.setData(tripDict, merge: true)
+
+            let memberOps: [(DocumentReference, [String: Any])] = snapshot.members.map { member in
+                (tripRef.collection(Self.subcollectionMembers).document(member.syncKey), member.toDictionary())
             }
-            var mergedUids: [String]
-            if let existingSnap, existingSnap.exists, let existing = existingSnap.data()?["memberUids"] as? [String] {
-                mergedUids = existing
-                if !mergedUids.contains(actorUid) {
-                    mergedUids.append(actorUid)
+            try await commitBatchedWrites(db: db, ops: memberOps)
+
+            let expenseOps: [(DocumentReference, [String: Any])] = snapshot.expenses.map { expense in
+                (tripRef.collection(Self.subcollectionExpenses).document(expense.syncKey), expense.toDictionary())
+            }
+            try await commitBatchedWrites(db: db, ops: expenseOps)
+
+            if !snapshot.activityLogs.isEmpty {
+                do {
+                    let activityOps: [(DocumentReference, [String: Any])] = snapshot.activityLogs.map { log in
+                        (tripRef.collection(Self.subcollectionActivity).document(log.syncKey), log.toDictionary())
+                    }
+                    try await commitBatchedWrites(db: db, ops: activityOps)
+                } catch {
+                    Self.logger.warning("pushTripSnapshot activityLogs failed for \(snapshot.trip.shareToken, privacy: .public): \(error.localizedDescription, privacy: .public)")
                 }
-            } else {
-                mergedUids = [actorUid]
-            }
-
-            let updatedTrip = CloudTripDoc(
-                shareToken: snapshot.trip.shareToken,
-                name: snapshot.trip.name,
-                iconKey: snapshot.trip.iconKey,
-                colorKey: snapshot.trip.colorKey,
-                currencyCode: snapshot.trip.currencyCode,
-                simplifyDebts: snapshot.trip.simplifyDebts,
-                isManuallySettled: snapshot.trip.isManuallySettled,
-                coverPhotoStoragePath: snapshot.trip.coverPhotoStoragePath,
-                createdAtEpochMs: snapshot.trip.createdAtEpochMs,
-                updatedAtEpochMs: snapshot.trip.updatedAtEpochMs,
-                memberUids: mergedUids,
-                lastActorUid: snapshot.trip.lastActorUid,
-                lastActorName: snapshot.trip.lastActorName
-            )
-
-            try await tripRef.setData(updatedTrip.toDictionary(), merge: true)
-
-            var writeOps: [(DocumentReference, [String: Any])] = []
-            for member in snapshot.members {
-                writeOps.append((tripRef.collection(Self.subcollectionMembers).document(member.syncKey), member.toDictionary()))
-            }
-            for expense in snapshot.expenses {
-                writeOps.append((tripRef.collection(Self.subcollectionExpenses).document(expense.syncKey), expense.toDictionary()))
-            }
-            for log in snapshot.activityLogs {
-                writeOps.append((tripRef.collection(Self.subcollectionActivity).document(log.syncKey), log.toDictionary()))
-            }
-            var offset = 0
-            while offset < writeOps.count {
-                let end = min(offset + 400, writeOps.count)
-                let batch = db.batch()
-                for i in offset..<end {
-                    let (ref, data) = writeOps[i]
-                    batch.setData(data, forDocument: ref, merge: true)
-                }
-                try await batch.commit()
-                offset = end
             }
         } catch {
             Self.logger.warning("pushTripSnapshot failed for \(snapshot.trip.shareToken, privacy: .public): \(error.localizedDescription, privacy: .public)")
@@ -174,43 +142,30 @@ final class FirebaseCloudBackendClient: CloudBackendClient, @unchecked Sendable 
         #endif
     }
 
+    #if canImport(FirebaseFirestore)
+    private func commitBatchedWrites(db: Firestore, ops: [(DocumentReference, [String: Any])]) async throws {
+        var offset = 0
+        while offset < ops.count {
+            let end = min(offset + 400, ops.count)
+            let batch = db.batch()
+            for i in offset..<end {
+                let (ref, data) = ops[i]
+                batch.setData(data, forDocument: ref, merge: true)
+            }
+            try await batch.commit()
+            offset = end
+        }
+    }
+    #endif
+
     func pushTripMetadata(_ trip: CloudTripDoc, actorUid: String) async {
         #if canImport(FirebaseFirestore)
         guard isAvailable else { return }
         let tripRef = Firestore.firestore().collection(Self.collectionTrips).document(trip.shareToken)
         do {
-            let existingSnap: DocumentSnapshot?
-            do {
-                existingSnap = try await tripRef.getDocument()
-            } catch {
-                Self.logger.warning("pushTripMetadata getDocument failed for \(trip.shareToken, privacy: .public): \(error.localizedDescription, privacy: .public)")
-                existingSnap = nil
-            }
-            var mergedUids: [String]
-            if let existingSnap, existingSnap.exists, let existing = existingSnap.data()?["memberUids"] as? [String] {
-                mergedUids = existing
-                if !mergedUids.contains(actorUid) {
-                    mergedUids.append(actorUid)
-                }
-            } else {
-                mergedUids = [actorUid]
-            }
-            let updatedTrip = CloudTripDoc(
-                shareToken: trip.shareToken,
-                name: trip.name,
-                iconKey: trip.iconKey,
-                colorKey: trip.colorKey,
-                currencyCode: trip.currencyCode,
-                simplifyDebts: trip.simplifyDebts,
-                isManuallySettled: trip.isManuallySettled,
-                coverPhotoStoragePath: trip.coverPhotoStoragePath,
-                createdAtEpochMs: trip.createdAtEpochMs,
-                updatedAtEpochMs: trip.updatedAtEpochMs,
-                memberUids: mergedUids,
-                lastActorUid: trip.lastActorUid,
-                lastActorName: trip.lastActorName
-            )
-            try await tripRef.setData(updatedTrip.toDictionary(), merge: true)
+            var tripDict = trip.toDictionary()
+            tripDict["memberUids"] = FieldValue.arrayUnion([actorUid])
+            try await tripRef.setData(tripDict, merge: true)
         } catch {
             Self.logger.warning("pushTripMetadata failed for \(trip.shareToken, privacy: .public): \(error.localizedDescription, privacy: .public)")
         }
@@ -445,15 +400,14 @@ final class FirebaseCloudBackendClient: CloudBackendClient, @unchecked Sendable 
             var latestTrip: CloudTripDoc?
             var latestMembers: [CloudMemberDoc]?
             var latestExpenses: [CloudExpenseDoc]?
-            var latestActivityLogs: [CloudActivityLogDoc]?
+            var latestActivityLogs: [CloudActivityLogDoc] = []
 
             func tryYield() {
                 lock.lock()
                 defer { lock.unlock() }
                 guard let trip = latestTrip,
                       let members = latestMembers,
-                      let expenses = latestExpenses,
-                      let activityLogs = latestActivityLogs else {
+                      let expenses = latestExpenses else {
                     return
                 }
                 continuation.yield(
@@ -461,12 +415,17 @@ final class FirebaseCloudBackendClient: CloudBackendClient, @unchecked Sendable 
                         trip: trip,
                         members: members,
                         expenses: expenses,
-                        activityLogs: activityLogs
+                        activityLogs: latestActivityLogs
                     )
                 )
             }
 
-            let tripReg = tripRef.addSnapshotListener { snap, _ in
+            let tripReg = tripRef.addSnapshotListener { snap, error in
+                if let error {
+                    Self.logger.warning("observeTrip(trip) failed for \(shareToken, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                    continuation.finish()
+                    return
+                }
                 if let snap, snap.exists, let data = snap.data(),
                    let doc = CloudTripDoc.fromDictionary(data, fallbackShareToken: shareToken) {
                     lock.lock()
@@ -476,7 +435,12 @@ final class FirebaseCloudBackendClient: CloudBackendClient, @unchecked Sendable 
                 }
             }
 
-            let membersReg = tripRef.collection(Self.subcollectionMembers).addSnapshotListener { snap, _ in
+            let membersReg = tripRef.collection(Self.subcollectionMembers).addSnapshotListener { snap, error in
+                if let error {
+                    Self.logger.warning("observeTrip(members) failed for \(shareToken, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                    continuation.finish()
+                    return
+                }
                 if let snap {
                     let list = snap.documents.compactMap { doc in
                         CloudMemberDoc.fromDictionary(doc.data(), fallbackSyncKey: doc.documentID)
@@ -488,7 +452,12 @@ final class FirebaseCloudBackendClient: CloudBackendClient, @unchecked Sendable 
                 }
             }
 
-            let expensesReg = tripRef.collection(Self.subcollectionExpenses).addSnapshotListener { snap, _ in
+            let expensesReg = tripRef.collection(Self.subcollectionExpenses).addSnapshotListener { snap, error in
+                if let error {
+                    Self.logger.warning("observeTrip(expenses) failed for \(shareToken, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                    continuation.finish()
+                    return
+                }
                 if let snap {
                     let list = snap.documents.compactMap { doc in
                         CloudExpenseDoc.fromDictionary(doc.data(), fallbackSyncKey: doc.documentID)
@@ -500,7 +469,11 @@ final class FirebaseCloudBackendClient: CloudBackendClient, @unchecked Sendable 
                 }
             }
 
-            let activityReg = tripRef.collection(Self.subcollectionActivity).addSnapshotListener { snap, _ in
+            let activityReg = tripRef.collection(Self.subcollectionActivity).addSnapshotListener { snap, error in
+                if let error {
+                    Self.logger.warning("observeTrip(activity) failed for \(shareToken, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                    return
+                }
                 if let snap {
                     let list = snap.documents.compactMap { doc in
                         CloudActivityLogDoc.fromDictionary(doc.data(), fallbackSyncKey: doc.documentID)

@@ -18,12 +18,15 @@ import dev.lofrancolabs.oxtopus.model.TripActivityEventType
 import dev.lofrancolabs.oxtopus.model.UserPreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
 class TripSyncCoordinator(
@@ -521,11 +524,31 @@ class TripSyncCoordinator(
 
     private suspend fun ensureObservingTrip(shareToken: String) = listenerMutex.withLock {
         if (listenerJobs.containsKey(shareToken)) return@withLock
+        var selfJob: Job? = null
         val job = scope.launch {
-            backend.observeTrip(shareToken).collect { snapshot ->
-                applyRemoteSnapshot(snapshot)
+            try {
+                val backoffMs = listOf(2_000L, 5_000L, 10_000L)
+                var failedAttempts = 0
+                while (backend.isAvailable && dao.getGroupByShareToken(shareToken) != null) {
+                    backend.observeTrip(shareToken).collect { snapshot ->
+                        failedAttempts = 0
+                        applyRemoteSnapshot(snapshot)
+                    }
+                    if (failedAttempts >= backoffMs.size) break
+                    delay(backoffMs[failedAttempts])
+                    failedAttempts++
+                }
+            } finally {
+                withContext(NonCancellable) {
+                    listenerMutex.withLock {
+                        if (listenerJobs[shareToken] === selfJob) {
+                            listenerJobs.remove(shareToken)
+                        }
+                    }
+                }
             }
         }
+        selfJob = job
         listenerJobs[shareToken] = job
     }
 
@@ -593,7 +616,13 @@ class TripSyncCoordinator(
                 ?: existingGroup?.identityMemberId
                 ?: currentUser?.id
 
+            val existingGroupMemberIds = if (snapshot.members.isEmpty() && existingGroup != null) {
+                dao.getMemberIdsForGroup(existingGroup.id)
+            } else {
+                emptyList()
+            }
             val allMemberIds = buildList {
+                addAll(existingGroupMemberIds)
                 addAll(memberIdsBySyncKey.values)
                 if (resolvedIdentityId != null) add(resolvedIdentityId)
             }.distinct()
