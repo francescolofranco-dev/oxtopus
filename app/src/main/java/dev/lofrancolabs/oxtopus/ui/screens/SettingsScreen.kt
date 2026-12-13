@@ -341,11 +341,7 @@ fun SettingsScreen(
 
         Spacer(modifier = Modifier.height(20.dp))
         Text(
-            text = if (uiState.isCloudSyncConnected) {
-                "Oxtopus v${BuildConfig.VERSION_NAME} · Cloud sync active"
-            } else {
-                "Oxtopus v${BuildConfig.VERSION_NAME} · Offline-first · Connect Firebase for live sync"
-            },
+            text = "Oxtopus v${BuildConfig.VERSION_NAME}",
             style = MaterialTheme.typography.labelSmall,
             color = c.muted,
             modifier = Modifier.align(Alignment.CenterHorizontally)

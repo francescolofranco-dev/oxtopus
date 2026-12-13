@@ -226,9 +226,7 @@ struct SettingsView: View {
                 }
             }
 
-            Text(uiState.isCloudSyncConnected
-                ? "Oxtopus v\(appVersion) · Cloud sync active"
-                : "Oxtopus v\(appVersion) · Offline-first · Connect Firebase for live sync")
+            Text("Oxtopus v\(appVersion)")
                 .font(.system(size: 11))
                 .foregroundStyle(c.muted)
                 .frame(maxWidth: .infinity, alignment: .center)
