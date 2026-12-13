@@ -128,6 +128,7 @@ fun TripDetailScreen(
     onAddExpense: () -> Unit,
     onShareTrip: () -> Unit,
     onOpenTripSettings: () -> Unit,
+    onOpenActivityLog: () -> Unit = {},
     onSettleMyPart: () -> Unit,
     onSettleWholeTrip: () -> Unit,
     onReopenTrip: () -> Unit,
@@ -478,7 +479,7 @@ fun TripDetailScreen(
             }
         }
 
-        // Horizontal scrollable pill action bar (Invite friends, Totals, People)
+        // Horizontal scrollable pill action bar (Invite friends, Activity, Totals, People)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -491,6 +492,11 @@ fun TripDetailScreen(
                 label = "Invite friends",
                 filled = false,
                 onClick = onShareTrip
+            )
+            ActionPillChip(
+                label = "Activity",
+                filled = false,
+                onClick = onOpenActivityLog
             )
             ActionPillChip(
                 label = "Totals",

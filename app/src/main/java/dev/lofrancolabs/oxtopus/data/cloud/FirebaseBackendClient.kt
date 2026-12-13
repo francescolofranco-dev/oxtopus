@@ -132,15 +132,21 @@ class FirebaseBackendClient(context: Context) : CloudBackendClient {
             val tripMap = snapshot.trip.copy(memberUids = mergedUids).toMap()
             tripRef.set(tripMap, SetOptions.merge()).await()
 
-            if (snapshot.members.isNotEmpty() || snapshot.expenses.isNotEmpty()) {
-                val batch = db.batch()
+            val writeOps = buildList<Pair<com.google.firebase.firestore.DocumentReference, Map<String, Any?>>> {
                 for (member in snapshot.members) {
-                    val memberRef = tripRef.collection(SUBCOLLECTION_MEMBERS).document(member.syncKey)
-                    batch.set(memberRef, member.toMap(), SetOptions.merge())
+                    add(tripRef.collection(SUBCOLLECTION_MEMBERS).document(member.syncKey) to member.toMap())
                 }
                 for (expense in snapshot.expenses) {
-                    val expRef = tripRef.collection(SUBCOLLECTION_EXPENSES).document(expense.syncKey)
-                    batch.set(expRef, expense.toMap(), SetOptions.merge())
+                    add(tripRef.collection(SUBCOLLECTION_EXPENSES).document(expense.syncKey) to expense.toMap())
+                }
+                for (log in snapshot.activityLogs) {
+                    add(tripRef.collection(SUBCOLLECTION_ACTIVITY).document(log.syncKey) to log.toMap())
+                }
+            }
+            for (chunk in writeOps.chunked(400)) {
+                val batch = db.batch()
+                for ((docRef, dataMap) in chunk) {
+                    batch.set(docRef, dataMap, SetOptions.merge())
                 }
                 batch.commit().await()
             }
@@ -215,6 +221,20 @@ class FirebaseBackendClient(context: Context) : CloudBackendClient {
         }
     }
 
+    override suspend fun pushActivityLog(shareToken: String, log: CloudActivityLogDoc) {
+        val db = firestore ?: return
+        try {
+            db.collection(COLLECTION_TRIPS)
+                .document(shareToken)
+                .collection(SUBCOLLECTION_ACTIVITY)
+                .document(log.syncKey)
+                .set(log.toMap(), SetOptions.merge())
+                .await()
+        } catch (e: Exception) {
+            Log.w(TAG, "pushActivityLog failed for $shareToken/${log.syncKey}", e)
+        }
+    }
+
     override suspend fun softDeleteExpense(
         shareToken: String,
         expense: CloudExpenseDoc,
@@ -268,7 +288,15 @@ class FirebaseBackendClient(context: Context) : CloudBackendClient {
             val expensesList = (root["expenses"] as? List<*>)
                 ?.mapNotNull { (it as? Map<*, *>)?.let { e -> CloudExpenseDoc.fromMap(e) } }
                 .orEmpty()
-            CloudTripSnapshot(trip = tripDoc, members = membersList, expenses = expensesList)
+            val activityLogsList = (root["activityLogs"] as? List<*>)
+                ?.mapNotNull { (it as? Map<*, *>)?.let { a -> CloudActivityLogDoc.fromMap(a) } }
+                .orEmpty()
+            CloudTripSnapshot(
+                trip = tripDoc,
+                members = membersList,
+                expenses = expensesList,
+                activityLogs = activityLogsList
+            )
         } catch (e: Exception) {
             Log.w(TAG, "joinTrip failed for $shareToken", e)
             null
@@ -326,12 +354,21 @@ class FirebaseBackendClient(context: Context) : CloudBackendClient {
             var latestTrip: CloudTripDoc? = null
             var latestMembers: List<CloudMemberDoc>? = null
             var latestExpenses: List<CloudExpenseDoc>? = null
+            var latestActivityLogs: List<CloudActivityLogDoc>? = null
 
             fun tryEmit() {
                 val trip = latestTrip ?: return
                 val members = latestMembers ?: return
                 val expenses = latestExpenses ?: return
-                trySend(CloudTripSnapshot(trip = trip, members = members, expenses = expenses))
+                val activityLogs = latestActivityLogs ?: return
+                trySend(
+                    CloudTripSnapshot(
+                        trip = trip,
+                        members = members,
+                        expenses = expenses,
+                        activityLogs = activityLogs
+                    )
+                )
             }
 
             val tripReg = tripRef.addSnapshotListener { snap, _ ->
@@ -359,10 +396,20 @@ class FirebaseBackendClient(context: Context) : CloudBackendClient {
                 }
             }
 
+            val activityReg = tripRef.collection(SUBCOLLECTION_ACTIVITY).addSnapshotListener { snap, _ ->
+                if (snap != null) {
+                    latestActivityLogs = snap.documents.mapNotNull { doc ->
+                        doc.data?.let { CloudActivityLogDoc.fromMap(it, doc.id) }
+                    }
+                    tryEmit()
+                }
+            }
+
             awaitClose {
                 tripReg.remove()
                 membersReg.remove()
                 expensesReg.remove()
+                activityReg.remove()
             }
         }
     }
@@ -379,5 +426,6 @@ class FirebaseBackendClient(context: Context) : CloudBackendClient {
         private const val COLLECTION_TRIPS = "trips"
         private const val SUBCOLLECTION_MEMBERS = "members"
         private const val SUBCOLLECTION_EXPENSES = "expenses"
+        private const val SUBCOLLECTION_ACTIVITY = "activity"
     }
 }

@@ -5,6 +5,8 @@ import OxtopusCore
 enum ScreenshotScreen: String {
     case home
     case tripDetail = "trip_detail"
+    case activityLog = "activity_log"
+    case activityLogDark = "activity_log_dark"
     case addExpense = "add_expense"
     case settleUp = "settle_up"
     case shareLink = "share_link"
@@ -245,11 +247,117 @@ struct ScreenshotDemoConfig {
             )
         ]
 
+        let activityLogs: [TripActivityLogRecord] = [
+            TripActivityLogRecord(
+                id: 1,
+                groupId: 1,
+                syncKey: "act_1",
+                eventType: TripActivityEventType.expenseUpdated.wireKey,
+                actorMemberSyncKey: "m_francesco",
+                actorName: "Francesco",
+                title: "Cliffside Dinner in Positano",
+                detail: "€152.00 → €168.00 · Updated notes",
+                amountCents: 16800,
+                currencyCode: "EUR",
+                relatedExpenseSyncKey: "exp_1",
+                createdAtEpochMs: nowMs - 1 * hourMs
+            ),
+            TripActivityLogRecord(
+                id: 2,
+                groupId: 1,
+                syncKey: "act_2",
+                eventType: TripActivityEventType.expenseAdded.wireKey,
+                actorMemberSyncKey: "m_francesco",
+                actorName: "Francesco",
+                title: "Cliffside Dinner in Positano",
+                detail: "Split equally",
+                amountCents: 15200,
+                currencyCode: "EUR",
+                relatedExpenseSyncKey: "exp_1",
+                createdAtEpochMs: nowMs - 2 * hourMs
+            ),
+            TripActivityLogRecord(
+                id: 3,
+                groupId: 1,
+                syncKey: "act_3",
+                eventType: TripActivityEventType.expenseDeleted.wireKey,
+                actorMemberSyncKey: "m_elena",
+                actorName: "Elena",
+                title: "Duplicate Ferry Ticket",
+                detail: "Was paid by Elena",
+                amountCents: 2300,
+                currencyCode: "EUR",
+                relatedExpenseSyncKey: "exp_deleted_1",
+                createdAtEpochMs: nowMs - 4 * hourMs
+            ),
+            TripActivityLogRecord(
+                id: 4,
+                groupId: 1,
+                syncKey: "act_4",
+                eventType: TripActivityEventType.expenseAdded.wireKey,
+                actorMemberSyncKey: "m_francesco",
+                actorName: "Francesco",
+                title: "Villa Terrace Stay (3 nights)",
+                detail: "Split equally",
+                amountCents: 64000,
+                currencyCode: "EUR",
+                relatedExpenseSyncKey: "exp_2",
+                createdAtEpochMs: nowMs - 1 * dayMs
+            ),
+            TripActivityLogRecord(
+                id: 5,
+                groupId: 1,
+                syncKey: "act_5",
+                eventType: TripActivityEventType.settlementRecorded.wireKey,
+                actorMemberSyncKey: "m_marco",
+                actorName: "Marco",
+                title: "Settled up",
+                detail: "Marco → Francesco",
+                amountCents: 4500,
+                currencyCode: "EUR",
+                relatedExpenseSyncKey: nil,
+                createdAtEpochMs: nowMs - 1 * dayMs - 3 * hourMs
+            ),
+            TripActivityLogRecord(
+                id: 6,
+                groupId: 1,
+                syncKey: "act_6",
+                eventType: TripActivityEventType.memberJoined.wireKey,
+                actorMemberSyncKey: "m_sofia",
+                actorName: "Sofia",
+                title: "Sofia",
+                detail: "Joined via invite link",
+                createdAtEpochMs: nowMs - 4 * dayMs - 2 * hourMs
+            ),
+            TripActivityLogRecord(
+                id: 7,
+                groupId: 1,
+                syncKey: "act_7",
+                eventType: TripActivityEventType.tripUpdated.wireKey,
+                actorMemberSyncKey: "m_francesco",
+                actorName: "Francesco",
+                title: "Amalfi Coast 2026",
+                detail: "Renamed from \"Amalfi\" to \"Amalfi Coast 2026\"",
+                createdAtEpochMs: nowMs - 5 * dayMs + hourMs
+            ),
+            TripActivityLogRecord(
+                id: 8,
+                groupId: 1,
+                syncKey: "act_8",
+                eventType: TripActivityEventType.tripCreated.wireKey,
+                actorMemberSyncKey: "m_francesco",
+                actorName: "Francesco",
+                title: "Amalfi Coast 2026",
+                detail: "Default currency EUR",
+                createdAtEpochMs: nowMs - 5 * dayMs
+            )
+        ]
+
         let prefs = UserPreferencesRecord(
             userName: "Francesco",
             userEmail: "francesco@lofrancolabs.dev",
             currencyCode: "EUR",
-            themeMode: screen == .tripDetailDark ? "DARK" : "LIGHT",
+            themeMode: (screen == .tripDetailDark || screen == .activityLogDark) ? "DARK" : "LIGHT",
             simplifyDebts: true,
             defaultSplitType: "EQUAL"
         )
@@ -258,9 +366,11 @@ struct ScreenshotDemoConfig {
             nextMemberId: 6,
             nextGroupId: 4,
             nextExpenseId: 11,
+            nextActivityLogId: 9,
             members: members,
             groups: groups,
             expenses: expenses,
+            activityLogs: activityLogs,
             preferences: prefs
         )
     }

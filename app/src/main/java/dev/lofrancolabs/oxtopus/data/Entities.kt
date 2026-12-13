@@ -139,6 +139,36 @@ data class UserPreferencesEntity(
     val emailNotificationPreferences: String = ""
 )
 
+@Entity(
+    tableName = "trip_activity_logs",
+    indices = [
+        Index("groupId"),
+        Index(value = ["groupId", "syncKey"], unique = true)
+    ],
+    foreignKeys = [
+        ForeignKey(
+            entity = ExpenseGroupEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["groupId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ]
+)
+data class TripActivityLogEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val groupId: Long,
+    val syncKey: String = InviteLinkCodec.generateCompactSyncKey(),
+    val eventType: String,
+    val actorMemberSyncKey: String? = null,
+    val actorName: String,
+    val title: String,
+    val detail: String = "",
+    val amountCents: Long? = null,
+    val currencyCode: String? = null,
+    val relatedExpenseSyncKey: String? = null,
+    val createdAtEpochMs: Long = System.currentTimeMillis()
+)
+
 data class GroupWithMembersRelation(
     @Embedded val group: ExpenseGroupEntity,
     @Relation(

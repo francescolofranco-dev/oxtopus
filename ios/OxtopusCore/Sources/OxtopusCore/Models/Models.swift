@@ -428,6 +428,85 @@ public struct MemberShareDetail: Identifiable, Equatable, Hashable, Sendable {
     }
 }
 
+public enum TripActivityEventType: String, CaseIterable, Codable, Sendable, Hashable {
+    case tripCreated = "trip_created"
+    case tripUpdated = "trip_updated"
+    case currencyConverted = "currency_converted"
+    case memberJoined = "member_joined"
+    case memberRemoved = "member_removed"
+    case memberLeft = "member_left"
+    case expenseAdded = "expense_added"
+    case expenseUpdated = "expense_updated"
+    case expenseDeleted = "expense_deleted"
+    case settlementRecorded = "settlement_recorded"
+    case tripSettled = "trip_settled"
+    case tripReopened = "trip_reopened"
+
+    public var wireKey: String { rawValue }
+
+    public static func fromWireKey(_ key: String?) -> TripActivityEventType {
+        guard let trimmed = key?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+            return .tripUpdated
+        }
+        return allCases.first { $0.rawValue.caseInsensitiveCompare(trimmed) == .orderedSame } ?? .tripUpdated
+    }
+}
+
+public enum TripActivityFilter: String, CaseIterable, Identifiable, Sendable, Hashable {
+    case all = "All"
+    case expenses = "Expenses"
+    case settlements = "Settlements"
+    case people = "People"
+    case trip = "Trip"
+
+    public var id: String { rawValue }
+    public var label: String { rawValue }
+}
+
+public struct TripActivityLogUiModel: Identifiable, Equatable, Hashable, Sendable {
+    public var id: String { syncKey }
+    public let syncKey: String
+    public let groupId: Int64
+    public let eventType: TripActivityEventType
+    public let actorName: String
+    public let isCurrentUserActor: Bool
+    public let headline: String
+    public let detail: String
+    public let amountCents: Int64?
+    public let currency: CurrencyOption?
+    public let relatedExpenseSyncKey: String?
+    public let relatedExpenseId: Int64?
+    public let createdAtEpochMs: Int64
+
+    public init(
+        syncKey: String,
+        groupId: Int64,
+        eventType: TripActivityEventType,
+        actorName: String,
+        isCurrentUserActor: Bool,
+        headline: String,
+        detail: String,
+        amountCents: Int64? = nil,
+        currency: CurrencyOption? = nil,
+        relatedExpenseSyncKey: String? = nil,
+        relatedExpenseId: Int64? = nil,
+        createdAtEpochMs: Int64
+    ) {
+        self.syncKey = syncKey
+        self.groupId = groupId
+        self.eventType = eventType
+        self.actorName = actorName
+        self.isCurrentUserActor = isCurrentUserActor
+        self.headline = headline
+        self.detail = detail
+        self.amountCents = amountCents
+        self.currency = currency
+        self.relatedExpenseSyncKey = relatedExpenseSyncKey
+        self.relatedExpenseId = relatedExpenseId
+        self.createdAtEpochMs = createdAtEpochMs
+    }
+}
+
 public struct ActivityItemUiModel: Identifiable, Equatable, Hashable, Sendable {
     public let id: Int64
     public let groupId: Int64
@@ -582,19 +661,22 @@ public struct GroupDetailUiModel: Identifiable, Equatable, Sendable {
     public let suggestedTransfers: [SuggestedTransfer]
     public let activities: [ActivityItemUiModel]
     public let memberBalancesByCurrency: [CurrencyOption: [Int64: Int64]]
+    public let activityLogs: [TripActivityLogUiModel]
 
     public init(
         summary: GroupSummary,
         memberBalances: [Int64: Int64],
         suggestedTransfers: [SuggestedTransfer],
         activities: [ActivityItemUiModel],
-        memberBalancesByCurrency: [CurrencyOption: [Int64: Int64]] = [:]
+        memberBalancesByCurrency: [CurrencyOption: [Int64: Int64]] = [:],
+        activityLogs: [TripActivityLogUiModel] = []
     ) {
         self.summary = summary
         self.memberBalances = memberBalances
         self.suggestedTransfers = suggestedTransfers
         self.activities = activities
         self.memberBalancesByCurrency = memberBalancesByCurrency
+        self.activityLogs = activityLogs
     }
 }
 

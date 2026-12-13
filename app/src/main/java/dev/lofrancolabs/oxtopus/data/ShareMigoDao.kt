@@ -25,6 +25,27 @@ interface ShareMigoDao {
     @Query("SELECT * FROM user_preferences WHERE id = 1")
     fun observePreferences(): Flow<UserPreferencesEntity?>
 
+    @Query("SELECT * FROM trip_activity_logs ORDER BY createdAtEpochMs DESC, id DESC")
+    fun observeActivityLogs(): Flow<List<TripActivityLogEntity>>
+
+    @Query("SELECT * FROM trip_activity_logs WHERE groupId = :groupId ORDER BY createdAtEpochMs DESC, id DESC")
+    suspend fun getActivityLogsForGroup(groupId: Long): List<TripActivityLogEntity>
+
+    @Query("SELECT * FROM trip_activity_logs WHERE groupId = :groupId ORDER BY createdAtEpochMs DESC, id DESC LIMIT :limit")
+    suspend fun getRecentActivityLogsForGroup(groupId: Long, limit: Int): List<TripActivityLogEntity>
+
+    @Query("SELECT * FROM trip_activity_logs WHERE groupId = :groupId AND syncKey = :syncKey LIMIT 1")
+    suspend fun getActivityLogByGroupAndSyncKey(groupId: Long, syncKey: String): TripActivityLogEntity?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertActivityLog(log: TripActivityLogEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertActivityLogs(logs: List<TripActivityLogEntity>)
+
+    @Query("DELETE FROM trip_activity_logs")
+    suspend fun deleteAllActivityLogs()
+
     @Query("SELECT COUNT(*) FROM members")
     suspend fun memberCount(): Int
 
@@ -207,6 +228,7 @@ interface ShareMigoDao {
         splits: List<ExpenseSplitEntity>,
         preferences: UserPreferencesEntity
     ) {
+        deleteAllActivityLogs()
         deleteAllSplits()
         deleteAllExpenses()
         deleteAllGroupMembers()

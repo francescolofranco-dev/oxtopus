@@ -5,6 +5,8 @@ import dev.lofrancolabs.oxtopus.domain.CurrencyConverter
 import dev.lofrancolabs.oxtopus.domain.ExchangeRateTable
 import dev.lofrancolabs.oxtopus.domain.InviteLinkCodec
 import dev.lofrancolabs.oxtopus.domain.SharedTripPayload
+import dev.lofrancolabs.oxtopus.domain.TripActivityLogHelper
+import dev.lofrancolabs.oxtopus.domain.TripDateFormatter
 import dev.lofrancolabs.oxtopus.domain.TripIconResolver
 import dev.lofrancolabs.oxtopus.model.CurrencyOption
 import dev.lofrancolabs.oxtopus.model.GroupThemeColor
@@ -12,6 +14,7 @@ import dev.lofrancolabs.oxtopus.model.IconKey
 import dev.lofrancolabs.oxtopus.model.SplitType
 import dev.lofrancolabs.oxtopus.model.SuggestedTransfer
 import dev.lofrancolabs.oxtopus.model.ThemeMode
+import dev.lofrancolabs.oxtopus.model.TripActivityEventType
 import dev.lofrancolabs.oxtopus.model.UserPreferences
 import kotlinx.coroutines.flow.Flow
 
@@ -24,6 +27,47 @@ class ShareMigoRepository(
     val groupsWithMembersFlow: Flow<List<GroupWithMembersRelation>> = dao.observeGroupsWithMembers()
     val expensesWithSplitsFlow: Flow<List<ExpenseWithSplitsRelation>> = dao.observeExpensesWithSplits()
     val preferencesFlow: Flow<UserPreferencesEntity?> = dao.observePreferences()
+    val activityLogsFlow: Flow<List<TripActivityLogEntity>> = dao.observeActivityLogs()
+
+    private suspend fun resolveActorForGroup(group: ExpenseGroupEntity?): Pair<String?, String> {
+        val identityMember = group?.identityMemberId?.let { dao.getMemberById(it) } ?: dao.getCurrentUser()
+        val prefsName = dao.getPreferences()?.userName?.trim()
+        val actorName = prefsName?.takeIf { it.isNotEmpty() && !it.equals("You", ignoreCase = true) }
+            ?: identityMember?.name?.trim()?.takeIf { it.isNotEmpty() }
+            ?: "Someone"
+        return identityMember?.syncKey?.takeIf { it.isNotBlank() } to actorName
+    }
+
+    private suspend fun recordActivityLog(
+        groupId: Long,
+        eventType: TripActivityEventType,
+        title: String,
+        detail: String = "",
+        amountCents: Long? = null,
+        currencyCode: String? = null,
+        relatedExpenseSyncKey: String? = null,
+        createdAtEpochMs: Long = System.currentTimeMillis(),
+        actorMemberSyncKeyOverride: String? = null,
+        actorNameOverride: String? = null
+    ) {
+        val group = dao.getGroupById(groupId)
+        val (resolvedSyncKey, resolvedName) = resolveActorForGroup(group)
+        dao.insertActivityLog(
+            TripActivityLogEntity(
+                groupId = groupId,
+                syncKey = InviteLinkCodec.generateCompactSyncKey(),
+                eventType = eventType.wireKey,
+                actorMemberSyncKey = actorMemberSyncKeyOverride ?: resolvedSyncKey,
+                actorName = actorNameOverride ?: resolvedName,
+                title = title,
+                detail = detail,
+                amountCents = amountCents,
+                currencyCode = currencyCode,
+                relatedExpenseSyncKey = relatedExpenseSyncKey,
+                createdAtEpochMs = createdAtEpochMs
+            )
+        )
+    }
 
     suspend fun ensureSeeded() {
         SeedData.populateIfEmpty(dao)
@@ -35,7 +79,7 @@ class ShareMigoRepository(
         currency: CurrencyOption,
         simplifyDebts: Boolean,
         customPhotoPath: String?
-    ): Long {
+    ): Long = database.withTransaction {
         val currentUser = dao.getCurrentUser()
         val existing = groupId?.let { dao.getGroupById(it) }
         val finalMembers = if (existing != null) {
@@ -63,11 +107,49 @@ class ShareMigoRepository(
             isManuallySettled = existing?.isManuallySettled ?: false,
             updatedAtEpochMs = now
         )
-        return dao.saveGroupWithMembers(entity, finalMembers)
+        val savedId = dao.saveGroupWithMembers(entity, finalMembers)
+        if (existing == null) {
+            recordActivityLog(
+                groupId = savedId,
+                eventType = TripActivityEventType.TRIP_CREATED,
+                title = trimmedName,
+                detail = "Default currency ${currency.code}",
+                createdAtEpochMs = now
+            )
+        } else {
+            val detail = TripActivityLogHelper.buildTripUpdatedDetail(
+                beforeName = existing.name,
+                afterName = trimmedName,
+                beforeCurrency = CurrencyOption.fromCode(existing.currencyCode),
+                afterCurrency = currency,
+                beforeSimplifyDebts = existing.simplifyDebts,
+                afterSimplifyDebts = simplifyDebts,
+                beforeCoverPhotoPath = existing.customPhotoPath,
+                afterCoverPhotoPath = customPhotoPath
+            )
+            if (detail.isNotEmpty()) {
+                recordActivityLog(
+                    groupId = savedId,
+                    eventType = TripActivityEventType.TRIP_UPDATED,
+                    title = trimmedName,
+                    detail = detail,
+                    createdAtEpochMs = now
+                )
+            }
+        }
+        savedId
     }
 
-    suspend fun toggleTripSimplifyDebts(groupId: Long, enabled: Boolean) {
+    suspend fun toggleTripSimplifyDebts(groupId: Long, enabled: Boolean) = database.withTransaction {
+        val existing = dao.getGroupById(groupId) ?: return@withTransaction
+        if (existing.simplifyDebts == enabled) return@withTransaction
         dao.updateGroupSimplifyDebts(groupId, enabled)
+        recordActivityLog(
+            groupId = groupId,
+            eventType = TripActivityEventType.TRIP_UPDATED,
+            title = existing.name,
+            detail = if (enabled) "Simplify debts turned on" else "Simplify debts turned off"
+        )
     }
 
     suspend fun switchGroupIdentity(groupId: Long, memberId: Long) {
@@ -208,8 +290,17 @@ class ShareMigoRepository(
     suspend fun getGroupCleanupPhotoPaths(groupId: Long): List<String> =
         listOfNotNull(dao.getGroupById(groupId)?.customPhotoPath) + dao.getReceiptPathsForGroup(groupId)
 
-    suspend fun removeMemberFromGroup(groupId: Long, memberId: Long) {
+    suspend fun removeMemberFromGroup(groupId: Long, memberId: Long) = database.withTransaction {
+        val member = dao.getMemberById(memberId)
         dao.removeMemberFromGroup(groupId, memberId)
+        if (member != null) {
+            recordActivityLog(
+                groupId = groupId,
+                eventType = TripActivityEventType.MEMBER_REMOVED,
+                title = member.name,
+                detail = "Removed from trip"
+            )
+        }
     }
 
     suspend fun leaveGroup(groupId: Long) {
@@ -236,31 +327,106 @@ class ShareMigoRepository(
         createdAtEpochMs: Long? = null,
         currency: CurrencyOption? = null
     ): Long = database.withTransaction {
-        val existing = expenseId?.let { dao.getExpenseById(it) }
-        val groupCurrency = dao.getGroupById(groupId)?.currencyCode ?: CurrencyOption.EUR.code
+        val group = dao.getGroupById(groupId)
+        val existingRel = expenseId?.let { id ->
+            dao.getExpensesWithSplitsForGroup(groupId).firstOrNull { it.expense.id == id }
+        }
+        val existing = existingRel?.expense ?: expenseId?.let { dao.getExpenseById(it) }
+        val groupCurrency = group?.currencyCode ?: CurrencyOption.EUR.code
         val resolvedCurrencyCode = currency?.code ?: existing?.currencyCode ?: groupCurrency
         val receiptChanged = existing?.receiptPhotoPath != receiptPhotoPath
         val now = System.currentTimeMillis()
+        val resolvedCreatedAt = createdAtEpochMs ?: existing?.createdAtEpochMs ?: now
+        val syncKey = existing?.syncKey ?: InviteLinkCodec.generateCompactSyncKey()
+        val trimmedDescription = description.trim()
+        val trimmedNotes = notes.trim()
         val entity = ExpenseEntity(
             id = expenseId ?: 0L,
             groupId = groupId,
-            description = description.trim(),
+            description = trimmedDescription,
             totalAmountCents = totalAmountCents,
             paidByMemberId = paidByMemberId,
             splitType = splitType.name,
             categoryIconKey = categoryIconKey.name,
             isSettlement = false,
-            createdAtEpochMs = createdAtEpochMs ?: existing?.createdAtEpochMs ?: now,
-            notes = notes.trim(),
-            syncKey = existing?.syncKey ?: InviteLinkCodec.generateCompactSyncKey(),
+            createdAtEpochMs = resolvedCreatedAt,
+            notes = trimmedNotes,
+            syncKey = syncKey,
             receiptPhotoPath = receiptPhotoPath,
             receiptPhotoStoragePath = if (receiptChanged) null else existing?.receiptPhotoStoragePath,
             updatedAtEpochMs = now,
             currencyCode = resolvedCurrencyCode
         )
         val savedId = dao.saveExpenseWithSplits(entity, splitsByMember)
-        if (expenseId == null) {
-            dao.updateGroupManuallySettled(groupId, false)
+
+        val payer = dao.getMemberById(paidByMemberId)
+        val (actorSyncKey, _) = resolveActorForGroup(group)
+        if (existing == null) {
+            val detail = TripActivityLogHelper.buildExpenseAddedDetail(
+                payerName = payer?.name.orEmpty(),
+                payerIsActor = payer?.syncKey != null && payer.syncKey == actorSyncKey,
+                splitType = splitType,
+                hasReceipt = !receiptPhotoPath.isNullOrBlank()
+            )
+            recordActivityLog(
+                groupId = groupId,
+                eventType = TripActivityEventType.EXPENSE_ADDED,
+                title = trimmedDescription,
+                detail = detail,
+                amountCents = totalAmountCents,
+                currencyCode = resolvedCurrencyCode,
+                relatedExpenseSyncKey = syncKey,
+                createdAtEpochMs = now
+            )
+            if (group?.isManuallySettled == true) {
+                dao.updateGroupManuallySettled(groupId, false)
+                recordActivityLog(
+                    groupId = groupId,
+                    eventType = TripActivityEventType.TRIP_REOPENED,
+                    title = group.name,
+                    detail = "Reopened after adding an expense",
+                    createdAtEpochMs = now + 1L
+                )
+            } else {
+                dao.updateGroupManuallySettled(groupId, false)
+            }
+        } else {
+            val beforePayer = dao.getMemberById(existing.paidByMemberId)
+            val beforeSplits = existingRel?.splits?.associate { it.memberId to it.owedAmountCents }.orEmpty()
+            val detail = TripActivityLogHelper.buildExpenseUpdatedDetail(
+                beforeDescription = existing.description,
+                afterDescription = trimmedDescription,
+                beforeAmountCents = existing.totalAmountCents,
+                afterAmountCents = totalAmountCents,
+                beforeCurrency = CurrencyOption.fromCode(existing.currencyCode ?: groupCurrency),
+                afterCurrency = CurrencyOption.fromCode(resolvedCurrencyCode),
+                beforePayerMemberId = existing.paidByMemberId,
+                afterPayerMemberId = paidByMemberId,
+                beforePayerName = beforePayer?.name ?: "Member",
+                afterPayerName = payer?.name ?: "Member",
+                beforeSplitType = SplitType.fromName(existing.splitType),
+                afterSplitType = splitType,
+                beforeSplits = beforeSplits,
+                afterSplits = splitsByMember,
+                beforeNotes = existing.notes,
+                afterNotes = trimmedNotes,
+                beforeReceiptPath = existing.receiptPhotoPath,
+                afterReceiptPath = receiptPhotoPath,
+                beforeCreatedAtEpochMs = existing.createdAtEpochMs,
+                afterCreatedAtEpochMs = resolvedCreatedAt
+            )
+            if (detail.isNotEmpty()) {
+                recordActivityLog(
+                    groupId = groupId,
+                    eventType = TripActivityEventType.EXPENSE_UPDATED,
+                    title = trimmedDescription,
+                    detail = detail,
+                    amountCents = totalAmountCents,
+                    currencyCode = resolvedCurrencyCode,
+                    relatedExpenseSyncKey = syncKey,
+                    createdAtEpochMs = now
+                )
+            }
         }
         savedId
     }
@@ -272,10 +438,13 @@ class ShareMigoRepository(
         notes: String = "Settled outside Oxtopus",
         markTripSettled: Boolean = false
     ): List<Long> = database.withTransaction {
+        val group = dao.getGroupById(groupId)
         val baseTime = System.currentTimeMillis()
         val insertedIds = mutableListOf<Long>()
         transfers.forEachIndexed { index, transfer ->
             if (transfer.amountCents > 0L && transfer.fromMemberId != transfer.toMemberId) {
+                val syncKey = InviteLinkCodec.generateCompactSyncKey()
+                val ts = baseTime + index
                 val entity = ExpenseEntity(
                     groupId = groupId,
                     description = description,
@@ -284,15 +453,36 @@ class ShareMigoRepository(
                     splitType = SplitType.EXACT.name,
                     categoryIconKey = IconKey.CHECK.name,
                     isSettlement = true,
-                    createdAtEpochMs = baseTime + index,
+                    createdAtEpochMs = ts,
                     notes = notes.trim(),
+                    syncKey = syncKey,
                     currencyCode = transfer.currency.code
                 )
                 insertedIds += dao.saveExpenseWithSplits(entity, mapOf(transfer.toMemberId to transfer.amountCents))
+                recordActivityLog(
+                    groupId = groupId,
+                    eventType = TripActivityEventType.SETTLEMENT_RECORDED,
+                    title = description,
+                    detail = "${TripDateFormatter.shortMemberName(transfer.fromMemberName)} → ${TripDateFormatter.shortMemberName(transfer.toMemberName)}",
+                    amountCents = transfer.amountCents,
+                    currencyCode = transfer.currency.code,
+                    relatedExpenseSyncKey = syncKey,
+                    createdAtEpochMs = ts
+                )
             }
         }
         if (markTripSettled) {
+            val wasManuallySettled = group?.isManuallySettled == true
             dao.updateGroupManuallySettled(groupId, true)
+            if (!wasManuallySettled) {
+                recordActivityLog(
+                    groupId = groupId,
+                    eventType = TripActivityEventType.TRIP_SETTLED,
+                    title = group?.name.orEmpty(),
+                    detail = "All balances marked settled",
+                    createdAtEpochMs = baseTime + transfers.size + 1L
+                )
+            }
         }
         insertedIds
     }
@@ -336,17 +526,68 @@ class ShareMigoRepository(
             dao.saveExpenseWithSplits(updatedEntity, convertedSplits)
             updatedIds += exp.id
         }
+        if (updatedIds.isNotEmpty() || group.currencyCode != targetCurrency.code) {
+            val entryWord = if (updatedIds.size == 1) "entry" else "entries"
+            val detail = if (updatedIds.isNotEmpty()) {
+                "${updatedIds.size} $entryWord converted to ${targetCurrency.code}"
+            } else {
+                "Currency ${group.currencyCode} → ${targetCurrency.code}"
+            }
+            recordActivityLog(
+                groupId = groupId,
+                eventType = TripActivityEventType.CURRENCY_CONVERTED,
+                title = group.name,
+                detail = detail,
+                currencyCode = targetCurrency.code,
+                createdAtEpochMs = now
+            )
+        }
         updatedIds
     }
 
-    suspend fun setTripManuallySettled(groupId: Long, settled: Boolean) {
+    suspend fun setTripManuallySettled(groupId: Long, settled: Boolean) = database.withTransaction {
+        val group = dao.getGroupById(groupId) ?: return@withTransaction
+        if (group.isManuallySettled == settled) return@withTransaction
         dao.updateGroupManuallySettled(groupId, settled)
+        recordActivityLog(
+            groupId = groupId,
+            eventType = if (settled) TripActivityEventType.TRIP_SETTLED else TripActivityEventType.TRIP_REOPENED,
+            title = group.name,
+            detail = if (settled) "All balances marked settled" else "Trip moved back to open"
+        )
     }
 
     suspend fun deleteExpense(expenseId: Long) = database.withTransaction {
-        val existing = dao.getExpenseById(expenseId)
+        val existing = dao.getExpenseById(expenseId) ?: return@withTransaction
+        val group = dao.getGroupById(existing.groupId)
+        val payer = dao.getMemberById(existing.paidByMemberId)
+        val resolvedCurrencyCode = existing.currencyCode ?: group?.currencyCode ?: CurrencyOption.EUR.code
+        val now = System.currentTimeMillis()
         dao.deleteExpenseById(expenseId)
-        if (existing?.isSettlement == true) {
+        recordActivityLog(
+            groupId = existing.groupId,
+            eventType = TripActivityEventType.EXPENSE_DELETED,
+            title = existing.description,
+            detail = if (existing.isSettlement) {
+                "Settlement removed"
+            } else {
+                payer?.name?.let { "Was paid by ${TripDateFormatter.shortMemberName(it)}" }.orEmpty()
+            },
+            amountCents = existing.totalAmountCents,
+            currencyCode = resolvedCurrencyCode,
+            relatedExpenseSyncKey = existing.syncKey,
+            createdAtEpochMs = now
+        )
+        if (existing.isSettlement && group?.isManuallySettled == true) {
+            dao.updateGroupManuallySettled(existing.groupId, false)
+            recordActivityLog(
+                groupId = existing.groupId,
+                eventType = TripActivityEventType.TRIP_REOPENED,
+                title = group.name,
+                detail = "Reopened after removing a settlement",
+                createdAtEpochMs = now + 1L
+            )
+        } else if (existing.isSettlement) {
             dao.updateGroupManuallySettled(existing.groupId, false)
         }
     }

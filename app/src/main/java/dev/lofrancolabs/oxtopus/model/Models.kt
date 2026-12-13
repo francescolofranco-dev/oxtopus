@@ -264,6 +264,50 @@ data class MemberShareDetail(
     val owedAmountCents: Long
 )
 
+enum class TripActivityEventType(val wireKey: String) {
+    TRIP_CREATED("trip_created"),
+    TRIP_UPDATED("trip_updated"),
+    CURRENCY_CONVERTED("currency_converted"),
+    MEMBER_JOINED("member_joined"),
+    MEMBER_REMOVED("member_removed"),
+    MEMBER_LEFT("member_left"),
+    EXPENSE_ADDED("expense_added"),
+    EXPENSE_UPDATED("expense_updated"),
+    EXPENSE_DELETED("expense_deleted"),
+    SETTLEMENT_RECORDED("settlement_recorded"),
+    TRIP_SETTLED("trip_settled"),
+    TRIP_REOPENED("trip_reopened");
+
+    companion object {
+        fun fromWireKey(key: String?): TripActivityEventType =
+            entries.firstOrNull { it.wireKey.equals(key?.trim(), ignoreCase = true) }
+                ?: TRIP_UPDATED
+    }
+}
+
+enum class TripActivityFilter(val label: String) {
+    ALL("All"),
+    EXPENSES("Expenses"),
+    SETTLEMENTS("Settlements"),
+    PEOPLE("People"),
+    TRIP("Trip")
+}
+
+data class TripActivityLogUiModel(
+    val syncKey: String,
+    val groupId: Long,
+    val eventType: TripActivityEventType,
+    val actorName: String,
+    val isCurrentUserActor: Boolean,
+    val headline: String,
+    val detail: String,
+    val amountCents: Long? = null,
+    val currency: CurrencyOption? = null,
+    val relatedExpenseSyncKey: String? = null,
+    val relatedExpenseId: Long? = null,
+    val createdAtEpochMs: Long
+)
+
 data class ActivityItemUiModel(
     val id: Long,
     val groupId: Long,
@@ -321,7 +365,8 @@ data class GroupDetailUiModel(
     val memberBalances: Map<Long, Long>,
     val suggestedTransfers: List<SuggestedTransfer>,
     val activities: List<ActivityItemUiModel>,
-    val memberBalancesByCurrency: Map<CurrencyOption, Map<Long, Long>> = emptyMap()
+    val memberBalancesByCurrency: Map<CurrencyOption, Map<Long, Long>> = emptyMap(),
+    val activityLogs: List<TripActivityLogUiModel> = emptyList()
 )
 
 data class ShareMigoUiState(

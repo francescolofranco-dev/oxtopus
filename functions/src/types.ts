@@ -48,6 +48,34 @@ export interface ExpenseDoc {
   actorName?: string | null;
 }
 
+export type TripActivityEventType =
+  | "trip_created"
+  | "trip_updated"
+  | "currency_converted"
+  | "member_joined"
+  | "member_removed"
+  | "member_left"
+  | "expense_added"
+  | "expense_updated"
+  | "expense_deleted"
+  | "settlement_recorded"
+  | "trip_settled"
+  | "trip_reopened";
+
+export interface TripActivityLogDoc {
+  syncKey: string;
+  eventType: TripActivityEventType;
+  actorMemberSyncKey?: string | null;
+  actorUid?: string | null;
+  actorName: string;
+  title: string;
+  detail: string;
+  amountCents?: number | null;
+  currencyCode?: string | null;
+  relatedExpenseSyncKey?: string | null;
+  createdAtEpochMs: number;
+}
+
 export type NotificationEventType =
   | "expense_added"
   | "expense_updated"

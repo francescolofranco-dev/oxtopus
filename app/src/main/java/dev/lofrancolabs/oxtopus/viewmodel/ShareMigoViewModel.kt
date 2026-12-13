@@ -13,11 +13,13 @@ import dev.lofrancolabs.oxtopus.domain.BalanceCalculator
 import dev.lofrancolabs.oxtopus.domain.ExchangeRateTable
 import dev.lofrancolabs.oxtopus.domain.LedgerEntry
 import dev.lofrancolabs.oxtopus.domain.LedgerSplit
+import dev.lofrancolabs.oxtopus.domain.RecordedTripActivityLog
 import dev.lofrancolabs.oxtopus.domain.SharedExpensePayload
 import dev.lofrancolabs.oxtopus.domain.SharedMemberPayload
 import dev.lofrancolabs.oxtopus.domain.SharedSplitPayload
 import dev.lofrancolabs.oxtopus.domain.SharedTripPayload
 import dev.lofrancolabs.oxtopus.domain.TripActionCheck
+import dev.lofrancolabs.oxtopus.domain.TripActivityLogHelper
 import dev.lofrancolabs.oxtopus.domain.TripAdminRules
 import dev.lofrancolabs.oxtopus.domain.TripDateFormatter
 import dev.lofrancolabs.oxtopus.model.ActivityItemUiModel
@@ -32,6 +34,7 @@ import dev.lofrancolabs.oxtopus.model.NotificationEventType
 import dev.lofrancolabs.oxtopus.model.ShareMigoUiState
 import dev.lofrancolabs.oxtopus.model.SplitType
 import dev.lofrancolabs.oxtopus.model.ThemeMode
+import dev.lofrancolabs.oxtopus.model.TripActivityEventType
 import dev.lofrancolabs.oxtopus.model.UserPreferences
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -68,8 +71,9 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
         repository.groupsWithMembersFlow,
         repository.expensesWithSplitsFlow,
         repository.preferencesFlow,
-        syncCoordinator.isConnected
-    ) { memberEntities, groupRelations, expenseRelations, prefEntity, isCloudConnected ->
+        combine(repository.activityLogsFlow, syncCoordinator.isConnected) { logs, connected -> logs to connected }
+    ) { memberEntities, groupRelations, expenseRelations, prefEntity, logsAndConnected ->
+        val (activityLogEntities, isCloudConnected) = logsAndConnected
         if (memberEntities.isEmpty()) {
             return@combine ShareMigoUiState(isLoaded = false)
         }
@@ -286,13 +290,46 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
                 .thenByDescending { it.id }
         )
 
+        val recordedLogsByGroup = activityLogEntities
+            .groupBy { it.groupId }
+            .mapValues { (_, list) ->
+                list.map { entity ->
+                    RecordedTripActivityLog(
+                        syncKey = entity.syncKey,
+                        groupId = entity.groupId,
+                        eventType = TripActivityEventType.fromWireKey(entity.eventType),
+                        actorMemberSyncKey = entity.actorMemberSyncKey,
+                        actorName = entity.actorName,
+                        title = entity.title,
+                        detail = entity.detail,
+                        amountCents = entity.amountCents,
+                        currencyCode = entity.currencyCode,
+                        relatedExpenseSyncKey = entity.relatedExpenseSyncKey,
+                        createdAtEpochMs = entity.createdAtEpochMs
+                    )
+                }
+            }
+
         val groupDetails = groupSummaries.associate { summary ->
+            val groupActivities = activitiesByGroup[summary.id].orEmpty()
+            val tripCreatedAt = groupsById[summary.id]?.group?.createdAtEpochMs ?: 0L
+            val displayLogs = TripActivityLogHelper.buildDisplayLogs(
+                groupId = summary.id,
+                tripName = summary.name,
+                tripCreatedAtEpochMs = tripCreatedAt,
+                tripCurrency = summary.currency,
+                members = summary.members,
+                identityMemberId = summary.identityMemberId,
+                activities = groupActivities,
+                recordedLogs = recordedLogsByGroup[summary.id].orEmpty()
+            )
             summary.id to GroupDetailUiModel(
                 summary = summary,
                 memberBalances = ledger.groupNetBalancesByMember[summary.id].orEmpty(),
                 suggestedTransfers = ledger.groupSuggestedTransfers[summary.id].orEmpty(),
-                activities = activitiesByGroup[summary.id].orEmpty(),
-                memberBalancesByCurrency = ledger.groupNetBalancesByCurrency[summary.id].orEmpty()
+                activities = groupActivities,
+                memberBalancesByCurrency = ledger.groupNetBalancesByCurrency[summary.id].orEmpty(),
+                activityLogs = displayLogs
             )
         }
 
@@ -408,7 +445,7 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
             val memberSyncKey = repository.getMemberById(memberId)?.syncKey
             repository.removeMemberFromGroup(groupId, memberId)
             if (!shareToken.isNullOrBlank() && !memberSyncKey.isNullOrBlank()) {
-                syncCoordinator.onMemberRemoved(shareToken, memberSyncKey)
+                syncCoordinator.onMemberRemoved(groupId, shareToken, memberSyncKey)
             }
         }
     }

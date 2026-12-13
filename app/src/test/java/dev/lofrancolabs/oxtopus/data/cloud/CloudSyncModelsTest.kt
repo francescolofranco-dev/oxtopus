@@ -128,4 +128,27 @@ class CloudSyncModelsTest {
         assertEquals("trips/tok1/receipts/exp1/r1.jpg", CloudStoragePaths.receiptPath("tok1", "exp1", "r1"))
         assertEquals("users/uid1/avatar/a1.jpg", CloudStoragePaths.avatarPath("uid1", "a1"))
     }
+
+    @Test
+    fun `CloudActivityLogDoc round-trips and ignores malformed maps`() {
+        val log = CloudActivityLogDoc(
+            syncKey = "act-1",
+            eventType = "expense_updated",
+            actorMemberSyncKey = "mem1",
+            actorUid = "uid-1",
+            actorName = "Francesco",
+            title = "Dinner",
+            detail = "€40.00 → €45.00",
+            amountCents = 4500L,
+            currencyCode = "EUR",
+            relatedExpenseSyncKey = "exp1",
+            createdAtEpochMs = 1_700_000_050_000L
+        )
+
+        val parsed = CloudActivityLogDoc.fromMap(log.toMap())
+        assertEquals(log, parsed)
+
+        assertNull(CloudActivityLogDoc.fromMap(mapOf("title" to "Missing eventType"), fallbackSyncKey = "act-2"))
+        assertNull(CloudActivityLogDoc.fromMap(mapOf("eventType" to "trip_created")))
+    }
 }

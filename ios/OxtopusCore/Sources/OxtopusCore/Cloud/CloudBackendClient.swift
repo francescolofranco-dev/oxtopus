@@ -11,6 +11,7 @@ public protocol CloudBackendClient: Sendable {
     func upsertMember(shareToken: String, member: CloudMemberDoc) async
     func removeMember(shareToken: String, memberSyncKey: String) async
     func pushExpense(shareToken: String, expense: CloudExpenseDoc) async
+    func pushActivityLog(shareToken: String, log: CloudActivityLogDoc) async
     func softDeleteExpense(
         shareToken: String,
         expense: CloudExpenseDoc,
@@ -43,6 +44,7 @@ public final class NoopCloudBackendClient: CloudBackendClient, @unchecked Sendab
     public func upsertMember(shareToken: String, member: CloudMemberDoc) async {}
     public func removeMember(shareToken: String, memberSyncKey: String) async {}
     public func pushExpense(shareToken: String, expense: CloudExpenseDoc) async {}
+    public func pushActivityLog(shareToken: String, log: CloudActivityLogDoc) async {}
     public func softDeleteExpense(shareToken: String, expense: CloudExpenseDoc, actorUid: String, actorName: String) async {}
     public func joinTrip(shareToken: String, claimedMemberSyncKey: String?, newMemberName: String?, newMemberColor: String, newMemberSyncKey: String?) async -> CloudTripSnapshot? { nil }
     public func leaveTrip(shareToken: String) async {}

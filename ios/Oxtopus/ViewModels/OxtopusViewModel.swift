@@ -172,7 +172,7 @@ final class OxtopusViewModel {
             await store.removeMemberFromGroup(groupId: groupId, memberId: memberId)
             await refreshUiState()
             if let shareToken, !shareToken.isEmpty, let memberSyncKey, !memberSyncKey.isEmpty {
-                await syncCoordinator.onMemberRemoved(shareToken: shareToken, memberSyncKey: memberSyncKey)
+                await syncCoordinator.onMemberRemoved(groupId: groupId, shareToken: shareToken, memberSyncKey: memberSyncKey)
             }
         }
     }

@@ -9,9 +9,12 @@ import dev.lofrancolabs.oxtopus.data.PhotoStorageHelper
 import dev.lofrancolabs.oxtopus.data.ShareMigoDao
 import dev.lofrancolabs.oxtopus.data.ShareMigoDatabase
 import dev.lofrancolabs.oxtopus.data.ShareMigoRepository
+import dev.lofrancolabs.oxtopus.data.TripActivityLogEntity
+import dev.lofrancolabs.oxtopus.domain.InviteLinkCodec
 import dev.lofrancolabs.oxtopus.domain.TripIconResolver
 import dev.lofrancolabs.oxtopus.model.CurrencyOption
 import dev.lofrancolabs.oxtopus.model.GroupThemeColor
+import dev.lofrancolabs.oxtopus.model.TripActivityEventType
 import dev.lofrancolabs.oxtopus.model.UserPreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -156,6 +159,7 @@ class TripSyncCoordinator(
             // Ensure trip & member docs exist remotely before pushing expense
             pushTripMetadataInternal(uid, group)
             backend.pushExpense(group.shareToken, cloudExpense)
+            pushRecentActivityLogsInternal(uid, group.shareToken, groupId, limit = 5)
             ensureObservingTrip(group.shareToken)
         }
     }
@@ -190,6 +194,7 @@ class TripSyncCoordinator(
                 currencyCode = deletedExpense.currencyCode
             )
             backend.softDeleteExpense(shareToken, cloudExpense, uid, actorName)
+            pushRecentActivityLogsInternal(uid, shareToken, deletedExpense.groupId, limit = 5)
         }
     }
 
@@ -201,11 +206,12 @@ class TripSyncCoordinator(
         }
     }
 
-    fun onMemberRemoved(shareToken: String, memberSyncKey: String) {
+    fun onMemberRemoved(groupId: Long, shareToken: String, memberSyncKey: String) {
         if (!backend.isAvailable || shareToken.length < 10 || memberSyncKey.isBlank()) return
         scope.launch {
-            ensureSignedInInternal() ?: return@launch
+            val uid = ensureSignedInInternal() ?: return@launch
             backend.removeMember(shareToken, memberSyncKey)
+            pushRecentActivityLogsInternal(uid, shareToken, groupId, limit = 3)
         }
     }
 
@@ -287,9 +293,16 @@ class TripSyncCoordinator(
         newMemberName: String?,
         newMemberColor: GroupThemeColor
     ) {
-        if (!backend.isAvailable || shareToken.length < 10) return
         scope.launch {
-            val uid = ensureSignedInInternal() ?: return@launch
+            if (!backend.isAvailable || shareToken.length < 10) {
+                recordLocalMemberJoined(groupId, claimedMemberSyncKey, newMemberName)
+                return@launch
+            }
+            val uid = ensureSignedInInternal()
+            if (uid == null) {
+                recordLocalMemberJoined(groupId, claimedMemberSyncKey, newMemberName)
+                return@launch
+            }
             val group = dao.getGroupById(groupId)
             val newMemberSyncKey = if (claimedMemberSyncKey == null && !newMemberName.isNullOrBlank()) {
                 val identityId = group?.identityMemberId
@@ -309,12 +322,64 @@ class TripSyncCoordinator(
             if (remoteSnapshot != null) {
                 applyRemoteSnapshot(remoteSnapshot)
             } else {
-                // Trip didn't exist in Firestore yet (e.g. creator was offline); upload our merged state
+                // Trip didn't exist in Firestore yet (e.g. creator was offline); record local join and upload
+                recordLocalMemberJoined(groupId, claimedMemberSyncKey, newMemberName)
                 pushFullGroupInternal(uid, groupId)
             }
             ensureObservingTrip(shareToken)
         }
     }
+
+    private suspend fun recordLocalMemberJoined(
+        groupId: Long,
+        claimedMemberSyncKey: String?,
+        newMemberName: String?
+    ) {
+        val group = dao.getGroupById(groupId) ?: return
+        val identityMember = group.identityMemberId?.let { dao.getMemberById(it) }
+        val memberSyncKey = claimedMemberSyncKey ?: identityMember?.syncKey
+        val memberName = newMemberName?.trim()?.takeIf { it.isNotEmpty() }
+            ?: identityMember?.name?.trim()?.takeIf { it.isNotEmpty() }
+            ?: resolveActorName(group.identityMemberId)
+        dao.insertActivityLog(
+            TripActivityLogEntity(
+                groupId = groupId,
+                syncKey = InviteLinkCodec.generateCompactSyncKey(),
+                eventType = TripActivityEventType.MEMBER_JOINED.wireKey,
+                actorMemberSyncKey = memberSyncKey,
+                actorName = memberName,
+                title = memberName,
+                detail = "Joined via invite link",
+                createdAtEpochMs = System.currentTimeMillis()
+            )
+        )
+    }
+
+    private suspend fun pushRecentActivityLogsInternal(
+        uid: String,
+        shareToken: String,
+        groupId: Long,
+        limit: Int
+    ) {
+        val recentLogs = dao.getRecentActivityLogsForGroup(groupId, limit)
+        for (log in recentLogs) {
+            backend.pushActivityLog(shareToken, log.toCloudDoc(uid))
+        }
+    }
+
+    private fun TripActivityLogEntity.toCloudDoc(uid: String?): CloudActivityLogDoc = CloudActivityLogDoc(
+        syncKey = syncKey,
+        eventType = eventType,
+        actorMemberSyncKey = actorMemberSyncKey,
+        actorUid = uid,
+        actorName = actorName,
+        title = title,
+        detail = detail,
+        amountCents = amountCents,
+        currencyCode = currencyCode,
+        relatedExpenseSyncKey = relatedExpenseSyncKey,
+        createdAtEpochMs = createdAtEpochMs
+    )
 
     private suspend fun ensureSignedInInternal(): String? = authMutex.withLock {
         cachedUid?.let { return it }
@@ -441,11 +506,14 @@ class TripSyncCoordinator(
             lastActorName = actorName
         )
 
+        val cloudActivityLogs = dao.getActivityLogsForGroup(groupId).map { it.toCloudDoc(uid) }
+
         backend.pushTripSnapshot(
             snapshot = CloudTripSnapshot(
                 trip = cloudTrip,
                 members = cloudMembers,
-                expenses = cloudExpenses
+                expenses = cloudExpenses,
+                activityLogs = cloudActivityLogs
             ),
             actorUid = uid
         )
@@ -621,6 +689,25 @@ class TripSyncCoordinator(
                         }
                     }
                 }
+            }
+
+            if (snapshot.activityLogs.isNotEmpty()) {
+                val logEntities = snapshot.activityLogs.map { remoteLog ->
+                    TripActivityLogEntity(
+                        groupId = localGroupId,
+                        syncKey = remoteLog.syncKey,
+                        eventType = remoteLog.eventType,
+                        actorMemberSyncKey = remoteLog.actorMemberSyncKey,
+                        actorName = remoteLog.actorName,
+                        title = remoteLog.title,
+                        detail = remoteLog.detail,
+                        amountCents = remoteLog.amountCents,
+                        currencyCode = remoteLog.currencyCode,
+                        relatedExpenseSyncKey = remoteLog.relatedExpenseSyncKey,
+                        createdAtEpochMs = remoteLog.createdAtEpochMs
+                    )
+                }
+                dao.insertActivityLogs(logEntities)
             }
         }
 

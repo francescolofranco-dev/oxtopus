@@ -157,6 +157,7 @@ actor TripSyncCoordinator {
         }
         await pushTripMetadataInternal(uid: uid, group: group)
         await backend.pushExpense(shareToken: group.shareToken, expense: cloudExpense)
+        await pushRecentActivityLogsInternal(uid: uid, shareToken: group.shareToken, groupId: groupId, limit: 5)
         ensureObservingTrip(shareToken: group.shareToken)
     }
 
@@ -190,6 +191,7 @@ actor TripSyncCoordinator {
             currencyCode: deletedExpense.currencyCode
         )
         await backend.softDeleteExpense(shareToken: shareToken, expense: cloudExpense, actorUid: uid, actorName: actorName)
+        await pushRecentActivityLogsInternal(uid: uid, shareToken: shareToken, groupId: deletedExpense.groupId, limit: 5)
     }
 
     func onTripSettlementChanged(groupId: Int64) async {
@@ -198,10 +200,11 @@ actor TripSyncCoordinator {
         await pushFullGroupInternal(uid: uid, groupId: groupId)
     }
 
-    func onMemberRemoved(shareToken: String, memberSyncKey: String) async {
+    func onMemberRemoved(groupId: Int64, shareToken: String, memberSyncKey: String) async {
         guard backend.isAvailable, shareToken.count >= 10, !memberSyncKey.isEmpty else { return }
-        guard await ensureSignedIn() != nil else { return }
+        guard let uid = await ensureSignedIn() else { return }
         await backend.removeMember(shareToken: shareToken, memberSyncKey: memberSyncKey)
+        await pushRecentActivityLogsInternal(uid: uid, shareToken: shareToken, groupId: groupId, limit: 3)
     }
 
     func onGroupLeft(shareToken: String) async {
@@ -277,8 +280,24 @@ actor TripSyncCoordinator {
         newMemberName: String?,
         newMemberColor: GroupThemeColor
     ) async {
-        guard backend.isAvailable, shareToken.count >= 10 else { return }
-        guard let uid = await ensureSignedIn() else { return }
+        guard backend.isAvailable, shareToken.count >= 10 else {
+            await store.recordLocalMemberJoined(
+                groupId: groupId,
+                claimedMemberSyncKey: claimedMemberSyncKey,
+                newMemberName: newMemberName
+            )
+            await onStateChanged()
+            return
+        }
+        guard let uid = await ensureSignedIn() else {
+            await store.recordLocalMemberJoined(
+                groupId: groupId,
+                claimedMemberSyncKey: claimedMemberSyncKey,
+                newMemberName: newMemberName
+            )
+            await onStateChanged()
+            return
+        }
         let group = await store.getGroupRecord(id: groupId)
         var newMemberSyncKey: String?
         if claimedMemberSyncKey == nil,
@@ -296,9 +315,43 @@ actor TripSyncCoordinator {
         ) {
             await applyRemoteSnapshotAndDownloadPhotos(remoteSnapshot)
         } else {
+            await store.recordLocalMemberJoined(
+                groupId: groupId,
+                claimedMemberSyncKey: claimedMemberSyncKey,
+                newMemberName: newMemberName
+            )
+            await onStateChanged()
             await pushFullGroupInternal(uid: uid, groupId: groupId)
         }
         ensureObservingTrip(shareToken: shareToken)
+    }
+
+    private func pushRecentActivityLogsInternal(
+        uid: String,
+        shareToken: String,
+        groupId: Int64,
+        limit: Int
+    ) async {
+        let recent = await store.getRecentActivityLogsForGroup(groupId: groupId, limit: limit)
+        for log in recent {
+            await backend.pushActivityLog(shareToken: shareToken, log: toCloudDoc(log, uid: uid))
+        }
+    }
+
+    private func toCloudDoc(_ record: TripActivityLogRecord, uid: String?) -> CloudActivityLogDoc {
+        CloudActivityLogDoc(
+            syncKey: record.syncKey,
+            eventType: record.eventType,
+            actorMemberSyncKey: record.actorMemberSyncKey,
+            actorUid: uid,
+            actorName: record.actorName,
+            title: record.title,
+            detail: record.detail,
+            amountCents: record.amountCents,
+            currencyCode: record.currencyCode,
+            relatedExpenseSyncKey: record.relatedExpenseSyncKey,
+            createdAtEpochMs: record.createdAtEpochMs
+        )
     }
 
     // MARK: - Private Helpers
@@ -416,8 +469,16 @@ actor TripSyncCoordinator {
             lastActorName: actorName
         )
 
+        let activityLogs = await store.getActivityLogsForGroup(groupId: groupId)
+        let cloudActivityLogs = activityLogs.map { toCloudDoc($0, uid: uid) }
+
         await backend.pushTripSnapshot(
-            CloudTripSnapshot(trip: cloudTrip, members: cloudMembers, expenses: cloudExpenses),
+            CloudTripSnapshot(
+                trip: cloudTrip,
+                members: cloudMembers,
+                expenses: cloudExpenses,
+                activityLogs: cloudActivityLogs
+            ),
             actorUid: uid
         )
     }

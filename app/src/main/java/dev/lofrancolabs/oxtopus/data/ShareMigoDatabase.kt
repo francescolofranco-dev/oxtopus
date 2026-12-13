@@ -14,9 +14,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         GroupMemberCrossRef::class,
         ExpenseEntity::class,
         ExpenseSplitEntity::class,
-        UserPreferencesEntity::class
+        UserPreferencesEntity::class,
+        TripActivityLogEntity::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = false
 )
 abstract class ShareMigoDatabase : RoomDatabase() {
@@ -97,6 +98,32 @@ abstract class ShareMigoDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `trip_activity_logs` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `groupId` INTEGER NOT NULL,
+                        `syncKey` TEXT NOT NULL,
+                        `eventType` TEXT NOT NULL,
+                        `actorMemberSyncKey` TEXT,
+                        `actorName` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `detail` TEXT NOT NULL,
+                        `amountCents` INTEGER,
+                        `currencyCode` TEXT,
+                        `relatedExpenseSyncKey` TEXT,
+                        `createdAtEpochMs` INTEGER NOT NULL,
+                        FOREIGN KEY(`groupId`) REFERENCES `expense_groups`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_trip_activity_logs_groupId` ON `trip_activity_logs` (`groupId`)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_trip_activity_logs_groupId_syncKey` ON `trip_activity_logs` (`groupId`, `syncKey`)")
+            }
+        }
+
         fun getInstance(context: Context): ShareMigoDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -112,7 +139,8 @@ abstract class ShareMigoDatabase : RoomDatabase() {
                         MIGRATION_6_7,
                         MIGRATION_7_8,
                         MIGRATION_8_9,
-                        MIGRATION_9_10
+                        MIGRATION_9_10,
+                        MIGRATION_10_11
                     )
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()

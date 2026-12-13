@@ -201,30 +201,92 @@ public struct UserPreferencesRecord: Codable, Equatable, Sendable {
     }
 }
 
+public struct TripActivityLogRecord: Codable, Equatable, Sendable {
+    public var id: Int64
+    public var groupId: Int64
+    public var syncKey: String
+    public var eventType: String
+    public var actorMemberSyncKey: String?
+    public var actorName: String
+    public var title: String
+    public var detail: String
+    public var amountCents: Int64?
+    public var currencyCode: String?
+    public var relatedExpenseSyncKey: String?
+    public var createdAtEpochMs: Int64
+
+    public init(
+        id: Int64,
+        groupId: Int64,
+        syncKey: String,
+        eventType: String,
+        actorMemberSyncKey: String? = nil,
+        actorName: String,
+        title: String,
+        detail: String = "",
+        amountCents: Int64? = nil,
+        currencyCode: String? = nil,
+        relatedExpenseSyncKey: String? = nil,
+        createdAtEpochMs: Int64
+    ) {
+        self.id = id
+        self.groupId = groupId
+        self.syncKey = syncKey
+        self.eventType = eventType
+        self.actorMemberSyncKey = actorMemberSyncKey
+        self.actorName = actorName
+        self.title = title
+        self.detail = detail
+        self.amountCents = amountCents
+        self.currencyCode = currencyCode
+        self.relatedExpenseSyncKey = relatedExpenseSyncKey
+        self.createdAtEpochMs = createdAtEpochMs
+    }
+}
+
 public struct OxtopusDatabaseSnapshot: Codable, Equatable, Sendable {
     public var nextMemberId: Int64
     public var nextGroupId: Int64
     public var nextExpenseId: Int64
+    public var nextActivityLogId: Int64
     public var members: [MemberRecord]
     public var groups: [ExpenseGroupRecord]
     public var expenses: [ExpenseRecord]
+    public var activityLogs: [TripActivityLogRecord]
     public var preferences: UserPreferencesRecord
 
     public init(
         nextMemberId: Int64 = 1,
         nextGroupId: Int64 = 1,
         nextExpenseId: Int64 = 1,
+        nextActivityLogId: Int64 = 1,
         members: [MemberRecord] = [],
         groups: [ExpenseGroupRecord] = [],
         expenses: [ExpenseRecord] = [],
+        activityLogs: [TripActivityLogRecord] = [],
         preferences: UserPreferencesRecord = UserPreferencesRecord()
     ) {
         self.nextMemberId = nextMemberId
         self.nextGroupId = nextGroupId
         self.nextExpenseId = nextExpenseId
+        self.nextActivityLogId = nextActivityLogId
         self.members = members
         self.groups = groups
         self.expenses = expenses
+        self.activityLogs = activityLogs
         self.preferences = preferences
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        nextMemberId = try container.decodeIfPresent(Int64.self, forKey: .nextMemberId) ?? 1
+        nextGroupId = try container.decodeIfPresent(Int64.self, forKey: .nextGroupId) ?? 1
+        nextExpenseId = try container.decodeIfPresent(Int64.self, forKey: .nextExpenseId) ?? 1
+        nextActivityLogId = try container.decodeIfPresent(Int64.self, forKey: .nextActivityLogId) ?? 1
+        members = try container.decodeIfPresent([MemberRecord].self, forKey: .members) ?? []
+        groups = try container.decodeIfPresent([ExpenseGroupRecord].self, forKey: .groups) ?? []
+        expenses = try container.decodeIfPresent([ExpenseRecord].self, forKey: .expenses) ?? []
+        activityLogs = try container.decodeIfPresent([TripActivityLogRecord].self, forKey: .activityLogs) ?? []
+        preferences = try container.decodeIfPresent(UserPreferencesRecord.self, forKey: .preferences) ?? UserPreferencesRecord()
     }
 }

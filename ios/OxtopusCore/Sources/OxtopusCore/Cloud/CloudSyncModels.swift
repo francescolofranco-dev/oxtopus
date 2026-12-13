@@ -318,15 +318,108 @@ public struct CloudTripDoc: Equatable, Codable, Sendable {
     }
 }
 
+public struct CloudActivityLogDoc: Equatable, Codable, Sendable {
+    public let syncKey: String
+    public let eventType: String
+    public let actorMemberSyncKey: String?
+    public let actorUid: String?
+    public let actorName: String
+    public let title: String
+    public let detail: String
+    public let amountCents: Int64?
+    public let currencyCode: String?
+    public let relatedExpenseSyncKey: String?
+    public let createdAtEpochMs: Int64
+
+    public init(
+        syncKey: String,
+        eventType: String,
+        actorMemberSyncKey: String? = nil,
+        actorUid: String? = nil,
+        actorName: String,
+        title: String,
+        detail: String = "",
+        amountCents: Int64? = nil,
+        currencyCode: String? = nil,
+        relatedExpenseSyncKey: String? = nil,
+        createdAtEpochMs: Int64
+    ) {
+        self.syncKey = syncKey
+        self.eventType = eventType
+        self.actorMemberSyncKey = actorMemberSyncKey
+        self.actorUid = actorUid
+        self.actorName = actorName
+        self.title = title
+        self.detail = detail
+        self.amountCents = amountCents
+        self.currencyCode = currencyCode
+        self.relatedExpenseSyncKey = relatedExpenseSyncKey
+        self.createdAtEpochMs = createdAtEpochMs
+    }
+
+    public func toDictionary() -> [String: Any] {
+        var dict: [String: Any] = [
+            "syncKey": syncKey,
+            "eventType": eventType,
+            "actorName": actorName,
+            "title": title,
+            "detail": detail,
+            "createdAtEpochMs": createdAtEpochMs
+        ]
+        dict["actorMemberSyncKey"] = actorMemberSyncKey ?? NSNull()
+        dict["actorUid"] = actorUid ?? NSNull()
+        dict["amountCents"] = amountCents ?? NSNull()
+        dict["currencyCode"] = currencyCode ?? NSNull()
+        dict["relatedExpenseSyncKey"] = relatedExpenseSyncKey ?? NSNull()
+        return dict
+    }
+
+    public static func fromDictionary(_ dict: [String: Any], fallbackSyncKey: String = "") -> CloudActivityLogDoc? {
+        let rawSync = (dict["syncKey"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let syncKey = rawSync.isEmpty ? fallbackSyncKey : rawSync
+        guard !syncKey.isEmpty else { return nil }
+
+        let eventType = (dict["eventType"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !eventType.isEmpty else { return nil }
+
+        let actorName = (dict["actorName"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let title = (dict["title"] as? String) ?? ""
+        let detail = (dict["detail"] as? String) ?? ""
+        let amountCents = (dict["amountCents"] as? NSNumber)?.int64Value
+        let createdAtEpochMs = (dict["createdAtEpochMs"] as? NSNumber)?.int64Value ?? 0
+
+        return CloudActivityLogDoc(
+            syncKey: syncKey,
+            eventType: eventType,
+            actorMemberSyncKey: nonBlankString(dict["actorMemberSyncKey"]),
+            actorUid: nonBlankString(dict["actorUid"]),
+            actorName: actorName,
+            title: title,
+            detail: detail,
+            amountCents: amountCents,
+            currencyCode: nonBlankString(dict["currencyCode"]),
+            relatedExpenseSyncKey: nonBlankString(dict["relatedExpenseSyncKey"]),
+            createdAtEpochMs: createdAtEpochMs
+        )
+    }
+}
+
 public struct CloudTripSnapshot: Equatable, Sendable {
     public let trip: CloudTripDoc
     public let members: [CloudMemberDoc]
     public let expenses: [CloudExpenseDoc]
+    public let activityLogs: [CloudActivityLogDoc]
 
-    public init(trip: CloudTripDoc, members: [CloudMemberDoc], expenses: [CloudExpenseDoc]) {
+    public init(
+        trip: CloudTripDoc,
+        members: [CloudMemberDoc],
+        expenses: [CloudExpenseDoc],
+        activityLogs: [CloudActivityLogDoc] = []
+    ) {
         self.trip = trip
         self.members = members
         self.expenses = expenses
+        self.activityLogs = activityLogs
     }
 }
 

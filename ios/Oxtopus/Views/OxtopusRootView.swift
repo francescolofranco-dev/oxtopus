@@ -13,6 +13,7 @@ struct OxtopusRootView: View {
     @State private var currentTab: MainTab = .home
     @State private var selectedTripId: Int64?
     @State private var showTripSettings = false
+    @State private var showTripActivityLog = false
     @State private var viewingProfileTarget: ProfileTarget?
 
     @State private var showExpenseScreen = false
@@ -96,7 +97,7 @@ struct OxtopusRootView: View {
                         homeTabContent(uiState: uiState, currentUser: currentUser, selectedDetail: selectedDetail, colors: colors)
 
                         if let toast = activeFeedbackToast {
-                            let hasBottomFab = (selectedDetail != nil && !showTripSettings) ||
+                            let hasBottomFab = (selectedDetail != nil && !showTripSettings && !showTripActivityLog) ||
                                 (selectedDetail == nil && !uiState.groups.isEmpty)
                             ConfirmationToast(
                                 title: toast.title,
@@ -329,6 +330,7 @@ struct OxtopusRootView: View {
                 onOpenExistingTrip: { existingId in
                     joinSheetRequest = nil
                     showTripSettings = false
+                    showTripActivityLog = false
                     selectedTripId = existingId
                     currentTab = .home
                 },
@@ -399,6 +401,8 @@ struct OxtopusRootView: View {
         .preferredColorScheme(preferredColorScheme)
         .tint(colors.primary)
         .onChange(of: selectedTripId) { _, _ in
+            showTripSettings = false
+            showTripActivityLog = false
             showTripSettlementsSheet = false
         }
         .onChange(of: incomingInviteURI, initial: true) { _, uri in
@@ -472,6 +476,11 @@ struct OxtopusRootView: View {
         case .tripDetail, .tripDetailDark:
             currentTab = .home
             selectedTripId = 1
+        case .activityLog, .activityLogDark:
+            currentTab = .home
+            selectedTripId = 1
+            try? await Task.sleep(for: .milliseconds(350))
+            showTripActivityLog = true
         case .addExpense:
             currentTab = .home
             selectedTripId = 1
@@ -588,6 +597,12 @@ struct OxtopusRootView: View {
                     )
                 }
             )
+        } else if let selectedDetail, showTripActivityLog {
+            TripActivityLogView(
+                detail: selectedDetail,
+                onBack: { showTripActivityLog = false },
+                onClickExpense: { selectedActivityDetail = $0 }
+            )
         } else if let selectedDetail {
             TripDetailView(
                 detail: selectedDetail,
@@ -604,6 +619,7 @@ struct OxtopusRootView: View {
                     shareTripPayload = viewModel.generateSharePayload(groupId: selectedDetail.summary.id)
                 },
                 onOpenTripSettings: { showTripSettings = true },
+                onOpenActivityLog: { showTripActivityLog = true },
                 onSettleMyPart: {
                     let generator = UINotificationFeedbackGenerator()
                     generator.notificationOccurred(.success)
@@ -779,6 +795,7 @@ struct OxtopusRootView: View {
             incomingInviteURI = nil
             if let existingGroupId = viewModel.findGroupIdByShareToken(decoded.shareToken) {
                 showTripSettings = false
+                showTripActivityLog = false
                 currentTab = .home
                 selectedTripId = existingGroupId
             } else {
@@ -802,6 +819,7 @@ struct OxtopusRootView: View {
               let token, !token.isEmpty else { return }
         if let targetId = viewModel.findGroupIdByShareToken(token) {
             showTripSettings = false
+            showTripActivityLog = false
             currentTab = .home
             selectedTripId = targetId
         }

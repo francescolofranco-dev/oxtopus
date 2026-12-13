@@ -78,6 +78,7 @@ import dev.lofrancolabs.oxtopus.ui.screens.AddEditExpenseScreen
 import dev.lofrancolabs.oxtopus.ui.screens.HomeScreen
 import dev.lofrancolabs.oxtopus.ui.screens.MemberProfileScreen
 import dev.lofrancolabs.oxtopus.ui.screens.SettingsScreen
+import dev.lofrancolabs.oxtopus.ui.screens.TripActivityLogScreen
 import dev.lofrancolabs.oxtopus.ui.screens.TripDetailScreen
 import dev.lofrancolabs.oxtopus.ui.screens.TripSettingsScreen
 import dev.lofrancolabs.oxtopus.ui.screens.WelcomeNameScreen
@@ -103,6 +104,7 @@ fun ShareMigoApp(
     var currentTab by remember { mutableStateOf(MainTab.HOME) }
     var selectedTripId by remember { mutableStateOf<Long?>(null) }
     var showTripSettings by remember { mutableStateOf(false) }
+    var showTripActivityLog by remember { mutableStateOf(false) }
     var viewingProfileTarget by remember { mutableStateOf<Pair<Member, Long?>?>(null) }
 
     var showExpenseScreen by remember { mutableStateOf(false) }
@@ -115,6 +117,7 @@ fun ShareMigoApp(
         currentTab == MainTab.HOME &&
         selectedTripId != null &&
         !showTripSettings &&
+        !showTripActivityLog &&
         uiState.groupDetails[selectedTripId] != null
 
     ShareMigoTheme(
@@ -234,13 +237,15 @@ fun ShareMigoApp(
         }
 
         BackHandler(
-            enabled = !showExpenseScreen && viewingProfileTarget == null && (showTripSettings || selectedTripId != null || currentTab != MainTab.HOME)
+            enabled = !showExpenseScreen && viewingProfileTarget == null && (showTripSettings || showTripActivityLog || selectedTripId != null || currentTab != MainTab.HOME)
         ) {
             when {
                 currentTab == MainTab.HOME && showTripSettings -> showTripSettings = false
+                currentTab == MainTab.HOME && showTripActivityLog -> showTripActivityLog = false
                 currentTab == MainTab.HOME && selectedTripId != null -> selectedTripId = null
                 else -> {
                     showTripSettings = false
+                    showTripActivityLog = false
                     currentTab = MainTab.HOME
                 }
             }
@@ -254,6 +259,7 @@ fun ShareMigoApp(
                         val existingGroupId = viewModel.findGroupIdByShareToken(result.payload.shareToken)
                         if (existingGroupId != null) {
                             showTripSettings = false
+                            showTripActivityLog = false
                             currentTab = MainTab.HOME
                             selectedTripId = existingGroupId
                         } else {
@@ -278,6 +284,7 @@ fun ShareMigoApp(
                 val targetGroupId = viewModel.findGroupIdByShareToken(token)
                 if (targetGroupId != null) {
                     showTripSettings = false
+                    showTripActivityLog = false
                     currentTab = MainTab.HOME
                     selectedTripId = targetGroupId
                 }
@@ -288,16 +295,24 @@ fun ShareMigoApp(
         val homeScrollState = rememberScrollState()
         val tripScrollState = rememberScrollState()
         val tripSettingsScrollState = rememberScrollState()
+        val tripActivityLogScrollState = rememberScrollState()
         val settingsScrollState = rememberScrollState()
 
         LaunchedEffect(selectedTripId) {
             showTripSettings = false
+            showTripActivityLog = false
             tripScrollState.scrollTo(0)
         }
 
         LaunchedEffect(showTripSettings) {
             if (showTripSettings) {
                 tripSettingsScrollState.scrollTo(0)
+            }
+        }
+
+        LaunchedEffect(showTripActivityLog) {
+            if (showTripActivityLog) {
+                tripActivityLogScrollState.scrollTo(0)
             }
         }
 
@@ -310,6 +325,7 @@ fun ShareMigoApp(
                     onSelectTab = { tab ->
                         if (tab == MainTab.HOME) {
                             showTripSettings = false
+                            showTripActivityLog = false
                             selectedTripId = null
                         }
                         currentTab = tab
@@ -393,6 +409,19 @@ fun ShareMigoApp(
                             }
                         )
                     }
+                } else if (selectedDetail != null && showTripActivityLog) {
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = 560.dp)
+                            .fillMaxWidth()
+                            .verticalScroll(tripActivityLogScrollState)
+                    ) {
+                        TripActivityLogScreen(
+                            detail = selectedDetail,
+                            onBack = { showTripActivityLog = false },
+                            onClickExpense = { selectedActivityDetail = it }
+                        )
+                    }
                 } else if (selectedDetail != null) {
                     Column(
                         modifier = Modifier
@@ -413,6 +442,9 @@ fun ShareMigoApp(
                             },
                             onOpenTripSettings = {
                                 showTripSettings = true
+                            },
+                            onOpenActivityLog = {
+                                showTripActivityLog = true
                             },
                             onSettleMyPart = {
                                 val hapticType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -584,7 +616,7 @@ fun ShareMigoApp(
                     }
                 }
 
-                val hasBottomFab = (selectedDetail != null && !showTripSettings) ||
+                val hasBottomFab = (selectedDetail != null && !showTripSettings && !showTripActivityLog) ||
                     (selectedDetail == null && currentTab == MainTab.HOME && uiState.groups.isNotEmpty())
                 AnimatedVisibility(
                     visible = activeFeedbackToast != null,
@@ -768,6 +800,7 @@ fun ShareMigoApp(
                     joinInitialPayload = null
                     joinInitialError = null
                     showTripSettings = false
+                    showTripActivityLog = false
                     selectedTripId = existingGroupId
                     currentTab = MainTab.HOME
                 },

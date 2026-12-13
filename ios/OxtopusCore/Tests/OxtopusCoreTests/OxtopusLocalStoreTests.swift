@@ -329,4 +329,137 @@ final class OxtopusLocalStoreTests: XCTestCase {
         XCTAssertEqual(pushMap?["expense_updated"], false)
         XCTAssertEqual(emailMap?["expense_added"], false)
     }
+
+    func testActivityLogRecordsAllTripEventsAndMergesRemoteWithoutDuplicates() async throws {
+        let store = OxtopusLocalStore(storageURL: nil)
+        await store.ensureSeeded()
+        await store.updatePreferences(UserPreferences(userName: "Francesco"))
+
+        let groupId = await store.saveGroup(
+            groupId: nil,
+            name: "Rome",
+            currency: .eur,
+            simplifyDebts: true,
+            customPhotoPath: nil
+        )
+        // Update trip name + toggle simplify debts
+        await store.saveGroup(
+            groupId: groupId,
+            name: "Rome Weekend",
+            currency: .eur,
+            simplifyDebts: true,
+            customPhotoPath: nil
+        )
+        await store.toggleTripSimplifyDebts(groupId: groupId, enabled: false)
+
+        let selfId = (await store.buildUiState()).currentUser!.id
+        let expId = await store.saveExpense(
+            expenseId: nil,
+            groupId: groupId,
+            description: "Pasta",
+            totalAmountCents: 2400,
+            paidByMemberId: selfId,
+            splitType: .equal,
+            categoryIconKey: .utensils,
+            splitsByMember: [selfId: 2400]
+        )
+        // Edit expense amount and description
+        await store.saveExpense(
+            expenseId: expId,
+            groupId: groupId,
+            description: "Trattoria Dinner",
+            totalAmountCents: 3600,
+            paidByMemberId: selfId,
+            splitType: .equal,
+            categoryIconKey: .utensils,
+            splitsByMember: [selfId: 3600],
+            notes: "With wine"
+        )
+        // Settle & reopen
+        await store.setTripManuallySettled(groupId: groupId, settled: true)
+        await store.setTripManuallySettled(groupId: groupId, settled: false)
+        // Delete expense
+        await store.deleteExpense(expenseId: expId)
+
+        var detail = await store.buildUiState().groupDetails[groupId]!
+        let types = detail.activityLogs.map(\.eventType)
+        XCTAssertTrue(types.contains(.tripCreated))
+        XCTAssertTrue(types.contains(.tripUpdated))
+        XCTAssertTrue(types.contains(.expenseAdded))
+        XCTAssertTrue(types.contains(.expenseUpdated))
+        XCTAssertTrue(types.contains(.tripSettled))
+        XCTAssertTrue(types.contains(.tripReopened))
+        XCTAssertTrue(types.contains(.expenseDeleted))
+
+        let updateLog = detail.activityLogs.first { $0.eventType == .expenseUpdated }
+        XCTAssertNotNil(updateLog)
+        XCTAssertTrue(updateLog!.detail.contains("Renamed from \"Pasta\""))
+        XCTAssertTrue(updateLog!.detail.contains("€24.00 → €36.00"))
+        XCTAssertEqual(updateLog!.headline, "You updated \"Trattoria Dinner\"")
+        XCTAssertNil(updateLog!.relatedExpenseId) // expense was subsequently deleted
+
+        // Merge remote activity log twice and ensure no duplication
+        let group = await store.getGroupRecord(id: groupId)!
+        let remoteLog = CloudActivityLogDoc(
+            syncKey: "join_uid2_1234",
+            eventType: "member_joined",
+            actorMemberSyncKey: "m-elena",
+            actorUid: "uid2",
+            actorName: "Elena",
+            title: "Elena",
+            detail: "Joined via invite link",
+            createdAtEpochMs: Int64(Date().timeIntervalSince1970 * 1000.0) + 5000
+        )
+        let remoteSnapshot = CloudTripSnapshot(
+            trip: CloudTripDoc(
+                shareToken: group.shareToken,
+                name: group.name,
+                iconKey: group.iconKey,
+                colorKey: group.colorKey,
+                currencyCode: group.currencyCode,
+                simplifyDebts: group.simplifyDebts,
+                isManuallySettled: group.isManuallySettled,
+                createdAtEpochMs: group.createdAtEpochMs,
+                updatedAtEpochMs: group.updatedAtEpochMs + 5000,
+                memberUids: ["uid1", "uid2"]
+            ),
+            members: [
+                CloudMemberDoc(syncKey: "m-elena", name: "Elena", avatarColorKey: "MINT", claimedByUid: "uid2")
+            ],
+            expenses: [],
+            activityLogs: [remoteLog]
+        )
+        _ = await store.applyRemoteSnapshot(remoteSnapshot, currentUid: "uid1", cachedFileExists: { _ in nil })
+        _ = await store.applyRemoteSnapshot(remoteSnapshot, currentUid: "uid1", cachedFileExists: { _ in nil })
+
+        detail = await store.buildUiState().groupDetails[groupId]!
+        let joinLogs = detail.activityLogs.filter { $0.syncKey == "join_uid2_1234" }
+        XCTAssertEqual(joinLogs.count, 1)
+        XCTAssertEqual(joinLogs[0].headline, "Elena joined the trip")
+
+        // Verify filter categories
+        XCTAssertEqual(TripActivityLogHelper.filterLogs(detail.activityLogs, filter: .people).count, 1)
+        XCTAssertEqual(TripActivityLogHelper.filterLogs(detail.activityLogs, filter: .expenses).count, 3)
+
+        // Verify CloudActivityLogDoc round-trip
+        let parsedRemote = CloudActivityLogDoc.fromDictionary(remoteLog.toDictionary())
+        XCTAssertEqual(parsedRemote, remoteLog)
+        XCTAssertNil(CloudActivityLogDoc.fromDictionary(["title": "missing eventType"], fallbackSyncKey: "k1"))
+
+        // Verify legacy snapshot JSON without activityLogs decodes cleanly
+        let legacySnapshotJson = """
+        {
+          "nextMemberId": 2,
+          "nextGroupId": 2,
+          "nextExpenseId": 1,
+          "members": [],
+          "groups": [],
+          "expenses": [],
+          "preferences": {}
+        }
+        """
+        let decodedSnapshot = try JSONDecoder().decode(OxtopusDatabaseSnapshot.self, from: Data(legacySnapshotJson.utf8))
+        XCTAssertTrue(decodedSnapshot.activityLogs.isEmpty)
+        XCTAssertEqual(decodedSnapshot.nextActivityLogId, 1)
+    }
 }

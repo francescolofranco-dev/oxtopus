@@ -9,6 +9,7 @@ struct TripDetailView: View {
     let onAddExpense: () -> Void
     let onShareTrip: () -> Void
     let onOpenTripSettings: () -> Void
+    var onOpenActivityLog: () -> Void = {}
     let onSettleMyPart: () -> Void
     let onSettleWholeTrip: () -> Void
     let onReopenTrip: () -> Void
@@ -236,6 +237,7 @@ struct TripDetailView: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             actionPill(title: "Invite friends", filled: false, action: onShareTrip)
+                            actionPill(title: "Activity", filled: false, action: onOpenActivityLog)
                             actionPill(title: "Totals", filled: false) {
                                 showTotalsSheet = true
                             }

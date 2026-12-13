@@ -208,10 +208,67 @@ data class CloudTripDoc(
     }
 }
 
+data class CloudActivityLogDoc(
+    val syncKey: String,
+    val eventType: String,
+    val actorMemberSyncKey: String? = null,
+    val actorUid: String? = null,
+    val actorName: String,
+    val title: String,
+    val detail: String = "",
+    val amountCents: Long? = null,
+    val currencyCode: String? = null,
+    val relatedExpenseSyncKey: String? = null,
+    val createdAtEpochMs: Long
+) {
+    fun toMap(): Map<String, Any?> = hashMapOf<String, Any?>(
+        "syncKey" to syncKey,
+        "eventType" to eventType,
+        "actorMemberSyncKey" to actorMemberSyncKey,
+        "actorUid" to actorUid,
+        "actorName" to actorName,
+        "title" to title,
+        "detail" to detail,
+        "amountCents" to amountCents,
+        "currencyCode" to currencyCode,
+        "relatedExpenseSyncKey" to relatedExpenseSyncKey,
+        "createdAtEpochMs" to createdAtEpochMs
+    )
+
+    companion object {
+        fun fromMap(map: Map<*, *>, fallbackSyncKey: String = ""): CloudActivityLogDoc? {
+            val syncKey = (map["syncKey"] as? String)?.trim()?.ifEmpty { fallbackSyncKey } ?: fallbackSyncKey
+            if (syncKey.isEmpty()) return null
+            val eventType = (map["eventType"] as? String)?.trim().orEmpty()
+            if (eventType.isEmpty()) return null
+            val actorName = (map["actorName"] as? String)?.trim().orEmpty()
+            val title = (map["title"] as? String).orEmpty()
+            val detail = (map["detail"] as? String).orEmpty()
+            val amountCents = (map["amountCents"] as? Number)?.toLong()
+            val currencyCode = (map["currencyCode"] as? String)?.takeIf { it.isNotBlank() }
+            val createdAtEpochMs = (map["createdAtEpochMs"] as? Number)?.toLong() ?: 0L
+            return CloudActivityLogDoc(
+                syncKey = syncKey,
+                eventType = eventType,
+                actorMemberSyncKey = (map["actorMemberSyncKey"] as? String)?.takeIf { it.isNotBlank() },
+                actorUid = (map["actorUid"] as? String)?.takeIf { it.isNotBlank() },
+                actorName = actorName,
+                title = title,
+                detail = detail,
+                amountCents = amountCents,
+                currencyCode = currencyCode,
+                relatedExpenseSyncKey = (map["relatedExpenseSyncKey"] as? String)?.takeIf { it.isNotBlank() },
+                createdAtEpochMs = createdAtEpochMs
+            )
+        }
+    }
+}
+
 data class CloudTripSnapshot(
     val trip: CloudTripDoc,
     val members: List<CloudMemberDoc>,
-    val expenses: List<CloudExpenseDoc>
+    val expenses: List<CloudExpenseDoc>,
+    val activityLogs: List<CloudActivityLogDoc> = emptyList()
 )
 
 data class CloudUserProfile(

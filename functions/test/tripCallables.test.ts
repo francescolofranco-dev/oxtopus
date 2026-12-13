@@ -1,15 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
   executeJoinTripTransaction,
+  executeLeaveTripTransaction,
   JoinTripTransactionStore,
+  LeaveTripTransactionStore,
 } from "../src/callables/tripCallables";
-import { MemberDoc, TripDoc } from "../src/types";
+import { MemberDoc, TripActivityLogDoc, TripDoc } from "../src/types";
 
 function createInMemoryStore(initialTrip: TripDoc | null, initialMembers: MemberDoc[] = []) {
   let trip: TripDoc | null = initialTrip ? { ...initialTrip, memberUids: [...initialTrip.memberUids] } : null;
   const members = new Map<string, Partial<MemberDoc>>(
     initialMembers.map((m) => [m.syncKey, { ...m }])
   );
+  const activityLogs = new Map<string, TripActivityLogDoc>();
   let tripUpdates = 0;
 
   const store: JoinTripTransactionStore = {
@@ -37,12 +40,16 @@ function createInMemoryStore(initialTrip: TripDoc | null, initialMembers: Member
         trip = { ...trip, ...data };
       }
     },
+    setActivityLog(syncKey: string, data: TripActivityLogDoc) {
+      activityLogs.set(syncKey, data);
+    },
   };
 
   return {
     store,
     getTrip: () => trip,
     getMembers: () => Array.from(members.values()),
+    getActivityLogs: () => Array.from(activityLogs.values()),
     getTripUpdates: () => tripUpdates,
   };
 }
@@ -87,6 +94,14 @@ describe("executeJoinTripTransaction", () => {
     expect(mem.getMembers()).toHaveLength(2);
     expect(mem.getMembers().find((m) => m.syncKey === "m-elena-1")?.claimedByUid).toBe("elena-uid");
     expect(mem.getTripUpdates()).toBe(1);
+    expect(mem.getActivityLogs()).toHaveLength(1);
+    expect(mem.getActivityLogs()[0]).toMatchObject({
+      eventType: "member_joined",
+      actorUid: "elena-uid",
+      actorMemberSyncKey: "m-elena-1",
+      actorName: "Elena",
+      createdAtEpochMs: 1_700_000_010_000,
+    });
   });
 
   it("does not create a second member doc or update tripRef when already joined with claimedByUid", async () => {
@@ -191,5 +206,89 @@ describe("executeJoinTripTransaction", () => {
     expect(mem.getMembers()).toHaveLength(1);
     expect(mem.getMembers().find((m) => m.syncKey === "m-elena-2")).toBeUndefined();
     expect(mem.getTripUpdates()).toBe(0);
+    expect(mem.getActivityLogs()).toHaveLength(0);
+  });
+});
+
+describe("executeLeaveTripTransaction", () => {
+  function createLeaveStore(
+    initialTrip: TripDoc | null,
+    initialMembers: MemberDoc[] = [],
+    userDisplayNames: Record<string, string> = {}
+  ) {
+    let trip: TripDoc | null = initialTrip ? { ...initialTrip, memberUids: [...initialTrip.memberUids] } : null;
+    const activityLogs = new Map<string, TripActivityLogDoc>();
+    let deleted = false;
+
+    const store: LeaveTripTransactionStore = {
+      async getTrip() {
+        return trip;
+      },
+      async findClaimedMemberByUid(uid: string) {
+        return initialMembers.find((m) => m.claimedByUid === uid) ?? null;
+      },
+      async getUserDisplayName(uid: string) {
+        return userDisplayNames[uid] ?? null;
+      },
+      deleteTrip() {
+        deleted = true;
+        trip = null;
+      },
+      removeMemberUid(uid: string, now: number) {
+        if (trip) {
+          trip = {
+            ...trip,
+            memberUids: trip.memberUids.filter((id) => id !== uid),
+            updatedAtEpochMs: now,
+          };
+        }
+      },
+      setActivityLog(syncKey: string, data: TripActivityLogDoc) {
+        activityLogs.set(syncKey, data);
+      },
+    };
+
+    return {
+      store,
+      getTrip: () => trip,
+      isDeleted: () => deleted,
+      getActivityLogs: () => Array.from(activityLogs.values()),
+    };
+  }
+
+  it("records a member_left activity log when other members remain", async () => {
+    const mem = createLeaveStore(
+      makeBaseTrip(["creator-uid", "elena-uid"]),
+      [
+        { syncKey: "m-creator", name: "Alex", avatarColorKey: "SAND", claimedByUid: "creator-uid" },
+        { syncKey: "m-elena", name: "Elena", avatarColorKey: "MINT", claimedByUid: "elena-uid" },
+      ]
+    );
+
+    const result = await executeLeaveTripTransaction(mem.store, "elena-uid", 1_700_000_090_000);
+
+    expect(result).toEqual({ deleted: false, remainingMembers: 1 });
+    expect(mem.isDeleted()).toBe(false);
+    expect(mem.getTrip()?.memberUids).toEqual(["creator-uid"]);
+    expect(mem.getActivityLogs()).toHaveLength(1);
+    expect(mem.getActivityLogs()[0]).toMatchObject({
+      eventType: "member_left",
+      actorUid: "elena-uid",
+      actorMemberSyncKey: "m-elena",
+      actorName: "Elena",
+      createdAtEpochMs: 1_700_000_090_000,
+    });
+  });
+
+  it("deletes the trip without writing an activity log when the last member leaves", async () => {
+    const mem = createLeaveStore(makeBaseTrip(["creator-uid"]), [
+      { syncKey: "m-creator", name: "Alex", avatarColorKey: "SAND", claimedByUid: "creator-uid" },
+    ]);
+
+    const result = await executeLeaveTripTransaction(mem.store, "creator-uid", 1_700_000_095_000);
+
+    expect(result).toEqual({ deleted: true, remainingMembers: 0 });
+    expect(mem.isDeleted()).toBe(true);
+    expect(mem.getActivityLogs()).toHaveLength(0);
   });
 });

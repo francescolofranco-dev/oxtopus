@@ -268,6 +268,7 @@ export const onTripDeleted = onDocumentDeleted("trips/{shareToken}", async (even
   await Promise.all([
     deleteSubcollectionInBatches(tripRef.collection("members")),
     deleteSubcollectionInBatches(tripRef.collection("expenses")),
+    deleteSubcollectionInBatches(tripRef.collection("activity")),
     deleteStoragePrefixQuietly(`trips/${shareToken}/`),
   ]);
 });

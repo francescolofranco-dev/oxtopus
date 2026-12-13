@@ -16,6 +16,7 @@ interface CloudBackendClient {
     suspend fun upsertMember(shareToken: String, member: CloudMemberDoc)
     suspend fun removeMember(shareToken: String, memberSyncKey: String)
     suspend fun pushExpense(shareToken: String, expense: CloudExpenseDoc)
+    suspend fun pushActivityLog(shareToken: String, log: CloudActivityLogDoc)
     suspend fun softDeleteExpense(
         shareToken: String,
         expense: CloudExpenseDoc,

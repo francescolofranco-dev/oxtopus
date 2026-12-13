@@ -29,6 +29,7 @@ final class FirebaseCloudBackendClient: CloudBackendClient, @unchecked Sendable 
     private static let collectionTrips = "trips"
     private static let subcollectionMembers = "members"
     private static let subcollectionExpenses = "expenses"
+    private static let subcollectionActivity = "activity"
 
     var isAvailable: Bool {
         #if canImport(FirebaseCore)
@@ -146,17 +147,26 @@ final class FirebaseCloudBackendClient: CloudBackendClient, @unchecked Sendable 
 
             try await tripRef.setData(updatedTrip.toDictionary(), merge: true)
 
-            if !snapshot.members.isEmpty || !snapshot.expenses.isEmpty {
+            var writeOps: [(DocumentReference, [String: Any])] = []
+            for member in snapshot.members {
+                writeOps.append((tripRef.collection(Self.subcollectionMembers).document(member.syncKey), member.toDictionary()))
+            }
+            for expense in snapshot.expenses {
+                writeOps.append((tripRef.collection(Self.subcollectionExpenses).document(expense.syncKey), expense.toDictionary()))
+            }
+            for log in snapshot.activityLogs {
+                writeOps.append((tripRef.collection(Self.subcollectionActivity).document(log.syncKey), log.toDictionary()))
+            }
+            var offset = 0
+            while offset < writeOps.count {
+                let end = min(offset + 400, writeOps.count)
                 let batch = db.batch()
-                for member in snapshot.members {
-                    let memberRef = tripRef.collection(Self.subcollectionMembers).document(member.syncKey)
-                    batch.setData(member.toDictionary(), forDocument: memberRef, merge: true)
-                }
-                for expense in snapshot.expenses {
-                    let expRef = tripRef.collection(Self.subcollectionExpenses).document(expense.syncKey)
-                    batch.setData(expense.toDictionary(), forDocument: expRef, merge: true)
+                for i in offset..<end {
+                    let (ref, data) = writeOps[i]
+                    batch.setData(data, forDocument: ref, merge: true)
                 }
                 try await batch.commit()
+                offset = end
             }
         } catch {
             Self.logger.warning("pushTripSnapshot failed for \(snapshot.trip.shareToken, privacy: .public): \(error.localizedDescription, privacy: .public)")
@@ -255,6 +265,22 @@ final class FirebaseCloudBackendClient: CloudBackendClient, @unchecked Sendable 
         #endif
     }
 
+    func pushActivityLog(shareToken: String, log: CloudActivityLogDoc) async {
+        #if canImport(FirebaseFirestore)
+        guard isAvailable else { return }
+        do {
+            try await Firestore.firestore()
+                .collection(Self.collectionTrips)
+                .document(shareToken)
+                .collection(Self.subcollectionActivity)
+                .document(log.syncKey)
+                .setData(log.toDictionary(), merge: true)
+        } catch {
+            Self.logger.warning("pushActivityLog failed for \(shareToken, privacy: .public)/\(log.syncKey, privacy: .public): \(error.localizedDescription, privacy: .public)")
+        }
+        #endif
+    }
+
     func softDeleteExpense(
         shareToken: String,
         expense: CloudExpenseDoc,
@@ -325,7 +351,14 @@ final class FirebaseCloudBackendClient: CloudBackendClient, @unchecked Sendable 
                 .compactMap { CloudMemberDoc.fromDictionary($0) } ?? []
             let expenses = (root["expenses"] as? [[String: Any]])?
                 .compactMap { CloudExpenseDoc.fromDictionary($0) } ?? []
-            return CloudTripSnapshot(trip: tripDoc, members: members, expenses: expenses)
+            let activityLogs = (root["activityLogs"] as? [[String: Any]])?
+                .compactMap { CloudActivityLogDoc.fromDictionary($0) } ?? []
+            return CloudTripSnapshot(
+                trip: tripDoc,
+                members: members,
+                expenses: expenses,
+                activityLogs: activityLogs
+            )
         } catch {
             Self.logger.warning("joinTrip failed for \(shareToken, privacy: .public): \(error.localizedDescription, privacy: .public)")
             return nil
@@ -412,16 +445,25 @@ final class FirebaseCloudBackendClient: CloudBackendClient, @unchecked Sendable 
             var latestTrip: CloudTripDoc?
             var latestMembers: [CloudMemberDoc]?
             var latestExpenses: [CloudExpenseDoc]?
+            var latestActivityLogs: [CloudActivityLogDoc]?
 
             func tryYield() {
                 lock.lock()
                 defer { lock.unlock() }
                 guard let trip = latestTrip,
                       let members = latestMembers,
-                      let expenses = latestExpenses else {
+                      let expenses = latestExpenses,
+                      let activityLogs = latestActivityLogs else {
                     return
                 }
-                continuation.yield(CloudTripSnapshot(trip: trip, members: members, expenses: expenses))
+                continuation.yield(
+                    CloudTripSnapshot(
+                        trip: trip,
+                        members: members,
+                        expenses: expenses,
+                        activityLogs: activityLogs
+                    )
+                )
             }
 
             let tripReg = tripRef.addSnapshotListener { snap, _ in
@@ -458,10 +500,23 @@ final class FirebaseCloudBackendClient: CloudBackendClient, @unchecked Sendable 
                 }
             }
 
+            let activityReg = tripRef.collection(Self.subcollectionActivity).addSnapshotListener { snap, _ in
+                if let snap {
+                    let list = snap.documents.compactMap { doc in
+                        CloudActivityLogDoc.fromDictionary(doc.data(), fallbackSyncKey: doc.documentID)
+                    }
+                    lock.lock()
+                    latestActivityLogs = list
+                    lock.unlock()
+                    tryYield()
+                }
+            }
+
             continuation.onTermination = { _ in
                 tripReg.remove()
                 membersReg.remove()
                 expensesReg.remove()
+                activityReg.remove()
             }
         }
         #else

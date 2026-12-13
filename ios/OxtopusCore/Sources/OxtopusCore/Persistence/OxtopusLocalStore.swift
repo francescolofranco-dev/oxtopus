@@ -298,15 +298,47 @@ public actor OxtopusLocalStore {
             return lhs.id > rhs.id
         }
 
+        let recordedLogsByGroup: [Int64: [RecordedTripActivityLog]] = Dictionary(
+            grouping: snapshot.activityLogs.map { rec in
+                RecordedTripActivityLog(
+                    syncKey: rec.syncKey,
+                    groupId: rec.groupId,
+                    eventType: TripActivityEventType.fromWireKey(rec.eventType),
+                    actorMemberSyncKey: rec.actorMemberSyncKey,
+                    actorName: rec.actorName,
+                    title: rec.title,
+                    detail: rec.detail,
+                    amountCents: rec.amountCents,
+                    currencyCode: rec.currencyCode,
+                    relatedExpenseSyncKey: rec.relatedExpenseSyncKey,
+                    createdAtEpochMs: rec.createdAtEpochMs
+                )
+            },
+            by: \.groupId
+        )
+
         let groupDetails = Dictionary(uniqueKeysWithValues: groupSummaries.map { summary in
-            (
+            let groupActivities = activitiesByGroup[summary.id] ?? []
+            let tripCreatedAt = groupsById[summary.id]?.createdAtEpochMs ?? 0
+            let displayLogs = TripActivityLogHelper.buildDisplayLogs(
+                groupId: summary.id,
+                tripName: summary.name,
+                tripCreatedAtEpochMs: tripCreatedAt,
+                tripCurrency: summary.currency,
+                members: summary.members,
+                identityMemberId: summary.identityMemberId,
+                activities: groupActivities,
+                recordedLogs: recordedLogsByGroup[summary.id] ?? []
+            )
+            return (
                 summary.id,
                 GroupDetailUiModel(
                     summary: summary,
                     memberBalances: ledger.groupNetBalancesByMember[summary.id] ?? [:],
                     suggestedTransfers: ledger.groupSuggestedTransfers[summary.id] ?? [],
-                    activities: activitiesByGroup[summary.id] ?? [],
-                    memberBalancesByCurrency: ledger.groupNetBalancesByCurrency[summary.id] ?? [:]
+                    activities: groupActivities,
+                    memberBalancesByCurrency: ledger.groupNetBalancesByCurrency[summary.id] ?? [:],
+                    activityLogs: displayLogs
                 )
             )
         })
@@ -360,6 +392,49 @@ public actor OxtopusLocalStore {
 
     public func getExpensesForGroup(groupId: Int64) -> [ExpenseRecord] {
         snapshot.expenses.filter { $0.groupId == groupId }
+    }
+
+    public func getActivityLogsForGroup(groupId: Int64) -> [TripActivityLogRecord] {
+        snapshot.activityLogs
+            .filter { $0.groupId == groupId }
+            .sorted { lhs, rhs in
+                if lhs.createdAtEpochMs != rhs.createdAtEpochMs {
+                    return lhs.createdAtEpochMs > rhs.createdAtEpochMs
+                }
+                return lhs.id > rhs.id
+            }
+    }
+
+    public func getRecentActivityLogsForGroup(groupId: Int64, limit: Int) -> [TripActivityLogRecord] {
+        Array(getActivityLogsForGroup(groupId: groupId).prefix(max(0, limit)))
+    }
+
+    public func recordLocalMemberJoined(
+        groupId: Int64,
+        claimedMemberSyncKey: String?,
+        newMemberName: String?
+    ) {
+        guard let group = getGroupRecord(id: groupId) else { return }
+        let identityMember = group.identityMemberId.flatMap { getMemberRecord(id: $0) }
+        let memberSyncKey = claimedMemberSyncKey ?? identityMember?.syncKey
+        let trimmedNew = (newMemberName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let memberName: String = {
+            if !trimmedNew.isEmpty { return trimmedNew }
+            if let name = identityMember?.name.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+                return name
+            }
+            return resolveActorName(identityMemberId: group.identityMemberId)
+        }()
+        appendActivityLog(
+            groupId: groupId,
+            eventType: .memberJoined,
+            title: memberName,
+            detail: "Joined via invite link",
+            createdAtEpochMs: Self.nowEpochMs(),
+            actorMemberSyncKeyOverride: memberSyncKey,
+            actorNameOverride: memberName
+        )
+        persist()
     }
 
     public func getGroupCleanupPhotoPaths(groupId: Int64) -> [String] {
@@ -424,14 +499,53 @@ public actor OxtopusLocalStore {
         } else {
             snapshot.groups.append(record)
         }
+
+        if existing == nil {
+            appendActivityLog(
+                groupId: id,
+                eventType: .tripCreated,
+                title: trimmedName,
+                detail: "Default currency \(currency.code)",
+                createdAtEpochMs: now
+            )
+        } else if let existing {
+            let detail = TripActivityLogHelper.buildTripUpdatedDetail(
+                beforeName: existing.name,
+                afterName: trimmedName,
+                beforeCurrency: CurrencyOption.fromCode(existing.currencyCode),
+                afterCurrency: currency,
+                beforeSimplifyDebts: existing.simplifyDebts,
+                afterSimplifyDebts: simplifyDebts,
+                beforeCoverPhotoPath: existing.customPhotoPath,
+                afterCoverPhotoPath: customPhotoPath
+            )
+            if !detail.isEmpty {
+                appendActivityLog(
+                    groupId: id,
+                    eventType: .tripUpdated,
+                    title: trimmedName,
+                    detail: detail,
+                    createdAtEpochMs: now
+                )
+            }
+        }
         persist()
         return id
     }
 
     public func toggleTripSimplifyDebts(groupId: Int64, enabled: Bool) {
         guard let idx = snapshot.groups.firstIndex(where: { $0.id == groupId }) else { return }
+        guard snapshot.groups[idx].simplifyDebts != enabled else { return }
+        let now = Self.nowEpochMs()
         snapshot.groups[idx].simplifyDebts = enabled
-        snapshot.groups[idx].updatedAtEpochMs = Self.nowEpochMs()
+        snapshot.groups[idx].updatedAtEpochMs = now
+        appendActivityLog(
+            groupId: groupId,
+            eventType: .tripUpdated,
+            title: snapshot.groups[idx].name,
+            detail: enabled ? "Simplify debts turned on" : "Simplify debts turned off",
+            createdAtEpochMs: now
+        )
         persist()
     }
 
@@ -576,14 +690,26 @@ public actor OxtopusLocalStore {
 
     public func removeMemberFromGroup(groupId: Int64, memberId: Int64) {
         guard let idx = snapshot.groups.firstIndex(where: { $0.id == groupId }) else { return }
+        let removedMember = getMemberRecord(id: memberId)
+        let now = Self.nowEpochMs()
         snapshot.groups[idx].memberIds.removeAll { $0 == memberId }
-        snapshot.groups[idx].updatedAtEpochMs = Self.nowEpochMs()
+        snapshot.groups[idx].updatedAtEpochMs = now
+        if let removedMember {
+            appendActivityLog(
+                groupId: groupId,
+                eventType: .memberRemoved,
+                title: removedMember.name,
+                detail: "Removed from trip",
+                createdAtEpochMs: now
+            )
+        }
         persist()
     }
 
     public func leaveGroup(groupId: Int64) {
         snapshot.groups.removeAll { $0.id == groupId }
         snapshot.expenses.removeAll { $0.groupId == groupId }
+        snapshot.activityLogs.removeAll { $0.groupId == groupId }
         persist()
     }
 
@@ -591,6 +717,7 @@ public actor OxtopusLocalStore {
         guard let group = getGroupRecord(id: groupId), group.memberIds.count <= 1 else { return }
         snapshot.groups.removeAll { $0.id == groupId }
         snapshot.expenses.removeAll { $0.groupId == groupId }
+        snapshot.activityLogs.removeAll { $0.groupId == groupId }
         persist()
     }
 
@@ -609,12 +736,17 @@ public actor OxtopusLocalStore {
         createdAtEpochMs: Int64? = nil,
         currency: CurrencyOption? = nil
     ) -> Int64 {
+        let group = getGroupRecord(id: groupId)
         let existing = expenseId.flatMap { getExpenseRecord(id: $0) }
-        let groupCurrency = getGroupRecord(id: groupId)?.currencyCode ?? CurrencyOption.eur.code
+        let groupCurrency = group?.currencyCode ?? CurrencyOption.eur.code
         let resolvedCurrencyCode = currency?.code ?? existing?.currencyCode ?? groupCurrency
         let receiptChanged = existing?.receiptPhotoPath != receiptPhotoPath
         let now = Self.nowEpochMs()
+        let resolvedCreatedAt = createdAtEpochMs ?? existing?.createdAtEpochMs ?? now
         let id = existing?.id ?? allocateExpenseId()
+        let syncKey = existing?.syncKey ?? InviteLinkCodec.generateCompactSyncKey()
+        let trimmedDescription = description.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedNotes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
         let splits = splitsByMember
             .sorted { $0.key < $1.key }
             .map { ExpenseSplitRecord(memberId: $0.key, owedAmountCents: $0.value) }
@@ -622,15 +754,15 @@ public actor OxtopusLocalStore {
         let record = ExpenseRecord(
             id: id,
             groupId: groupId,
-            description: description.trimmingCharacters(in: .whitespacesAndNewlines),
+            description: trimmedDescription,
             totalAmountCents: totalAmountCents,
             paidByMemberId: paidByMemberId,
             splitType: splitType.rawValue,
             categoryIconKey: categoryIconKey.rawValue,
             isSettlement: false,
-            createdAtEpochMs: createdAtEpochMs ?? existing?.createdAtEpochMs ?? now,
-            notes: notes.trimmingCharacters(in: .whitespacesAndNewlines),
-            syncKey: existing?.syncKey ?? InviteLinkCodec.generateCompactSyncKey(),
+            createdAtEpochMs: resolvedCreatedAt,
+            notes: trimmedNotes,
+            syncKey: syncKey,
             receiptPhotoPath: receiptPhotoPath,
             receiptPhotoStoragePath: receiptChanged ? nil : existing?.receiptPhotoStoragePath,
             updatedAtEpochMs: now,
@@ -644,9 +776,76 @@ public actor OxtopusLocalStore {
             snapshot.expenses.append(record)
         }
 
-        if expenseId == nil, let gIdx = snapshot.groups.firstIndex(where: { $0.id == groupId }) {
-            snapshot.groups[gIdx].isManuallySettled = false
-            snapshot.groups[gIdx].updatedAtEpochMs = now
+        let payer = getMemberRecord(id: paidByMemberId)
+        let (actorSyncKey, _) = resolveActorForGroup(group)
+        if existing == nil {
+            let detail = TripActivityLogHelper.buildExpenseAddedDetail(
+                payerName: payer?.name ?? "",
+                payerIsActor: payer?.syncKey != nil && !payer!.syncKey.isEmpty && payer?.syncKey == actorSyncKey,
+                splitType: splitType,
+                hasReceipt: !(receiptPhotoPath ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            )
+            appendActivityLog(
+                groupId: groupId,
+                eventType: .expenseAdded,
+                title: trimmedDescription,
+                detail: detail,
+                amountCents: totalAmountCents,
+                currencyCode: resolvedCurrencyCode,
+                relatedExpenseSyncKey: syncKey,
+                createdAtEpochMs: now
+            )
+            if let gIdx = snapshot.groups.firstIndex(where: { $0.id == groupId }) {
+                let wasManuallySettled = snapshot.groups[gIdx].isManuallySettled
+                snapshot.groups[gIdx].isManuallySettled = false
+                snapshot.groups[gIdx].updatedAtEpochMs = now
+                if wasManuallySettled {
+                    appendActivityLog(
+                        groupId: groupId,
+                        eventType: .tripReopened,
+                        title: snapshot.groups[gIdx].name,
+                        detail: "Reopened after adding an expense",
+                        createdAtEpochMs: now + 1
+                    )
+                }
+            }
+        } else if let existing {
+            let beforePayer = getMemberRecord(id: existing.paidByMemberId)
+            let beforeSplits = Dictionary(uniqueKeysWithValues: existing.splits.map { ($0.memberId, $0.owedAmountCents) })
+            let detail = TripActivityLogHelper.buildExpenseUpdatedDetail(
+                beforeDescription: existing.description,
+                afterDescription: trimmedDescription,
+                beforeAmountCents: existing.totalAmountCents,
+                afterAmountCents: totalAmountCents,
+                beforeCurrency: CurrencyOption.fromCode(existing.currencyCode ?? groupCurrency),
+                afterCurrency: CurrencyOption.fromCode(resolvedCurrencyCode),
+                beforePayerMemberId: existing.paidByMemberId,
+                afterPayerMemberId: paidByMemberId,
+                beforePayerName: beforePayer?.name ?? "Member",
+                afterPayerName: payer?.name ?? "Member",
+                beforeSplitType: SplitType.fromName(existing.splitType),
+                afterSplitType: splitType,
+                beforeSplits: beforeSplits,
+                afterSplits: splitsByMember,
+                beforeNotes: existing.notes,
+                afterNotes: trimmedNotes,
+                beforeReceiptPath: existing.receiptPhotoPath,
+                afterReceiptPath: receiptPhotoPath,
+                beforeCreatedAtEpochMs: existing.createdAtEpochMs,
+                afterCreatedAtEpochMs: resolvedCreatedAt
+            )
+            if !detail.isEmpty {
+                appendActivityLog(
+                    groupId: groupId,
+                    eventType: .expenseUpdated,
+                    title: trimmedDescription,
+                    detail: detail,
+                    amountCents: totalAmountCents,
+                    currencyCode: resolvedCurrencyCode,
+                    relatedExpenseSyncKey: syncKey,
+                    createdAtEpochMs: now
+                )
+            }
         }
 
         persist()
@@ -666,6 +865,8 @@ public actor OxtopusLocalStore {
         for (index, transfer) in transfers.enumerated() {
             if transfer.amountCents > 0 && transfer.fromMemberId != transfer.toMemberId {
                 let id = allocateExpenseId()
+                let syncKey = InviteLinkCodec.generateCompactSyncKey()
+                let ts = baseTime + Int64(index)
                 let record = ExpenseRecord(
                     id: id,
                     groupId: groupId,
@@ -675,20 +876,40 @@ public actor OxtopusLocalStore {
                     splitType: SplitType.exact.rawValue,
                     categoryIconKey: IconKey.check.rawValue,
                     isSettlement: true,
-                    createdAtEpochMs: baseTime + Int64(index),
+                    createdAtEpochMs: ts,
                     notes: notes.trimmingCharacters(in: .whitespacesAndNewlines),
-                    syncKey: InviteLinkCodec.generateCompactSyncKey(),
-                    updatedAtEpochMs: baseTime + Int64(index),
+                    syncKey: syncKey,
+                    updatedAtEpochMs: ts,
                     currencyCode: transfer.currency.code,
                     splits: [ExpenseSplitRecord(memberId: transfer.toMemberId, owedAmountCents: transfer.amountCents)]
                 )
                 snapshot.expenses.append(record)
                 insertedIds.append(id)
+                appendActivityLog(
+                    groupId: groupId,
+                    eventType: .settlementRecorded,
+                    title: description,
+                    detail: "\(TripDateFormatter.shortMemberName(transfer.fromMemberName)) → \(TripDateFormatter.shortMemberName(transfer.toMemberName))",
+                    amountCents: transfer.amountCents,
+                    currencyCode: transfer.currency.code,
+                    relatedExpenseSyncKey: syncKey,
+                    createdAtEpochMs: ts
+                )
             }
         }
         if markTripSettled, let gIdx = snapshot.groups.firstIndex(where: { $0.id == groupId }) {
+            let wasManuallySettled = snapshot.groups[gIdx].isManuallySettled
             snapshot.groups[gIdx].isManuallySettled = true
             snapshot.groups[gIdx].updatedAtEpochMs = baseTime
+            if !wasManuallySettled {
+                appendActivityLog(
+                    groupId: groupId,
+                    eventType: .tripSettled,
+                    title: snapshot.groups[gIdx].name,
+                    detail: "All balances marked settled",
+                    createdAtEpochMs: baseTime + Int64(transfers.count) + 1
+                )
+            }
         }
         persist()
         return insertedIds
@@ -696,18 +917,53 @@ public actor OxtopusLocalStore {
 
     public func setTripManuallySettled(groupId: Int64, settled: Bool) {
         guard let gIdx = snapshot.groups.firstIndex(where: { $0.id == groupId }) else { return }
+        guard snapshot.groups[gIdx].isManuallySettled != settled else { return }
+        let now = Self.nowEpochMs()
         snapshot.groups[gIdx].isManuallySettled = settled
-        snapshot.groups[gIdx].updatedAtEpochMs = Self.nowEpochMs()
+        snapshot.groups[gIdx].updatedAtEpochMs = now
+        appendActivityLog(
+            groupId: groupId,
+            eventType: settled ? .tripSettled : .tripReopened,
+            title: snapshot.groups[gIdx].name,
+            detail: settled ? "All balances marked settled" : "Trip moved back to open",
+            createdAtEpochMs: now
+        )
         persist()
     }
 
     public func deleteExpense(expenseId: Int64) {
         guard let existing = getExpenseRecord(id: expenseId) else { return }
+        let group = getGroupRecord(id: existing.groupId)
+        let payer = getMemberRecord(id: existing.paidByMemberId)
+        let resolvedCurrencyCode = existing.currencyCode ?? group?.currencyCode ?? CurrencyOption.eur.code
+        let now = Self.nowEpochMs()
         snapshot.expenses.removeAll { $0.id == expenseId }
+        appendActivityLog(
+            groupId: existing.groupId,
+            eventType: .expenseDeleted,
+            title: existing.description,
+            detail: existing.isSettlement
+                ? "Settlement removed"
+                : (payer.map { "Was paid by \(TripDateFormatter.shortMemberName($0.name))" } ?? ""),
+            amountCents: existing.totalAmountCents,
+            currencyCode: resolvedCurrencyCode,
+            relatedExpenseSyncKey: existing.syncKey,
+            createdAtEpochMs: now
+        )
         if existing.isSettlement,
            let gIdx = snapshot.groups.firstIndex(where: { $0.id == existing.groupId }) {
+            let wasManuallySettled = snapshot.groups[gIdx].isManuallySettled
             snapshot.groups[gIdx].isManuallySettled = false
-            snapshot.groups[gIdx].updatedAtEpochMs = Self.nowEpochMs()
+            snapshot.groups[gIdx].updatedAtEpochMs = now
+            if wasManuallySettled {
+                appendActivityLog(
+                    groupId: existing.groupId,
+                    eventType: .tripReopened,
+                    title: snapshot.groups[gIdx].name,
+                    detail: "Reopened after removing a settlement",
+                    createdAtEpochMs: now + 1
+                )
+            }
         }
         persist()
     }
@@ -744,9 +1000,11 @@ public actor OxtopusLocalStore {
         rates: ExchangeRateTable
     ) -> [Int64] {
         guard let gIdx = snapshot.groups.firstIndex(where: { $0.id == groupId }) else { return [] }
-        let groupFallbackCurrency = CurrencyOption.fromCode(snapshot.groups[gIdx].currencyCode)
+        let originalCurrencyCode = snapshot.groups[gIdx].currencyCode
+        let groupName = snapshot.groups[gIdx].name
+        let groupFallbackCurrency = CurrencyOption.fromCode(originalCurrencyCode)
         let now = Self.nowEpochMs()
-        if snapshot.groups[gIdx].currencyCode != targetCurrency.code {
+        if originalCurrencyCode != targetCurrency.code {
             snapshot.groups[gIdx].currencyCode = targetCurrency.code
             snapshot.groups[gIdx].updatedAtEpochMs = now
         }
@@ -776,6 +1034,20 @@ public actor OxtopusLocalStore {
                 .sorted { $0.key < $1.key }
                 .map { ExpenseSplitRecord(memberId: $0.key, owedAmountCents: $0.value) }
             updatedIds.append(exp.id)
+        }
+        if !updatedIds.isEmpty || originalCurrencyCode != targetCurrency.code {
+            let entryWord = updatedIds.count == 1 ? "entry" : "entries"
+            let detail = !updatedIds.isEmpty
+                ? "\(updatedIds.count) \(entryWord) converted to \(targetCurrency.code)"
+                : "Currency \(originalCurrencyCode) → \(targetCurrency.code)"
+            appendActivityLog(
+                groupId: groupId,
+                eventType: .currencyConverted,
+                title: groupName,
+                detail: detail,
+                currencyCode: targetCurrency.code,
+                createdAtEpochMs: now
+            )
         }
         persist()
         return updatedIds
@@ -981,6 +1253,34 @@ public actor OxtopusLocalStore {
             }
         }
 
+        if !remote.activityLogs.isEmpty {
+            var existingKeys = Set(
+                snapshot.activityLogs
+                    .filter { $0.groupId == localGroupId }
+                    .map(\.syncKey)
+            )
+            for remoteLog in remote.activityLogs {
+                guard !existingKeys.contains(remoteLog.syncKey) else { continue }
+                existingKeys.insert(remoteLog.syncKey)
+                snapshot.activityLogs.append(
+                    TripActivityLogRecord(
+                        id: allocateActivityLogId(),
+                        groupId: localGroupId,
+                        syncKey: remoteLog.syncKey,
+                        eventType: remoteLog.eventType,
+                        actorMemberSyncKey: remoteLog.actorMemberSyncKey,
+                        actorName: remoteLog.actorName,
+                        title: remoteLog.title,
+                        detail: remoteLog.detail,
+                        amountCents: remoteLog.amountCents,
+                        currencyCode: remoteLog.currencyCode,
+                        relatedExpenseSyncKey: remoteLog.relatedExpenseSyncKey,
+                        createdAtEpochMs: remoteLog.createdAtEpochMs
+                    )
+                )
+            }
+        }
+
         persist()
         return pendingDownloads
     }
@@ -1052,6 +1352,50 @@ public actor OxtopusLocalStore {
         let id = snapshot.nextExpenseId
         snapshot.nextExpenseId += 1
         return id
+    }
+
+    private func allocateActivityLogId() -> Int64 {
+        let id = snapshot.nextActivityLogId
+        snapshot.nextActivityLogId += 1
+        return id
+    }
+
+    private func resolveActorForGroup(_ group: ExpenseGroupRecord?) -> (syncKey: String?, name: String) {
+        let identityMember = group?.identityMemberId.flatMap { getMemberRecord(id: $0) } ?? getCurrentUserRecord()
+        let actorName = resolveActorName(identityMemberId: identityMember?.id)
+        let syncKey = (identityMember?.syncKey.isEmpty == false) ? identityMember?.syncKey : nil
+        return (syncKey, actorName)
+    }
+
+    private func appendActivityLog(
+        groupId: Int64,
+        eventType: TripActivityEventType,
+        title: String,
+        detail: String = "",
+        amountCents: Int64? = nil,
+        currencyCode: String? = nil,
+        relatedExpenseSyncKey: String? = nil,
+        createdAtEpochMs: Int64,
+        actorMemberSyncKeyOverride: String? = nil,
+        actorNameOverride: String? = nil
+    ) {
+        let group = getGroupRecord(id: groupId)
+        let resolved = resolveActorForGroup(group)
+        let record = TripActivityLogRecord(
+            id: allocateActivityLogId(),
+            groupId: groupId,
+            syncKey: InviteLinkCodec.generateCompactSyncKey(),
+            eventType: eventType.wireKey,
+            actorMemberSyncKey: actorMemberSyncKeyOverride ?? resolved.syncKey,
+            actorName: actorNameOverride ?? resolved.name,
+            title: title,
+            detail: detail,
+            amountCents: amountCents,
+            currencyCode: currencyCode,
+            relatedExpenseSyncKey: relatedExpenseSyncKey,
+            createdAtEpochMs: createdAtEpochMs
+        )
+        snapshot.activityLogs.append(record)
     }
 
     private func mapPreferences(_ record: UserPreferencesRecord) -> UserPreferences {

@@ -67,6 +67,13 @@ service cloud.firestore {
           && request.resource.data.totalAmountCents >= 0
           && request.resource.data.splits is list;
       }
+
+      match /activity/{syncKey} {
+        allow read, delete: if isTripMember(shareToken);
+        allow create, update: if isTripMemberAfter(shareToken)
+          && request.resource.data.eventType is string
+          && request.resource.data.createdAtEpochMs is int;
+      }
     }
   }
 }
