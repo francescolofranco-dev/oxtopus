@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   executeJoinTripTransaction,
   executeLeaveTripTransaction,
+  executeRemoveTripMemberTransaction,
   JoinTripTransactionStore,
   LeaveTripTransactionStore,
+  RemoveTripMemberTransactionStore,
 } from "../src/callables/tripCallables";
 import { MemberDoc, TripActivityLogDoc, TripDoc } from "../src/types";
 
@@ -208,6 +210,24 @@ describe("executeJoinTripTransaction", () => {
     expect(mem.getTripUpdates()).toBe(0);
     expect(mem.getActivityLogs()).toHaveLength(0);
   });
+
+  it("rejects claiming a member slot already claimed by another uid", async () => {
+    const mem = createInMemoryStore(makeBaseTrip(["creator-uid", "elena-uid"]), [
+      { syncKey: "m-creator", name: "Alex", avatarColorKey: "SAND", claimedByUid: "creator-uid" },
+      { syncKey: "m-elena", name: "Elena", avatarColorKey: "MINT", claimedByUid: "elena-uid" },
+    ]);
+
+    await expect(
+      executeJoinTripTransaction(mem.store, {
+        uid: "marco-uid",
+        shareToken: "trip-share-token-123",
+        claimedMemberSyncKey: "m-elena",
+        newMemberName: null,
+        newMemberColor: "MINT",
+        newMemberSyncKey: null,
+      })
+    ).rejects.toThrow("already been claimed");
+  });
 });
 
 describe("executeLeaveTripTransaction", () => {
@@ -290,5 +310,55 @@ describe("executeLeaveTripTransaction", () => {
     expect(result).toEqual({ deleted: true, remainingMembers: 0 });
     expect(mem.isDeleted()).toBe(true);
     expect(mem.getActivityLogs()).toHaveLength(0);
+  });
+
+  it("rejects non-members trying to leave a trip", async () => {
+    const mem = createLeaveStore(makeBaseTrip(["creator-uid"]), [
+      { syncKey: "m-creator", name: "Alex", avatarColorKey: "SAND", claimedByUid: "creator-uid" },
+    ]);
+
+    await expect(executeLeaveTripTransaction(mem.store, "outsider-uid")).rejects.toThrow(
+      "not a member"
+    );
+    expect(mem.isDeleted()).toBe(false);
+    expect(mem.getTrip()?.memberUids).toEqual(["creator-uid"]);
+  });
+});
+
+describe("executeRemoveTripMemberTransaction", () => {
+  it("deletes member doc and revokes claimedByUid from trip memberUids", async () => {
+    let trip: TripDoc | null = makeBaseTrip(["creator-uid", "elena-uid"]);
+    const members = new Map<string, Partial<MemberDoc>>([
+      ["m-creator", { syncKey: "m-creator", name: "Alex", claimedByUid: "creator-uid" }],
+      ["m-elena", { syncKey: "m-elena", name: "Elena", claimedByUid: "elena-uid" }],
+    ]);
+
+    const store: RemoveTripMemberTransactionStore = {
+      async getTrip() {
+        return trip;
+      },
+      async getMemberBySyncKey(syncKey: string) {
+        return members.get(syncKey) ?? null;
+      },
+      deleteMember(syncKey: string) {
+        members.delete(syncKey);
+      },
+      updateTripMemberUids(memberUids: string[], now: number) {
+        if (trip) {
+          trip = { ...trip, memberUids, updatedAtEpochMs: now };
+        }
+      },
+    };
+
+    const result = await executeRemoveTripMemberTransaction(
+      store,
+      "creator-uid",
+      "m-elena",
+      1_700_000_100_000
+    );
+
+    expect(result).toEqual({ removed: true, removedUid: "elena-uid" });
+    expect(members.has("m-elena")).toBe(false);
+    expect(trip?.memberUids).toEqual(["creator-uid"]);
   });
 });

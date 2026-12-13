@@ -41,6 +41,8 @@ export interface ExpenseDoc {
   notes: string;
   splits: ExpenseSplitDoc[];
   receiptPhotoStoragePath?: string | null;
+  currencyCode?: string | null;
+  silentUpdate?: boolean;
   deleted?: boolean;
   deletedByUid?: string | null;
   deletedByName?: string | null;

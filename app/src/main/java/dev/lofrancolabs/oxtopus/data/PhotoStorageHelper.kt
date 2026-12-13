@@ -255,8 +255,8 @@ object PhotoStorageHelper {
 
             val bitmap = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size)
                 ?: return@withContext null
+            var current = bitmap
             try {
-                var current = bitmap
                 val qualities = intArrayOf(85, 70, 55, 40)
                 for (scaleStep in 0..2) {
                     if (scaleStep > 0) {
@@ -280,6 +280,9 @@ object PhotoStorageHelper {
                 }
                 null
             } finally {
+                if (current !== bitmap && !current.isRecycled) {
+                    current.recycle()
+                }
                 if (!bitmap.isRecycled) {
                     bitmap.recycle()
                 }

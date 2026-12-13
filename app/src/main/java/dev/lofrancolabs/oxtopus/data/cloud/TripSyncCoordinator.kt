@@ -44,127 +44,192 @@ class TripSyncCoordinator(
     private val listenerMutex = Mutex()
     private val authMutex = Mutex()
     private var cachedUid: String? = null
+    private var lastSyncedDisplayName: String? = null
+    private var lastSyncedAvatarStoragePath: String? = null
 
     fun start() {
         if (!backend.isAvailable) return
         scope.launch {
-            val uid = ensureSignedInInternal() ?: return@launch
-            _isConnected.value = true
+            startInternal()
+        }
+    }
 
+    private suspend fun startInternal() {
+        val uid = ensureSignedInInternal() ?: return
+        _isConnected.value = true
+
+        val prefsEntity = dao.getPreferences()
+        val prefs = ShareMigoRepository.mapPreferences(prefsEntity)
+        if (prefs.pushNotificationsEnabled) {
             val fcmToken = backend.getCurrentFcmToken()
             if (!fcmToken.isNullOrBlank()) {
                 backend.registerFcmToken(uid, fcmToken)
             }
+        }
 
-            val prefs = ShareMigoRepository.mapPreferences(dao.getPreferences())
-            val prefsEntity = dao.getPreferences()
-            syncUserProfileInternal(uid, prefs, prefsEntity?.avatarStoragePath)
+        syncUserProfileInternal(uid, prefs, prefsEntity?.avatarStoragePath)
+        lastSyncedDisplayName = prefs.userName.trim().ifEmpty { "Friend" }
+        lastSyncedAvatarStoragePath = prefsEntity?.avatarStoragePath
 
-            val groups = dao.getAllGroupsWithMembers()
-            for (relation in groups) {
-                val shareToken = relation.group.shareToken
-                if (shareToken.length >= 10) {
+        val groups = dao.getAllGroupsWithMembers()
+        for (relation in groups) {
+            val shareToken = relation.group.shareToken
+            if (shareToken.length >= 10) {
+                ensureObservingTrip(shareToken)
+                if (backend.tripExists(shareToken) == false) {
                     pushFullGroupInternal(uid, relation.group.id)
-                    ensureObservingTrip(shareToken)
                 }
             }
         }
     }
 
-    fun onGroupSaved(groupId: Long) {
+    fun onAppForegrounded(pushNotificationsEnabled: Boolean) {
+        if (!backend.isAvailable) return
+        scope.launch {
+            if (!_isConnected.value) {
+                startInternal()
+                return@launch
+            }
+            val uid = ensureSignedInInternal() ?: return@launch
+            if (pushNotificationsEnabled) {
+                val fcmToken = backend.getCurrentFcmToken()
+                if (!fcmToken.isNullOrBlank()) {
+                    backend.registerFcmToken(uid, fcmToken)
+                }
+            }
+            val groups = dao.getAllGroupsWithMembers()
+            for (relation in groups) {
+                if (relation.group.shareToken.length >= 10) {
+                    ensureObservingTrip(relation.group.shareToken)
+                }
+            }
+        }
+    }
+
+    fun onGroupSaved(groupId: Long, isNewTrip: Boolean = false) {
         if (!backend.isAvailable) return
         scope.launch {
             val uid = ensureSignedInInternal() ?: return@launch
-            val group = dao.getGroupById(groupId) ?: return@launch
+            var group = dao.getGroupById(groupId) ?: return@launch
             if (group.shareToken.length < 10) return@launch
+
+            if (group.customPhotoPath.isNullOrBlank() && !group.coverPhotoStoragePath.isNullOrBlank()) {
+                dao.updateGroupCoverPaths(groupId, null, null)
+                group = dao.getGroupById(groupId) ?: return@launch
+            }
+
+            // Ensure trip document exists remotely before uploading cover photo (Storage rules check memberUids)
+            if (isNewTrip || backend.tripExists(group.shareToken) == false) {
+                pushFullGroupInternal(uid, groupId)
+            } else {
+                pushTripMetadataInternal(uid, group)
+                pushRecentActivityLogsInternal(uid, group.shareToken, groupId, limit = 3)
+            }
 
             if (!group.customPhotoPath.isNullOrBlank() && group.coverPhotoStoragePath.isNullOrBlank()) {
                 val compressed = PhotoStorageHelper.compressFileToMaxBytes(
-                    sourcePath = group.customPhotoPath,
+                    sourcePath = group.customPhotoPath!!,
                     maxBytes = CloudStoragePaths.MAX_COVER_BYTES
                 )
                 if (compressed != null) {
                     val storagePath = CloudStoragePaths.coverPath(group.shareToken, UUID.randomUUID().toString())
                     if (backend.uploadCompressedPhoto(storagePath, compressed)) {
                         dao.updateGroupCoverPaths(groupId, group.customPhotoPath, storagePath)
+                        dao.getGroupById(groupId)?.let { updatedGroup ->
+                            pushTripMetadataInternal(uid, updatedGroup)
+                        }
                     }
                 }
-            } else if (group.customPhotoPath.isNullOrBlank() && !group.coverPhotoStoragePath.isNullOrBlank()) {
-                dao.updateGroupCoverPaths(groupId, null, null)
             }
 
-            pushFullGroupInternal(uid, groupId)
             ensureObservingTrip(group.shareToken)
         }
     }
 
-    fun onExpenseSaved(groupId: Long, expenseId: Long) {
+    fun onExpenseSaved(groupId: Long, expenseId: Long, silentUpdate: Boolean = false) {
         if (!backend.isAvailable) return
         scope.launch {
             val uid = ensureSignedInInternal() ?: return@launch
             val group = dao.getGroupById(groupId) ?: return@launch
             if (group.shareToken.length < 10) return@launch
 
-            val expense = dao.getExpenseById(expenseId) ?: return@launch
-            if (!expense.receiptPhotoPath.isNullOrBlank() && expense.receiptPhotoStoragePath.isNullOrBlank()) {
-                val compressed = PhotoStorageHelper.compressFileToMaxBytes(
-                    sourcePath = expense.receiptPhotoPath,
-                    maxBytes = CloudStoragePaths.MAX_RECEIPT_BYTES
-                )
-                if (compressed != null) {
-                    val storagePath = CloudStoragePaths.receiptPath(
-                        shareToken = group.shareToken,
-                        expenseSyncKey = expense.syncKey,
-                        fileId = UUID.randomUUID().toString()
-                    )
-                    if (backend.uploadCompressedPhoto(storagePath, compressed)) {
-                        dao.updateExpenseReceiptPaths(expenseId, expense.receiptPhotoPath, storagePath)
-                    }
-                }
-            } else if (expense.receiptPhotoPath.isNullOrBlank() && !expense.receiptPhotoStoragePath.isNullOrBlank()) {
-                dao.updateExpenseReceiptPaths(expenseId, null, null)
+            // Ensure trip & member docs exist remotely before uploading receipt or pushing expense
+            if (backend.tripExists(group.shareToken) == false) {
+                pushFullGroupInternal(uid, groupId)
+            } else {
+                pushTripMetadataInternal(uid, group)
             }
-
-            val relations = dao.getExpensesWithSplitsForGroup(groupId)
-            val targetRel = relations.firstOrNull { it.expense.id == expenseId } ?: return@launch
-            val groupMembers = dao.getAllGroupsWithMembers()
-                .firstOrNull { it.group.id == groupId }
-                ?.members
-                .orEmpty()
-            val memberSyncById = groupMembers.associate { it.id to it.syncKey }
-            val payerSyncKey = memberSyncById[targetRel.expense.paidByMemberId]
-                ?: dao.getMemberById(targetRel.expense.paidByMemberId)?.syncKey
-                ?: return@launch
-
-            val actorName = resolveActorName(group.identityMemberId)
-            val cloudExpense = CloudExpenseDoc(
-                syncKey = targetRel.expense.syncKey,
-                description = targetRel.expense.description,
-                totalAmountCents = targetRel.expense.totalAmountCents,
-                paidByMemberSyncKey = payerSyncKey,
-                splitType = targetRel.expense.splitType,
-                categoryIconKey = targetRel.expense.categoryIconKey,
-                isSettlement = targetRel.expense.isSettlement,
-                createdAtEpochMs = targetRel.expense.createdAtEpochMs,
-                updatedAtEpochMs = System.currentTimeMillis(),
-                notes = targetRel.expense.notes,
-                splits = targetRel.splits.mapNotNull { split ->
-                    val sync = memberSyncById[split.memberId] ?: return@mapNotNull null
-                    CloudSplitDoc(memberSyncKey = sync, owedAmountCents = split.owedAmountCents)
-                },
-                receiptPhotoStoragePath = targetRel.expense.receiptPhotoStoragePath,
-                deleted = false,
-                actorUid = uid,
-                actorName = actorName,
-                currencyCode = targetRel.expense.currencyCode
-            )
-
-            // Ensure trip & member docs exist remotely before pushing expense
-            pushTripMetadataInternal(uid, group)
-            backend.pushExpense(group.shareToken, cloudExpense)
+            pushExpenseInternal(uid, groupId, expenseId, silentUpdate = silentUpdate)
             pushRecentActivityLogsInternal(uid, group.shareToken, groupId, limit = 5)
             ensureObservingTrip(group.shareToken)
         }
+    }
+
+    private suspend fun pushExpenseInternal(
+        uid: String,
+        groupId: Long,
+        expenseId: Long,
+        silentUpdate: Boolean = false
+    ) {
+        val group = dao.getGroupById(groupId) ?: return
+        if (group.shareToken.length < 10) return
+
+        val expense = dao.getExpenseById(expenseId) ?: return
+        if (!expense.receiptPhotoPath.isNullOrBlank() && expense.receiptPhotoStoragePath.isNullOrBlank()) {
+            val compressed = PhotoStorageHelper.compressFileToMaxBytes(
+                sourcePath = expense.receiptPhotoPath,
+                maxBytes = CloudStoragePaths.MAX_RECEIPT_BYTES
+            )
+            if (compressed != null) {
+                val storagePath = CloudStoragePaths.receiptPath(
+                    shareToken = group.shareToken,
+                    expenseSyncKey = expense.syncKey,
+                    fileId = UUID.randomUUID().toString()
+                )
+                if (backend.uploadCompressedPhoto(storagePath, compressed)) {
+                    dao.updateExpenseReceiptPaths(expenseId, expense.receiptPhotoPath, storagePath)
+                }
+            }
+        } else if (expense.receiptPhotoPath.isNullOrBlank() && !expense.receiptPhotoStoragePath.isNullOrBlank()) {
+            dao.updateExpenseReceiptPaths(expenseId, null, null)
+        }
+
+        val relations = dao.getExpensesWithSplitsForGroup(groupId)
+        val targetRel = relations.firstOrNull { it.expense.id == expenseId } ?: return
+        val groupMembers = dao.getAllGroupsWithMembers()
+            .firstOrNull { it.group.id == groupId }
+            ?.members
+            .orEmpty()
+        val memberSyncById = groupMembers.associate { it.id to it.syncKey }
+        val payerSyncKey = memberSyncById[targetRel.expense.paidByMemberId]
+            ?: dao.getMemberById(targetRel.expense.paidByMemberId)?.syncKey
+            ?: return
+
+        val actorName = resolveActorName(group.identityMemberId)
+        val cloudExpense = CloudExpenseDoc(
+            syncKey = targetRel.expense.syncKey,
+            description = targetRel.expense.description,
+            totalAmountCents = targetRel.expense.totalAmountCents,
+            paidByMemberSyncKey = payerSyncKey,
+            splitType = targetRel.expense.splitType,
+            categoryIconKey = targetRel.expense.categoryIconKey,
+            isSettlement = targetRel.expense.isSettlement,
+            createdAtEpochMs = targetRel.expense.createdAtEpochMs,
+            updatedAtEpochMs = targetRel.expense.updatedAtEpochMs,
+            notes = targetRel.expense.notes,
+            splits = targetRel.splits.mapNotNull { split ->
+                val sync = memberSyncById[split.memberId] ?: return@mapNotNull null
+                CloudSplitDoc(memberSyncKey = sync, owedAmountCents = split.owedAmountCents)
+            }.sortedBy { it.memberSyncKey },
+            receiptPhotoStoragePath = targetRel.expense.receiptPhotoStoragePath,
+            deleted = false,
+            actorUid = uid,
+            actorName = actorName,
+            currencyCode = targetRel.expense.currencyCode,
+            silentUpdate = silentUpdate
+        )
+
+        backend.pushExpense(group.shareToken, cloudExpense)
     }
 
     fun onExpenseDeleted(
@@ -197,6 +262,11 @@ class TripSyncCoordinator(
                 currencyCode = deletedExpense.currencyCode
             )
             backend.softDeleteExpense(shareToken, cloudExpense, uid, actorName)
+            if (deletedExpense.isSettlement) {
+                dao.getGroupById(deletedExpense.groupId)?.let { group ->
+                    pushTripMetadataInternal(uid, group)
+                }
+            }
             pushRecentActivityLogsInternal(uid, shareToken, deletedExpense.groupId, limit = 5)
         }
     }
@@ -205,7 +275,50 @@ class TripSyncCoordinator(
         if (!backend.isAvailable) return
         scope.launch {
             val uid = ensureSignedInInternal() ?: return@launch
-            pushFullGroupInternal(uid, groupId)
+            val group = dao.getGroupById(groupId) ?: return@launch
+            if (group.shareToken.length < 10) return@launch
+            pushTripMetadataInternal(uid, group)
+            pushRecentActivityLogsInternal(uid, group.shareToken, groupId, limit = 5)
+        }
+    }
+
+    fun onTripSettled(groupId: Long, settlementExpenseIds: List<Long>) {
+        if (!backend.isAvailable) return
+        scope.launch {
+            val uid = ensureSignedInInternal() ?: return@launch
+            val group = dao.getGroupById(groupId) ?: return@launch
+            if (group.shareToken.length < 10) return@launch
+            if (backend.tripExists(group.shareToken) == false) {
+                pushFullGroupInternal(uid, groupId)
+                ensureObservingTrip(group.shareToken)
+                return@launch
+            }
+            for (expenseId in settlementExpenseIds) {
+                pushExpenseInternal(uid, groupId, expenseId, silentUpdate = false)
+            }
+            pushTripMetadataInternal(uid, group)
+            pushRecentActivityLogsInternal(uid, group.shareToken, groupId, limit = 5)
+            ensureObservingTrip(group.shareToken)
+        }
+    }
+
+    fun onCurrencyConverted(groupId: Long, updatedExpenseIds: List<Long>) {
+        if (!backend.isAvailable) return
+        scope.launch {
+            val uid = ensureSignedInInternal() ?: return@launch
+            val group = dao.getGroupById(groupId) ?: return@launch
+            if (group.shareToken.length < 10) return@launch
+            if (backend.tripExists(group.shareToken) == false) {
+                pushFullGroupInternal(uid, groupId)
+                ensureObservingTrip(group.shareToken)
+                return@launch
+            }
+            pushTripMetadataInternal(uid, group)
+            for (expenseId in updatedExpenseIds) {
+                pushExpenseInternal(uid, groupId, expenseId, silentUpdate = true)
+            }
+            pushRecentActivityLogsInternal(uid, group.shareToken, groupId, limit = 5)
+            ensureObservingTrip(group.shareToken)
         }
     }
 
@@ -242,7 +355,7 @@ class TripSyncCoordinator(
             val uid = ensureSignedInInternal() ?: return@launch
             var avatarStoragePath = dao.getPreferences()?.avatarStoragePath
 
-            if (!preferences.avatarPhotoPath.isNullOrBlank()) {
+            if (!preferences.avatarPhotoPath.isNullOrBlank() && avatarStoragePath.isNullOrBlank()) {
                 val compressed = PhotoStorageHelper.compressFileToMaxBytes(
                     sourcePath = preferences.avatarPhotoPath,
                     maxBytes = CloudStoragePaths.MAX_AVATAR_BYTES
@@ -257,7 +370,7 @@ class TripSyncCoordinator(
                         }
                     }
                 }
-            } else if (avatarStoragePath != null) {
+            } else if (preferences.avatarPhotoPath.isNullOrBlank() && avatarStoragePath != null) {
                 avatarStoragePath = null
                 dao.updateUserAvatarStoragePath(null)
                 dao.getCurrentUser()?.let { me ->
@@ -266,6 +379,20 @@ class TripSyncCoordinator(
             }
 
             syncUserProfileInternal(uid, preferences, avatarStoragePath)
+            if (preferences.pushNotificationsEnabled) {
+                val fcmToken = backend.getCurrentFcmToken()
+                if (!fcmToken.isNullOrBlank()) {
+                    backend.registerFcmToken(uid, fcmToken)
+                }
+            }
+
+            val resolvedName = preferences.userName.trim().ifEmpty { "Friend" }
+            val memberFieldsChanged =
+                lastSyncedDisplayName != resolvedName || lastSyncedAvatarStoragePath != avatarStoragePath
+            lastSyncedDisplayName = resolvedName
+            lastSyncedAvatarStoragePath = avatarStoragePath
+
+            if (!memberFieldsChanged) return@launch
 
             // Propagate display name & avatar storage path to member docs in all joined trips
             val currentUser = dao.getCurrentUser()
@@ -286,6 +413,35 @@ class TripSyncCoordinator(
                     )
                 )
             }
+        }
+    }
+
+    fun onIdentitySwitched(
+        groupId: Long,
+        previousMemberSyncKey: String?,
+        newMemberSyncKey: String
+    ) {
+        if (!backend.isAvailable) return
+        scope.launch {
+            val uid = ensureSignedInInternal() ?: return@launch
+            val group = dao.getGroupById(groupId) ?: return@launch
+            if (group.shareToken.length < 10) return@launch
+
+            if (!previousMemberSyncKey.isNullOrBlank() && previousMemberSyncKey != newMemberSyncKey) {
+                backend.clearMemberClaim(group.shareToken, previousMemberSyncKey)
+            }
+            val newMember = dao.getMemberBySyncKey(newMemberSyncKey) ?: return@launch
+            backend.upsertMember(
+                group.shareToken,
+                CloudMemberDoc(
+                    syncKey = newMember.syncKey,
+                    name = newMember.name,
+                    avatarColorKey = newMember.avatarColorKey,
+                    avatarStoragePath = newMember.avatarStoragePath,
+                    claimedByUid = uid,
+                    updatedAtEpochMs = System.currentTimeMillis()
+                )
+            )
         }
     }
 
@@ -314,20 +470,27 @@ class TripSyncCoordinator(
                 null
             }
 
-            val remoteSnapshot = backend.joinTrip(
-                shareToken = shareToken,
-                claimedMemberSyncKey = claimedMemberSyncKey,
-                newMemberName = newMemberName,
-                newMemberColor = newMemberColor.name,
-                newMemberSyncKey = newMemberSyncKey
-            )
-
-            if (remoteSnapshot != null) {
-                applyRemoteSnapshot(remoteSnapshot)
-            } else {
-                // Trip didn't exist in Firestore yet (e.g. creator was offline); record local join and upload
-                recordLocalMemberJoined(groupId, claimedMemberSyncKey, newMemberName)
-                pushFullGroupInternal(uid, groupId)
+            when (
+                val joinResult = backend.joinTrip(
+                    shareToken = shareToken,
+                    claimedMemberSyncKey = claimedMemberSyncKey,
+                    newMemberName = newMemberName,
+                    newMemberColor = newMemberColor.name,
+                    newMemberSyncKey = newMemberSyncKey
+                )
+            ) {
+                is JoinTripResult.Success -> {
+                    applyRemoteSnapshot(joinResult.snapshot)
+                }
+                is JoinTripResult.NotFound -> {
+                    // Trip didn't exist in Firestore yet (e.g. creator was offline); record local join and upload
+                    recordLocalMemberJoined(groupId, claimedMemberSyncKey, newMemberName)
+                    pushFullGroupInternal(uid, groupId)
+                }
+                is JoinTripResult.Error -> {
+                    // Transient or permission error: keep local join without overwriting remote trip
+                    recordLocalMemberJoined(groupId, claimedMemberSyncKey, newMemberName)
+                }
             }
             ensureObservingTrip(shareToken)
         }
@@ -484,7 +647,7 @@ class TripSyncCoordinator(
                 splits = rel.splits.mapNotNull { split ->
                     val sync = membersById[split.memberId]?.syncKey ?: return@mapNotNull null
                     CloudSplitDoc(memberSyncKey = sync, owedAmountCents = split.owedAmountCents)
-                },
+                }.sortedBy { it.memberSyncKey },
                 receiptPhotoStoragePath = exp.receiptPhotoStoragePath,
                 deleted = false,
                 actorUid = uid,
@@ -530,9 +693,13 @@ class TripSyncCoordinator(
                 val backoffMs = listOf(2_000L, 5_000L, 10_000L)
                 var failedAttempts = 0
                 while (backend.isAvailable && dao.getGroupByShareToken(shareToken) != null) {
-                    backend.observeTrip(shareToken).collect { snapshot ->
-                        failedAttempts = 0
-                        applyRemoteSnapshot(snapshot)
+                    try {
+                        backend.observeTrip(shareToken).collect { snapshot ->
+                            failedAttempts = 0
+                            applyRemoteSnapshot(snapshot)
+                        }
+                    } catch (_: Exception) {
+                        // Stream closed with error; retry with backoff
                     }
                     if (failedAttempts >= backoffMs.size) break
                     delay(backoffMs[failedAttempts])
@@ -606,6 +773,8 @@ class TripSyncCoordinator(
                             }
                         }
                     }
+                } else if (existingMember?.avatarStoragePath != null && storagePath == null) {
+                    dao.updateMemberAvatarPaths(memberId, null, null)
                 }
             }
 
@@ -674,6 +843,10 @@ class TripSyncCoordinator(
                     continue
                 }
 
+                if (existingExpense != null && existingExpense.updatedAtEpochMs > remoteExpense.updatedAtEpochMs) {
+                    continue
+                }
+
                 val payerId = memberIdsBySyncKey[remoteExpense.paidByMemberSyncKey] ?: continue
                 val splitsMap = linkedMapOf<Long, Long>()
                 for (split in remoteExpense.splits) {
@@ -717,6 +890,8 @@ class TripSyncCoordinator(
                             }
                         }
                     }
+                } else if (existingExpense?.receiptPhotoStoragePath != null && receiptStoragePath == null) {
+                    dao.updateExpenseReceiptPaths(savedExpenseId, null, null)
                 }
             }
 

@@ -376,6 +376,119 @@ describe("tripTriggers end-to-end notification pipeline", () => {
     expect(messaging.sendEachForMulticast).not.toHaveBeenCalled();
   });
 
+  it("uses per-expense currencyCode for notifications and triggers on currency-only edits", async () => {
+    const db = createInMemoryFirestore(createBaseStore());
+    const messaging = createMessagingMock();
+    const deleteFile = vi.fn().mockResolvedValue(undefined);
+
+    const jpyExpense: ExpenseDoc = {
+      ...baseExpense,
+      syncKey: "exp-jpy",
+      description: "Ramen",
+      totalAmountCents: 250000,
+      currencyCode: "JPY",
+    };
+
+    await handleExpenseWritten(db, "trip-rome", "exp-jpy", null, jpyExpense, disabledEmailConfig, {
+      messagingClient: messaging,
+      deleteFile,
+    });
+
+    expect(messaging.sendEachForMulticast).toHaveBeenCalledTimes(1);
+    expect(messaging.sendEachForMulticast).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        notification: {
+          title: "Rome Weekend · New expense",
+          body: 'Francesco added "Ramen" (¥2,500)',
+        },
+      })
+    );
+
+    await handleExpenseWritten(
+      db,
+      "trip-rome",
+      "exp-jpy",
+      jpyExpense,
+      { ...jpyExpense, currencyCode: "USD" },
+      disabledEmailConfig,
+      { messagingClient: messaging, deleteFile }
+    );
+    expect(messaging.sendEachForMulticast).toHaveBeenCalledTimes(2);
+    expect(messaging.sendEachForMulticast).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        notification: {
+          title: "Rome Weekend · Expense updated",
+          body: 'Francesco updated "Ramen" ($2,500.00)',
+        },
+      })
+    );
+  });
+
+  it("ignores split order permutations and silentUpdate=true on expense updates", async () => {
+    const db = createInMemoryFirestore(createBaseStore());
+    const messaging = createMessagingMock();
+    const deleteFile = vi.fn().mockResolvedValue(undefined);
+
+    const reorderedSplits: ExpenseDoc = {
+      ...baseExpense,
+      splits: [...baseExpense.splits].reverse(),
+    };
+    await handleExpenseWritten(
+      db,
+      "trip-rome",
+      "exp-1",
+      baseExpense,
+      reorderedSplits,
+      disabledEmailConfig,
+      { messagingClient: messaging, deleteFile }
+    );
+    expect(messaging.sendEachForMulticast).not.toHaveBeenCalled();
+
+    await handleExpenseWritten(
+      db,
+      "trip-rome",
+      "exp-1",
+      baseExpense,
+      { ...baseExpense, totalAmountCents: 1850, silentUpdate: true },
+      disabledEmailConfig,
+      { messagingClient: messaging, deleteFile }
+    );
+    expect(messaging.sendEachForMulticast).not.toHaveBeenCalled();
+  });
+
+  it("attributes expense_added to the actor rather than paidByName", async () => {
+    const db = createInMemoryFirestore(createBaseStore());
+    const messaging = createMessagingMock();
+    const deleteFile = vi.fn().mockResolvedValue(undefined);
+
+    await handleExpenseWritten(
+      db,
+      "trip-rome",
+      "exp-other-payer",
+      null,
+      {
+        ...baseExpense,
+        syncKey: "exp-other-payer",
+        paidByMemberSyncKey: "m2",
+        actorUid: "u1",
+        actorName: "Francesco",
+      },
+      disabledEmailConfig,
+      { messagingClient: messaging, deleteFile }
+    );
+
+    expect(messaging.sendEachForMulticast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        notification: {
+          title: "Rome Weekend · New expense",
+          body: 'Francesco added "Gelato" (€12.00)',
+        },
+      })
+    );
+  });
+
   it("respects per-event push preferences across expense_added and expense_updated", async () => {
     const store = createBaseStore();
     store.users.set("u2", {

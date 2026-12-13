@@ -37,7 +37,8 @@ data class CloudExpenseDoc(
     val deletedByName: String? = null,
     val actorUid: String? = null,
     val actorName: String? = null,
-    val currencyCode: String? = null
+    val currencyCode: String? = null,
+    val silentUpdate: Boolean = false
 ) {
     fun toMap(): Map<String, Any?> = hashMapOf<String, Any?>(
         "syncKey" to syncKey,
@@ -60,6 +61,9 @@ data class CloudExpenseDoc(
     ).apply {
         if (!currencyCode.isNullOrBlank()) {
             put("currencyCode", currencyCode)
+        }
+        if (silentUpdate) {
+            put("silentUpdate", true)
         }
     }
 
@@ -171,6 +175,20 @@ data class CloudTripDoc(
         "createdAtEpochMs" to createdAtEpochMs,
         "updatedAtEpochMs" to updatedAtEpochMs,
         "memberUids" to memberUids,
+        "lastActorUid" to lastActorUid,
+        "lastActorName" to lastActorName
+    )
+
+    fun toUpdateMap(): Map<String, Any?> = hashMapOf<String, Any?>(
+        "shareToken" to shareToken,
+        "name" to name,
+        "iconKey" to iconKey,
+        "colorKey" to colorKey,
+        "currencyCode" to currencyCode,
+        "simplifyDebts" to simplifyDebts,
+        "isManuallySettled" to isManuallySettled,
+        "coverPhotoStoragePath" to coverPhotoStoragePath,
+        "updatedAtEpochMs" to updatedAtEpochMs,
         "lastActorUid" to lastActorUid,
         "lastActorName" to lastActorName
     )

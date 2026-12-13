@@ -1,5 +1,6 @@
 package dev.lofrancolabs.oxtopus.domain
 
+import dev.lofrancolabs.oxtopus.model.CurrencyOption
 import dev.lofrancolabs.oxtopus.model.GroupDetailUiModel
 import dev.lofrancolabs.oxtopus.model.Member
 
@@ -17,6 +18,21 @@ object TripAdminRules {
 
     fun canDeleteTrip(memberCount: Int): Boolean = memberCount <= 1
 
+    private fun firstNonZeroBalance(
+        memberId: Long,
+        detail: GroupDetailUiModel
+    ): Pair<Long, CurrencyOption>? {
+        if (detail.memberBalancesByCurrency.isNotEmpty()) {
+            for ((currency, balances) in detail.memberBalancesByCurrency) {
+                val bal = balances[memberId] ?: 0L
+                if (bal != 0L) return bal to currency
+            }
+            return null
+        }
+        val bal = detail.memberBalances[memberId] ?: 0L
+        return if (bal != 0L) bal to detail.summary.currency else null
+    }
+
     fun checkCanLeaveTrip(detail: GroupDetailUiModel): TripActionCheck {
         if (detail.summary.members.size <= 1) {
             return TripActionCheck.Blocked(
@@ -24,9 +40,10 @@ object TripAdminRules {
             )
         }
 
-        val selfBalance = detail.memberBalances[detail.summary.identityMemberId] ?: 0L
-        if (selfBalance != 0L) {
-            val formatted = CurrencyFormatter.formatSigned(selfBalance, detail.summary.currency)
+        val unsettled = firstNonZeroBalance(detail.summary.identityMemberId, detail)
+        if (unsettled != null) {
+            val (selfBalance, currency) = unsettled
+            val formatted = CurrencyFormatter.formatSigned(selfBalance, currency)
             return TripActionCheck.Blocked(
                 "You still have an unsettled balance ($formatted) in this trip. Settle up before leaving."
             )
@@ -50,9 +67,10 @@ object TripAdminRules {
             return MemberRemovalCheck.Blocked("You cannot remove yourself from the trip.")
         }
 
-        val balance = detail.memberBalances[member.id] ?: 0L
-        if (balance != 0L) {
-            val formatted = CurrencyFormatter.formatSigned(balance, detail.summary.currency)
+        val unsettled = firstNonZeroBalance(member.id, detail)
+        if (unsettled != null) {
+            val (balance, currency) = unsettled
+            val formatted = CurrencyFormatter.formatSigned(balance, currency)
             return MemberRemovalCheck.Blocked(
                 "${member.firstName} still has an unsettled balance ($formatted) in this trip. Settle up or edit their expenses first."
             )

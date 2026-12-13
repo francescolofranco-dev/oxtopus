@@ -202,6 +202,33 @@ final class DomainTests: XCTestCase {
         if case .allowed = TripAdminRules.checkCanRemoveMember(member: alex, detail: detail) {
             XCTFail("Should block removing member with non-zero balance")
         }
+
+        let multiCurrencySummary = GroupSummary(
+            id: 2,
+            name: "Multi Currency",
+            icon: .plane,
+            colorTheme: .mint,
+            members: [you, alex],
+            currentUserBalanceCents: 0,
+            expenseCount: 2,
+            identityMemberId: 1
+        )
+        let multiCurrencyDetail = GroupDetailUiModel(
+            summary: multiCurrencySummary,
+            memberBalances: [1: 0, 2: 0],
+            suggestedTransfers: [],
+            activities: [],
+            memberBalancesByCurrency: [
+                .eur: [1: 5000, 2: -5000],
+                .usd: [1: -5000, 2: 5000]
+            ]
+        )
+        if case .allowed = TripAdminRules.checkCanLeaveTrip(detail: multiCurrencyDetail) {
+            XCTFail("Should block leaving when multi-currency balances cancel out")
+        }
+        if case .allowed = TripAdminRules.checkCanRemoveMember(member: alex, detail: multiCurrencyDetail) {
+            XCTFail("Should block removing member when multi-currency balances cancel out")
+        }
     }
 
     func testCropGeometryAndCloudSyncModels() {

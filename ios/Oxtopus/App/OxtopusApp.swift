@@ -28,7 +28,16 @@ struct OxtopusApp: App {
                 incomingTripShareToken: $incomingTripShareToken
             )
             .onOpenURL { url in
-                incomingInviteURI = url.absoluteString
+                if let tripToken = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                    .queryItems?
+                    .first(where: { $0.name == "trip" })?
+                    .value?
+                    .trimmingCharacters(in: .whitespacesAndNewlines),
+                   !tripToken.isEmpty {
+                    incomingTripShareToken = tripToken
+                } else {
+                    incomingInviteURI = url.absoluteString
+                }
             }
             .onReceive(NotificationCenter.default.publisher(for: .oxtopusDidOpenTripNotification)) { notification in
                 if let token = notification.userInfo?["shareToken"] as? String {
@@ -41,12 +50,15 @@ struct OxtopusApp: App {
                 }
             }
             .task {
+                if let pendingToken = appDelegate.consumePendingTripShareToken() {
+                    incomingTripShareToken = pendingToken
+                }
                 viewModel.refreshFcmToken(fallbackToken: appDelegate.latestFcmToken)
             }
             .onChange(of: scenePhase) { _, newPhase in
                 if newPhase == .active {
                     UIApplication.shared.registerForRemoteNotifications()
-                    viewModel.refreshFcmToken(fallbackToken: appDelegate.latestFcmToken)
+                    viewModel.onAppForegrounded(fallbackFcmToken: appDelegate.latestFcmToken)
                 }
             }
         }

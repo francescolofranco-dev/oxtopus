@@ -348,6 +348,10 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
         initialValue = ShareMigoUiState(isLoaded = false)
     )
 
+    fun onAppForegrounded() {
+        syncCoordinator.onAppForegrounded(uiState.value.preferences.pushNotificationsEnabled)
+    }
+
     fun saveExpense(
         expenseId: Long? = null,
         groupId: Long,
@@ -419,7 +423,7 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
                 simplifyDebts = simplifyDebts,
                 customPhotoPath = customPhotoPath
             )
-            syncCoordinator.onGroupSaved(savedId)
+            syncCoordinator.onGroupSaved(savedId, isNewTrip = groupId == null)
             onSaved?.invoke(savedId)
         }
     }
@@ -481,8 +485,7 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
     ) {
         viewModelScope.launch {
             val updatedIds = repository.convertTripExpensesToCurrency(groupId, targetCurrency, rates)
-            syncCoordinator.onGroupSaved(groupId)
-            updatedIds.forEach { syncCoordinator.onExpenseSaved(groupId, it) }
+            syncCoordinator.onCurrencyConverted(groupId, updatedIds)
             onComplete()
         }
     }
@@ -513,8 +516,7 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
                 notes = "All remaining payments sorted out outside Oxtopus",
                 markTripSettled = true
             )
-            savedIds.forEach { syncCoordinator.onExpenseSaved(groupId, it) }
-            syncCoordinator.onTripSettlementChanged(groupId)
+            syncCoordinator.onTripSettled(groupId, savedIds)
         }
     }
 
@@ -593,7 +595,13 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun switchGroupIdentity(groupId: Long, memberId: Long) {
         viewModelScope.launch {
+            val previousIdentityId = repository.getGroupById(groupId)?.identityMemberId
+            val previousSyncKey = previousIdentityId?.let { repository.getMemberById(it)?.syncKey }
             repository.switchGroupIdentity(groupId, memberId)
+            val newSyncKey = repository.getMemberById(memberId)?.syncKey
+            if (!newSyncKey.isNullOrBlank()) {
+                syncCoordinator.onIdentitySwitched(groupId, previousSyncKey, newSyncKey)
+            }
         }
     }
 

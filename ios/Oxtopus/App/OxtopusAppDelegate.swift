@@ -21,6 +21,12 @@ final class OxtopusAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
     private static let logger = Logger(subsystem: "dev.lofrancolabs.oxtopus", category: "OxtopusPush")
 
     private(set) var latestFcmToken: String?
+    private var pendingTripShareToken: String?
+
+    func consumePendingTripShareToken() -> String? {
+        defer { pendingTripShareToken = nil }
+        return pendingTripShareToken
+    }
 
     func application(
         _ application: UIApplication,
@@ -53,11 +59,7 @@ final class OxtopusAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
         Self.logger.info("Registered for APNs remote notifications (tokenBytes=\(deviceToken.count, privacy: .public))")
         #if canImport(FirebaseMessaging)
         if Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist") != nil {
-            #if DEBUG
-            Messaging.messaging().setAPNSToken(deviceToken, type: .sandbox)
-            #else
-            Messaging.messaging().setAPNSToken(deviceToken, type: .prod)
-            #endif
+            Messaging.messaging().setAPNSToken(deviceToken, type: .unknown)
             fetchAndBroadcastFcmToken(attempt: 1)
         }
         #endif
@@ -123,7 +125,8 @@ final class OxtopusAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
             Messaging.messaging().appDidReceiveMessage(notification.request.content.userInfo)
         }
         #endif
-        return [.banner, .sound, .badge]
+        let pushEnabled = (UserDefaults.standard.object(forKey: "oxtopus_push_notifications_enabled") as? Bool) ?? true
+        return pushEnabled ? [.banner, .sound, .badge] : []
     }
 
     nonisolated func userNotificationCenter(
@@ -138,6 +141,7 @@ final class OxtopusAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
         #endif
         if let shareToken = userInfo["shareToken"] as? String, !shareToken.isEmpty {
             await MainActor.run {
+                self.pendingTripShareToken = shareToken
                 NotificationCenter.default.post(
                     name: .oxtopusDidOpenTripNotification,
                     object: nil,

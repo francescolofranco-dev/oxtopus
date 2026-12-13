@@ -36,10 +36,11 @@ describe("pushService & emailService", () => {
     const messagingMock = {
       sendEachForMulticast: vi.fn().mockResolvedValue({
         successCount: 1,
-        failureCount: 1,
+        failureCount: 2,
         responses: [
           { success: true },
           { success: false, error: { code: "messaging/registration-token-not-registered" } },
+          { success: false, error: { code: "messaging/mismatched-credential" } },
         ],
       }),
     };
@@ -50,11 +51,12 @@ describe("pushService & emailService", () => {
       [
         { uid: "u2", token: "good-token" },
         { uid: "u2", token: "dead-token" },
+        { uid: "u2", token: "mismatched-token" },
       ],
       messagingMock
     );
 
-    expect(res).toEqual({ sent: 1, prunedTokens: 1 });
+    expect(res).toEqual({ sent: 1, prunedTokens: 2 });
     expect(updateMock).toHaveBeenCalledTimes(1);
     expect(messagingMock.sendEachForMulticast).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -134,5 +136,19 @@ describe("pushService & emailService", () => {
         to: ["elena@example.com"],
       })
     );
+
+    const batchSendMock = vi.fn().mockResolvedValue({ data: [{ id: "em_1" }, { id: "em_2" }], error: null });
+    const batchResult = await sendTripEmails(
+      basePayload,
+      [
+        { uid: "u2", email: "elena@example.com", displayName: "Elena" },
+        { uid: "u3", email: "marco@example.com", displayName: "Marco" },
+      ],
+      { apiKey: "re_test_123", fromEmail: "Oxtopus <notifications@lofrancolabs.dev>", appBaseUrl: "https://lofrancolabs.dev" },
+      { emails: { send: sendMock }, batch: { send: batchSendMock } }
+    );
+    expect(batchResult).toEqual({ sent: 2, failed: 0 });
+    expect(batchSendMock).toHaveBeenCalledTimes(1);
+    expect(batchSendMock.mock.calls[0][0]).toHaveLength(2);
   });
 });

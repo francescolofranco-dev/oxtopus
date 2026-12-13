@@ -8,8 +8,10 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.functions.FirebaseFunctions
+import com.google.firebase.functions.FirebaseFunctionsException
 import com.google.firebase.messaging.FirebaseMessaging
 import com.google.firebase.storage.FirebaseStorage
 import com.google.firebase.storage.StorageMetadata
@@ -92,21 +94,58 @@ class FirebaseBackendClient(context: Context) : CloudBackendClient {
 
     override suspend fun registerFcmToken(uid: String, token: String) {
         val db = firestore ?: return
-        if (token.isBlank()) return
+        val cleanToken = token.trim()
+        if (cleanToken.isBlank()) return
+        val prefs = appContext.getSharedPreferences(FCM_SYNC_PREFS, Context.MODE_PRIVATE)
+        val previousToken = prefs.getString(KEY_LAST_FCM_TOKEN, null)
+        val previousUid = prefs.getString(KEY_LAST_FCM_UID, null)
         try {
-            db.collection(COLLECTION_USERS)
-                .document(uid)
-                .set(
-                    mapOf(
-                        "uid" to uid,
-                        "fcmTokens" to FieldValue.arrayUnion(token),
-                        "updatedAtEpochMs" to System.currentTimeMillis()
-                    ),
-                    SetOptions.merge()
-                )
-                .await()
+            val userRef = db.collection(COLLECTION_USERS).document(uid)
+            val snap = userRef.get().await()
+            val existingTokens = (snap.get("fcmTokens") as? List<*>)
+                ?.mapNotNull { (it as? String)?.trim()?.takeIf { s -> s.isNotEmpty() } }
+                .orEmpty()
+
+            if (cleanToken in existingTokens && (previousToken == null || previousToken == cleanToken)) {
+                prefs.edit()
+                    .putString(KEY_LAST_FCM_TOKEN, cleanToken)
+                    .putString(KEY_LAST_FCM_UID, uid)
+                    .apply()
+                return
+            }
+
+            val updatedTokens = existingTokens
+                .filter { it != cleanToken && (previousUid != uid || previousToken == null || it != previousToken) }
+                .takeLast(MAX_STORED_FCM_TOKENS - 1) + cleanToken
+
+            userRef.set(
+                mapOf(
+                    "uid" to uid,
+                    "fcmTokens" to updatedTokens,
+                    "updatedAtEpochMs" to System.currentTimeMillis()
+                ),
+                SetOptions.merge()
+            ).await()
+
+            prefs.edit()
+                .putString(KEY_LAST_FCM_TOKEN, cleanToken)
+                .putString(KEY_LAST_FCM_UID, uid)
+                .apply()
         } catch (e: Exception) {
             Log.w(TAG, "registerFcmToken failed for uid=$uid", e)
+        }
+    }
+
+    override suspend fun tripExists(shareToken: String): Boolean? {
+        val db = firestore ?: return null
+        return try {
+            db.collection(COLLECTION_TRIPS).document(shareToken).get().await().exists()
+        } catch (e: FirebaseFirestoreException) {
+            // PERMISSION_DENIED on get can occur if doc doesn't exist or user isn't a member
+            if (e.code == FirebaseFirestoreException.Code.NOT_FOUND) false else null
+        } catch (e: Exception) {
+            Log.w(TAG, "tripExists check failed for $shareToken", e)
+            null
         }
     }
 
@@ -114,10 +153,13 @@ class FirebaseBackendClient(context: Context) : CloudBackendClient {
         val db = firestore ?: return
         val tripRef = db.collection(COLLECTION_TRIPS).document(snapshot.trip.shareToken)
         try {
-            val tripMap = snapshot.trip.toMap().toMutableMap().apply {
-                put("memberUids", FieldValue.arrayUnion(actorUid))
+            val existingSnap = tripRef.get().await()
+            if (existingSnap.exists()) {
+                tripRef.set(snapshot.trip.toUpdateMap(), SetOptions.merge()).await()
+            } else {
+                val tripMap = snapshot.trip.copy(memberUids = listOf(actorUid)).toMap()
+                tripRef.set(tripMap, SetOptions.merge()).await()
             }
-            tripRef.set(tripMap, SetOptions.merge()).await()
 
             val memberOps = snapshot.members.map { member ->
                 tripRef.collection(SUBCOLLECTION_MEMBERS).document(member.syncKey) to member.toMap()
@@ -161,10 +203,12 @@ class FirebaseBackendClient(context: Context) : CloudBackendClient {
         val db = firestore ?: return
         val tripRef = db.collection(COLLECTION_TRIPS).document(trip.shareToken)
         try {
-            val tripMap = trip.toMap().toMutableMap().apply {
-                put("memberUids", FieldValue.arrayUnion(actorUid))
+            val existingSnap = tripRef.get().await()
+            if (existingSnap.exists()) {
+                tripRef.set(trip.toUpdateMap(), SetOptions.merge()).await()
+            } else {
+                tripRef.set(trip.copy(memberUids = listOf(actorUid)).toMap(), SetOptions.merge()).await()
             }
-            tripRef.set(tripMap, SetOptions.merge()).await()
         } catch (e: Exception) {
             Log.w(TAG, "pushTripMetadata failed for ${trip.shareToken}", e)
         }
@@ -184,15 +228,35 @@ class FirebaseBackendClient(context: Context) : CloudBackendClient {
         }
     }
 
-    override suspend fun removeMember(shareToken: String, memberSyncKey: String) {
+    override suspend fun clearMemberClaim(shareToken: String, memberSyncKey: String) {
         val db = firestore ?: return
         try {
             db.collection(COLLECTION_TRIPS)
                 .document(shareToken)
                 .collection(SUBCOLLECTION_MEMBERS)
                 .document(memberSyncKey)
-                .delete()
+                .update(
+                    mapOf(
+                        "claimedByUid" to FieldValue.delete(),
+                        "updatedAtEpochMs" to System.currentTimeMillis()
+                    )
+                )
                 .await()
+        } catch (e: Exception) {
+            Log.w(TAG, "clearMemberClaim failed for $shareToken/$memberSyncKey", e)
+        }
+    }
+
+    override suspend fun removeMember(shareToken: String, memberSyncKey: String) {
+        val fn = functions ?: return
+        try {
+            fn.getHttpsCallable("removeTripMember")
+                .call(mapOf("shareToken" to shareToken, "memberSyncKey" to memberSyncKey))
+                .await()
+        } catch (e: FirebaseFunctionsException) {
+            if (e.code != FirebaseFunctionsException.Code.NOT_FOUND) {
+                Log.w(TAG, "removeMember failed for $shareToken/$memberSyncKey", e)
+            }
         } catch (e: Exception) {
             Log.w(TAG, "removeMember failed for $shareToken/$memberSyncKey", e)
         }
@@ -259,8 +323,8 @@ class FirebaseBackendClient(context: Context) : CloudBackendClient {
         newMemberName: String?,
         newMemberColor: String,
         newMemberSyncKey: String?
-    ): CloudTripSnapshot? {
-        val fn = functions ?: return null
+    ): JoinTripResult {
+        val fn = functions ?: return JoinTripResult.Error("Cloud functions unavailable")
         return try {
             val payload = hashMapOf<String, Any?>(
                 "shareToken" to shareToken,
@@ -270,9 +334,12 @@ class FirebaseBackendClient(context: Context) : CloudBackendClient {
                 "newMemberSyncKey" to newMemberSyncKey
             )
             val result = fn.getHttpsCallable("joinTrip").call(payload).await()
-            val root = result.getData() as? Map<*, *> ?: return null
-            val tripMap = root["trip"] as? Map<*, *> ?: return null
-            val tripDoc = CloudTripDoc.fromMap(tripMap, shareToken) ?: return null
+            val root = result.getData() as? Map<*, *>
+                ?: return JoinTripResult.Error("Invalid joinTrip response")
+            val tripMap = root["trip"] as? Map<*, *>
+                ?: return JoinTripResult.Error("Missing trip in joinTrip response")
+            val tripDoc = CloudTripDoc.fromMap(tripMap, shareToken)
+                ?: return JoinTripResult.Error("Malformed trip in joinTrip response")
             val membersList = (root["members"] as? List<*>)
                 ?.mapNotNull { (it as? Map<*, *>)?.let { m -> CloudMemberDoc.fromMap(m) } }
                 .orEmpty()
@@ -282,15 +349,24 @@ class FirebaseBackendClient(context: Context) : CloudBackendClient {
             val activityLogsList = (root["activityLogs"] as? List<*>)
                 ?.mapNotNull { (it as? Map<*, *>)?.let { a -> CloudActivityLogDoc.fromMap(a) } }
                 .orEmpty()
-            CloudTripSnapshot(
-                trip = tripDoc,
-                members = membersList,
-                expenses = expensesList,
-                activityLogs = activityLogsList
+            JoinTripResult.Success(
+                CloudTripSnapshot(
+                    trip = tripDoc,
+                    members = membersList,
+                    expenses = expensesList,
+                    activityLogs = activityLogsList
+                )
             )
+        } catch (e: FirebaseFunctionsException) {
+            Log.w(TAG, "joinTrip failed for $shareToken (${e.code})", e)
+            if (e.code == FirebaseFunctionsException.Code.NOT_FOUND) {
+                JoinTripResult.NotFound
+            } else {
+                JoinTripResult.Error(e.message)
+            }
         } catch (e: Exception) {
             Log.w(TAG, "joinTrip failed for $shareToken", e)
-            null
+            JoinTripResult.Error(e.message)
         }
     }
 
@@ -363,8 +439,8 @@ class FirebaseBackendClient(context: Context) : CloudBackendClient {
 
             val tripReg = tripRef.addSnapshotListener { snap, error ->
                 if (error != null) {
-                    Log.w(TAG, "observeTrip(trip) failed for $shareToken", error)
-                    close()
+                    Log.w(TAG, "observeTrip trip listener error for $shareToken", error)
+                    close(error)
                     return@addSnapshotListener
                 }
                 if (snap != null && snap.exists()) {
@@ -375,8 +451,8 @@ class FirebaseBackendClient(context: Context) : CloudBackendClient {
 
             val membersReg = tripRef.collection(SUBCOLLECTION_MEMBERS).addSnapshotListener { snap, error ->
                 if (error != null) {
-                    Log.w(TAG, "observeTrip(members) failed for $shareToken", error)
-                    close()
+                    Log.w(TAG, "observeTrip members listener error for $shareToken", error)
+                    close(error)
                     return@addSnapshotListener
                 }
                 if (snap != null) {
@@ -389,8 +465,8 @@ class FirebaseBackendClient(context: Context) : CloudBackendClient {
 
             val expensesReg = tripRef.collection(SUBCOLLECTION_EXPENSES).addSnapshotListener { snap, error ->
                 if (error != null) {
-                    Log.w(TAG, "observeTrip(expenses) failed for $shareToken", error)
-                    close()
+                    Log.w(TAG, "observeTrip expenses listener error for $shareToken", error)
+                    close(error)
                     return@addSnapshotListener
                 }
                 if (snap != null) {
@@ -403,7 +479,8 @@ class FirebaseBackendClient(context: Context) : CloudBackendClient {
 
             val activityReg = tripRef.collection(SUBCOLLECTION_ACTIVITY).addSnapshotListener { snap, error ->
                 if (error != null) {
-                    Log.w(TAG, "observeTrip(activity) failed for $shareToken", error)
+                    Log.w(TAG, "observeTrip activity listener error for $shareToken", error)
+                    close(error)
                     return@addSnapshotListener
                 }
                 if (snap != null) {
@@ -436,5 +513,9 @@ class FirebaseBackendClient(context: Context) : CloudBackendClient {
         private const val SUBCOLLECTION_MEMBERS = "members"
         private const val SUBCOLLECTION_EXPENSES = "expenses"
         private const val SUBCOLLECTION_ACTIVITY = "activity"
+        private const val FCM_SYNC_PREFS = "oxtopus_fcm_sync"
+        private const val KEY_LAST_FCM_TOKEN = "last_fcm_token"
+        private const val KEY_LAST_FCM_UID = "last_fcm_uid"
+        private const val MAX_STORED_FCM_TOKENS = 16
     }
 }

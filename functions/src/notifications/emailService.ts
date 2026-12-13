@@ -9,15 +9,20 @@ export interface EmailServiceConfig {
   appBaseUrl: string;
 }
 
+export interface EmailSendPayload {
+  from: string;
+  to: string[];
+  subject: string;
+  html: string;
+  text: string;
+}
+
 export interface ResendLike {
   emails: {
-    send(payload: {
-      from: string;
-      to: string[];
-      subject: string;
-      html: string;
-      text: string;
-    }): Promise<{ data: unknown; error: unknown }>;
+    send(payload: EmailSendPayload): Promise<{ data: unknown; error: unknown }>;
+  };
+  batch?: {
+    send(payloads: EmailSendPayload[]): Promise<{ data: unknown; error: unknown }>;
   };
 }
 
@@ -42,38 +47,63 @@ export async function sendTripEmails(
   }
 
   const client: ResendLike = resendClient ?? new Resend(apiKey);
-  const results = await Promise.allSettled(
-    targets.map(async (target) => {
+  const builtPayloads: Array<{ target: EmailTarget; email: EmailSendPayload }> = targets.map(
+    (target) => {
       const built = buildTripEmail(payload, target.displayName, config.appBaseUrl);
-      const { error } = await client.emails.send({
-        from: config.fromEmail,
-        to: [target.email],
-        subject: built.subject,
-        html: built.html,
-        text: built.text,
-      });
-      if (error) {
-        throw new Error(typeof error === "string" ? error : JSON.stringify(error));
-      }
-      return target.email;
-    })
+      return {
+        target,
+        email: {
+          from: config.fromEmail,
+          to: [target.email],
+          subject: built.subject,
+          html: built.html,
+          text: built.text,
+        },
+      };
+    }
   );
 
   let sent = 0;
   let failed = 0;
-  results.forEach((result, idx) => {
-    if (result.status === "fulfilled") {
-      sent += 1;
-    } else {
-      failed += 1;
-      logger.error("Failed to send trip email via Resend", {
-        eventType: payload.eventType,
-        shareToken: payload.shareToken,
-        uid: targets[idx]?.uid,
-        reason: result.reason instanceof Error ? result.reason.message : String(result.reason),
-      });
+
+  if (builtPayloads.length > 1 && client.batch?.send) {
+    for (let i = 0; i < builtPayloads.length; i += 100) {
+      const chunk = builtPayloads.slice(i, i + 100);
+      try {
+        const { error } = await client.batch.send(chunk.map((item) => item.email));
+        if (error) {
+          throw new Error(typeof error === "string" ? error : JSON.stringify(error));
+        }
+        sent += chunk.length;
+      } catch (err) {
+        failed += chunk.length;
+        logger.error("Failed to send trip email batch via Resend", {
+          eventType: payload.eventType,
+          shareToken: payload.shareToken,
+          uids: chunk.map((c) => c.target.uid),
+          reason: err instanceof Error ? err.message : String(err),
+        });
+      }
     }
-  });
+  } else {
+    for (const item of builtPayloads) {
+      try {
+        const { error } = await client.emails.send(item.email);
+        if (error) {
+          throw new Error(typeof error === "string" ? error : JSON.stringify(error));
+        }
+        sent += 1;
+      } catch (err) {
+        failed += 1;
+        logger.error("Failed to send trip email via Resend", {
+          eventType: payload.eventType,
+          shareToken: payload.shareToken,
+          uid: item.target.uid,
+          reason: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+  }
 
   logger.info("Processed Resend email notifications", {
     eventType: payload.eventType,

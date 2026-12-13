@@ -102,7 +102,11 @@ enum PhotoStorageService {
             quality -= 0.12
         }
 
-        return working.jpegData(compressionQuality: 0.30)
+        guard let finalData = working.jpegData(compressionQuality: 0.30),
+              finalData.count <= maxBytes else {
+            return nil
+        }
+        return finalData
     }
 }
 

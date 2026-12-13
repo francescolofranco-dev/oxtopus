@@ -50,7 +50,8 @@ service cloud.firestore {
         && request.auth.uid in resource.data.memberUids
         && request.resource.data.shareToken == shareToken
         && request.resource.data.memberUids is list
-        && request.resource.data.memberUids.size() >= 1;
+        && request.resource.data.memberUids.size() >= 1
+        && request.resource.data.memberUids == resource.data.memberUids;
       allow delete: if isSignedIn()
         && request.auth.uid in resource.data.memberUids
         && resource.data.memberUids.size() <= 1;

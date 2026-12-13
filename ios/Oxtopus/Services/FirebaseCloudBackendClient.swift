@@ -30,6 +30,9 @@ final class FirebaseCloudBackendClient: CloudBackendClient, @unchecked Sendable 
     private static let subcollectionMembers = "members"
     private static let subcollectionExpenses = "expenses"
     private static let subcollectionActivity = "activity"
+    private static let lastFcmTokenKey = "oxtopus_last_fcm_token"
+    private static let lastFcmUidKey = "oxtopus_last_fcm_uid"
+    private static let maxStoredFcmTokens = 16
 
     var isAvailable: Bool {
         #if canImport(FirebaseCore)
@@ -89,20 +92,61 @@ final class FirebaseCloudBackendClient: CloudBackendClient, @unchecked Sendable 
 
     func registerFcmToken(uid: String, token: String) async {
         #if canImport(FirebaseFirestore)
-        guard isAvailable, !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        let cleanToken = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard isAvailable, !cleanToken.isEmpty else { return }
+        let defaults = UserDefaults.standard
+        let previousToken = defaults.string(forKey: Self.lastFcmTokenKey)
+        let previousUid = defaults.string(forKey: Self.lastFcmUidKey)
         do {
+            let userRef = Firestore.firestore().collection(Self.collectionUsers).document(uid)
+            let snap = try await userRef.getDocument()
+            let existingTokens = (snap.data()?["fcmTokens"] as? [String])?
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty } ?? []
+
+            if existingTokens.contains(cleanToken), previousToken == nil || previousToken == cleanToken {
+                defaults.set(cleanToken, forKey: Self.lastFcmTokenKey)
+                defaults.set(uid, forKey: Self.lastFcmUidKey)
+                return
+            }
+
+            let filtered = existingTokens.filter {
+                $0 != cleanToken && (previousUid != uid || previousToken == nil || $0 != previousToken)
+            }
+            let updatedTokens = Array(filtered.suffix(Self.maxStoredFcmTokens - 1)) + [cleanToken]
+
             let now = Int64(Date().timeIntervalSince1970 * 1000.0)
-            try await Firestore.firestore()
-                .collection(Self.collectionUsers)
-                .document(uid)
-                .setData([
-                    "uid": uid,
-                    "fcmTokens": FieldValue.arrayUnion([token]),
-                    "updatedAtEpochMs": now
-                ], merge: true)
+            try await userRef.setData([
+                "uid": uid,
+                "fcmTokens": updatedTokens,
+                "updatedAtEpochMs": now
+            ], merge: true)
+
+            defaults.set(cleanToken, forKey: Self.lastFcmTokenKey)
+            defaults.set(uid, forKey: Self.lastFcmUidKey)
         } catch {
             Self.logger.warning("registerFcmToken failed for uid=\(uid, privacy: .public): \(error.localizedDescription, privacy: .public)")
         }
+        #endif
+    }
+
+    func tripExists(shareToken: String) async -> Bool? {
+        #if canImport(FirebaseFirestore)
+        guard isAvailable else { return nil }
+        do {
+            let snap = try await Firestore.firestore().collection(Self.collectionTrips).document(shareToken).getDocument()
+            return snap.exists
+        } catch {
+            let nsError = error as NSError
+            if nsError.domain == FirestoreErrorDomain,
+               nsError.code == FirestoreErrorCode.notFound.rawValue {
+                return false
+            }
+            Self.logger.warning("tripExists check failed for \(shareToken, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
+        #else
+        return nil
         #endif
     }
 
@@ -112,9 +156,27 @@ final class FirebaseCloudBackendClient: CloudBackendClient, @unchecked Sendable 
         let db = Firestore.firestore()
         let tripRef = db.collection(Self.collectionTrips).document(snapshot.trip.shareToken)
         do {
-            var tripDict = snapshot.trip.toDictionary()
-            tripDict["memberUids"] = FieldValue.arrayUnion([actorUid])
-            try await tripRef.setData(tripDict, merge: true)
+            let existingSnap = try await tripRef.getDocument()
+            if existingSnap.exists {
+                try await tripRef.setData(snapshot.trip.toUpdateDictionary(), merge: true)
+            } else {
+                let createdTrip = CloudTripDoc(
+                    shareToken: snapshot.trip.shareToken,
+                    name: snapshot.trip.name,
+                    iconKey: snapshot.trip.iconKey,
+                    colorKey: snapshot.trip.colorKey,
+                    currencyCode: snapshot.trip.currencyCode,
+                    simplifyDebts: snapshot.trip.simplifyDebts,
+                    isManuallySettled: snapshot.trip.isManuallySettled,
+                    coverPhotoStoragePath: snapshot.trip.coverPhotoStoragePath,
+                    createdAtEpochMs: snapshot.trip.createdAtEpochMs,
+                    updatedAtEpochMs: snapshot.trip.updatedAtEpochMs,
+                    memberUids: [actorUid],
+                    lastActorUid: snapshot.trip.lastActorUid,
+                    lastActorName: snapshot.trip.lastActorName
+                )
+                try await tripRef.setData(createdTrip.toDictionary(), merge: true)
+            }
 
             let memberOps: [(DocumentReference, [String: Any])] = snapshot.members.map { member in
                 (tripRef.collection(Self.subcollectionMembers).document(member.syncKey), member.toDictionary())
@@ -163,9 +225,27 @@ final class FirebaseCloudBackendClient: CloudBackendClient, @unchecked Sendable 
         guard isAvailable else { return }
         let tripRef = Firestore.firestore().collection(Self.collectionTrips).document(trip.shareToken)
         do {
-            var tripDict = trip.toDictionary()
-            tripDict["memberUids"] = FieldValue.arrayUnion([actorUid])
-            try await tripRef.setData(tripDict, merge: true)
+            let existingSnap = try await tripRef.getDocument()
+            if existingSnap.exists {
+                try await tripRef.setData(trip.toUpdateDictionary(), merge: true)
+            } else {
+                let createdTrip = CloudTripDoc(
+                    shareToken: trip.shareToken,
+                    name: trip.name,
+                    iconKey: trip.iconKey,
+                    colorKey: trip.colorKey,
+                    currencyCode: trip.currencyCode,
+                    simplifyDebts: trip.simplifyDebts,
+                    isManuallySettled: trip.isManuallySettled,
+                    coverPhotoStoragePath: trip.coverPhotoStoragePath,
+                    createdAtEpochMs: trip.createdAtEpochMs,
+                    updatedAtEpochMs: trip.updatedAtEpochMs,
+                    memberUids: [actorUid],
+                    lastActorUid: trip.lastActorUid,
+                    lastActorName: trip.lastActorName
+                )
+                try await tripRef.setData(createdTrip.toDictionary(), merge: true)
+            }
         } catch {
             Self.logger.warning("pushTripMetadata failed for \(trip.shareToken, privacy: .public): \(error.localizedDescription, privacy: .public)")
         }
@@ -188,17 +268,42 @@ final class FirebaseCloudBackendClient: CloudBackendClient, @unchecked Sendable 
         #endif
     }
 
-    func removeMember(shareToken: String, memberSyncKey: String) async {
+    func clearMemberClaim(shareToken: String, memberSyncKey: String) async {
         #if canImport(FirebaseFirestore)
         guard isAvailable else { return }
         do {
+            let now = Int64(Date().timeIntervalSince1970 * 1000.0)
             try await Firestore.firestore()
                 .collection(Self.collectionTrips)
                 .document(shareToken)
                 .collection(Self.subcollectionMembers)
                 .document(memberSyncKey)
-                .delete()
+                .updateData([
+                    "claimedByUid": FieldValue.delete(),
+                    "updatedAtEpochMs": now
+                ])
         } catch {
+            Self.logger.warning("clearMemberClaim failed for \(shareToken, privacy: .public)/\(memberSyncKey, privacy: .public): \(error.localizedDescription, privacy: .public)")
+        }
+        #endif
+    }
+
+    func removeMember(shareToken: String, memberSyncKey: String) async {
+        #if canImport(FirebaseFunctions)
+        guard isAvailable else { return }
+        do {
+            _ = try await Functions.functions(region: Self.functionsRegion)
+                .httpsCallable("removeTripMember")
+                .call([
+                    "shareToken": shareToken,
+                    "memberSyncKey": memberSyncKey
+                ])
+        } catch {
+            let nsError = error as NSError
+            if nsError.domain == FunctionsErrorDomain,
+               nsError.code == FunctionsErrorCode.notFound.rawValue {
+                return
+            }
             Self.logger.warning("removeMember failed for \(shareToken, privacy: .public)/\(memberSyncKey, privacy: .public): \(error.localizedDescription, privacy: .public)")
         }
         #endif
@@ -262,7 +367,8 @@ final class FirebaseCloudBackendClient: CloudBackendClient, @unchecked Sendable 
             deletedByUid: actorUid,
             deletedByName: actorName,
             actorUid: actorUid,
-            actorName: actorName
+            actorName: actorName,
+            currencyCode: expense.currencyCode
         )
         do {
             try await Firestore.firestore()
@@ -283,9 +389,9 @@ final class FirebaseCloudBackendClient: CloudBackendClient, @unchecked Sendable 
         newMemberName: String?,
         newMemberColor: String,
         newMemberSyncKey: String?
-    ) async -> CloudTripSnapshot? {
+    ) async -> JoinTripResult {
         #if canImport(FirebaseFunctions)
-        guard isAvailable else { return nil }
+        guard isAvailable else { return .error("Cloud functions unavailable") }
         do {
             let payload: [String: Any] = [
                 "shareToken": shareToken,
@@ -300,7 +406,7 @@ final class FirebaseCloudBackendClient: CloudBackendClient, @unchecked Sendable 
             guard let root = result.data as? [String: Any],
                   let tripMap = root["trip"] as? [String: Any],
                   let tripDoc = CloudTripDoc.fromDictionary(tripMap, fallbackShareToken: shareToken) else {
-                return nil
+                return .error("Malformed joinTrip response")
             }
             let members = (root["members"] as? [[String: Any]])?
                 .compactMap { CloudMemberDoc.fromDictionary($0) } ?? []
@@ -308,18 +414,25 @@ final class FirebaseCloudBackendClient: CloudBackendClient, @unchecked Sendable 
                 .compactMap { CloudExpenseDoc.fromDictionary($0) } ?? []
             let activityLogs = (root["activityLogs"] as? [[String: Any]])?
                 .compactMap { CloudActivityLogDoc.fromDictionary($0) } ?? []
-            return CloudTripSnapshot(
-                trip: tripDoc,
-                members: members,
-                expenses: expenses,
-                activityLogs: activityLogs
+            return .success(
+                CloudTripSnapshot(
+                    trip: tripDoc,
+                    members: members,
+                    expenses: expenses,
+                    activityLogs: activityLogs
+                )
             )
         } catch {
             Self.logger.warning("joinTrip failed for \(shareToken, privacy: .public): \(error.localizedDescription, privacy: .public)")
-            return nil
+            let nsError = error as NSError
+            if nsError.domain == FunctionsErrorDomain,
+               nsError.code == FunctionsErrorCode.notFound.rawValue {
+                return .notFound
+            }
+            return .error(error.localizedDescription)
         }
         #else
-        return nil
+        return .error("Cloud functions unavailable")
         #endif
     }
 
@@ -422,7 +535,7 @@ final class FirebaseCloudBackendClient: CloudBackendClient, @unchecked Sendable 
 
             let tripReg = tripRef.addSnapshotListener { snap, error in
                 if let error {
-                    Self.logger.warning("observeTrip(trip) failed for \(shareToken, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                    Self.logger.warning("observeTrip trip listener error for \(shareToken, privacy: .public): \(error.localizedDescription, privacy: .public)")
                     continuation.finish()
                     return
                 }
@@ -437,7 +550,7 @@ final class FirebaseCloudBackendClient: CloudBackendClient, @unchecked Sendable 
 
             let membersReg = tripRef.collection(Self.subcollectionMembers).addSnapshotListener { snap, error in
                 if let error {
-                    Self.logger.warning("observeTrip(members) failed for \(shareToken, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                    Self.logger.warning("observeTrip members listener error for \(shareToken, privacy: .public): \(error.localizedDescription, privacy: .public)")
                     continuation.finish()
                     return
                 }
@@ -454,7 +567,7 @@ final class FirebaseCloudBackendClient: CloudBackendClient, @unchecked Sendable 
 
             let expensesReg = tripRef.collection(Self.subcollectionExpenses).addSnapshotListener { snap, error in
                 if let error {
-                    Self.logger.warning("observeTrip(expenses) failed for \(shareToken, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                    Self.logger.warning("observeTrip expenses listener error for \(shareToken, privacy: .public): \(error.localizedDescription, privacy: .public)")
                     continuation.finish()
                     return
                 }
@@ -471,7 +584,8 @@ final class FirebaseCloudBackendClient: CloudBackendClient, @unchecked Sendable 
 
             let activityReg = tripRef.collection(Self.subcollectionActivity).addSnapshotListener { snap, error in
                 if let error {
-                    Self.logger.warning("observeTrip(activity) failed for \(shareToken, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                    Self.logger.warning("observeTrip activity listener error for \(shareToken, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                    continuation.finish()
                     return
                 }
                 if let snap {

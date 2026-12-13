@@ -15,6 +15,7 @@ export interface BuiltPushContent {
 const INVALID_TOKEN_CODES = new Set([
   "messaging/registration-token-not-registered",
   "messaging/invalid-registration-token",
+  "messaging/mismatched-credential",
 ]);
 
 export function buildPushContent(payload: TripNotificationPayload): BuiltPushContent {
@@ -33,8 +34,8 @@ export function buildPushContent(payload: TripNotificationPayload): BuiltPushCon
       const desc = payload.expenseDescription || "New expense";
       title = `${tripName} · New expense`;
       body = amount
-        ? `${payload.paidByName || actor} added "${desc}" (${amount})`
-        : `${payload.paidByName || actor} added "${desc}"`;
+        ? `${actor} added "${desc}" (${amount})`
+        : `${actor} added "${desc}"`;
       break;
     }
     case "expense_updated": {

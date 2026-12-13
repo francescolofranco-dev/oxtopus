@@ -1143,6 +1143,10 @@ public actor OxtopusLocalStore {
                 } else {
                     pendingDownloads.append(PendingPhotoDownload(storagePath: storagePath, kind: .memberAvatar(memberId: memberId)))
                 }
+            } else if let mIdx = snapshot.members.firstIndex(where: { $0.id == memberId }),
+                      snapshot.members[mIdx].avatarStoragePath != nil {
+                snapshot.members[mIdx].avatarPhotoPath = nil
+                snapshot.members[mIdx].avatarStoragePath = nil
             }
         }
 
@@ -1214,6 +1218,10 @@ public actor OxtopusLocalStore {
                 continue
             }
 
+            if let existingIdx, snapshot.expenses[existingIdx].updatedAtEpochMs > remoteExpense.updatedAtEpochMs {
+                continue
+            }
+
             guard let payerId = memberIdsBySyncKey[remoteExpense.paidByMemberSyncKey] else { continue }
             var splits: [ExpenseSplitRecord] = []
             for split in remoteExpense.splits where split.owedAmountCents > 0 {
@@ -1250,6 +1258,9 @@ public actor OxtopusLocalStore {
                 } else {
                     pendingDownloads.append(PendingPhotoDownload(storagePath: receiptPath, kind: .expenseReceipt(expenseId: savedExpenseId)))
                 }
+            } else if let existingIdx, snapshot.expenses[existingIdx].receiptPhotoStoragePath != nil {
+                expRecord.receiptPhotoPath = nil
+                expRecord.receiptPhotoStoragePath = nil
             }
 
             if let existingIdx {

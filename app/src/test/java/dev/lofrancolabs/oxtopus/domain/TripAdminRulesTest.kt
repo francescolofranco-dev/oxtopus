@@ -141,4 +141,33 @@ class TripAdminRulesTest {
         assertEquals(SplitType.SHARES, SplitType.fromName("shares"))
         assertEquals(SplitType.EQUAL, SplitType.fromName("unknown"))
     }
+
+    @Test
+    fun checkCanLeaveAndRemove_blocksWhenMultiCurrencyBalancesCancelOut() {
+        val summary = GroupSummary(
+            id = 10L,
+            name = "Multi Currency Trip",
+            icon = IconKey.PLANE,
+            colorTheme = GroupThemeColor.MINT,
+            members = listOf(self, sofia),
+            currentUserBalanceCents = 0L,
+            expenseCount = 2,
+            identityMemberId = self.id,
+            identityMemberName = self.name,
+            currency = CurrencyOption.EUR
+        )
+        val detail = GroupDetailUiModel(
+            summary = summary,
+            memberBalances = mapOf(self.id to 0L, sofia.id to 0L),
+            suggestedTransfers = emptyList(),
+            activities = emptyList(),
+            memberBalancesByCurrency = mapOf(
+                CurrencyOption.EUR to mapOf(self.id to 5000L, sofia.id to -5000L),
+                CurrencyOption.USD to mapOf(self.id to -5000L, sofia.id to 5000L)
+            )
+        )
+
+        assertTrue(TripAdminRules.checkCanLeaveTrip(detail) is TripActionCheck.Blocked)
+        assertTrue(TripAdminRules.checkCanRemoveMember(sofia, detail) is MemberRemovalCheck.Blocked)
+    }
 }

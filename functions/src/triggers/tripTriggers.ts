@@ -14,14 +14,41 @@ import {
   deleteStoragePrefixQuietly,
 } from "../utils/storageCleanup";
 
-function hasMaterialExpenseChange(before: ExpenseDoc, after: ExpenseDoc): boolean {
+function normalizeSplits(
+  splits: ExpenseDoc["splits"] | undefined
+): Array<{ memberSyncKey: string; owedAmountCents: number }> {
+  return (splits || [])
+    .map((split) => ({
+      memberSyncKey: split.memberSyncKey,
+      owedAmountCents:
+        split.owedAmountCents ??
+        (split as unknown as { amountCents?: number }).amountCents ??
+        0,
+    }))
+    .sort((a, b) => {
+      const keyCmp = a.memberSyncKey.localeCompare(b.memberSyncKey);
+      return keyCmp !== 0 ? keyCmp : a.owedAmountCents - b.owedAmountCents;
+    });
+}
+
+function hasMaterialExpenseChange(
+  before: ExpenseDoc,
+  after: ExpenseDoc,
+  tripCurrencyCode: string
+): boolean {
   if (before.description !== after.description) return true;
   if (before.totalAmountCents !== after.totalAmountCents) return true;
   if (before.paidByMemberSyncKey !== after.paidByMemberSyncKey) return true;
   if (before.splitType !== after.splitType) return true;
   if ((before.notes || "") !== (after.notes || "")) return true;
   if (before.isSettlement !== after.isSettlement) return true;
-  return JSON.stringify(before.splits || []) !== JSON.stringify(after.splits || []);
+  const beforeCurrency = (before.currencyCode || tripCurrencyCode || "EUR").toUpperCase();
+  const afterCurrency = (after.currencyCode || tripCurrencyCode || "EUR").toUpperCase();
+  if (beforeCurrency !== afterCurrency) return true;
+  return (
+    JSON.stringify(normalizeSplits(before.splits)) !==
+    JSON.stringify(normalizeSplits(after.splits))
+  );
 }
 
 async function resolveMemberDisplayName(
@@ -74,6 +101,8 @@ export async function handleExpenseWritten(
 
   const trip = tripSnap.data() as TripDoc;
   const memberUids = Array.isArray(trip.memberUids) ? trip.memberUids : [];
+  const tripCurrencyCode = trip.currencyCode || "EUR";
+  const expenseCurrencyCode = after.currencyCode || tripCurrencyCode;
 
   if (after.deleted === true) {
     await deleteFile(after.receiptPhotoStoragePath);
@@ -85,7 +114,7 @@ export async function handleExpenseWritten(
           eventType: "expense_deleted",
           shareToken,
           tripName: trip.name,
-          currencyCode: trip.currencyCode || "EUR",
+          currencyCode: expenseCurrencyCode,
           actorUid: after.deletedByUid ?? after.actorUid ?? null,
           actorName,
           memberUids,
@@ -113,7 +142,7 @@ export async function handleExpenseWritten(
         eventType: after.isSettlement ? "settlement_recorded" : "expense_added",
         shareToken,
         tripName: trip.name,
-        currencyCode: trip.currencyCode || "EUR",
+        currencyCode: expenseCurrencyCode,
         actorUid: after.actorUid ?? null,
         actorName,
         paidByName,
@@ -129,7 +158,11 @@ export async function handleExpenseWritten(
     return;
   }
 
-  if (hasMaterialExpenseChange(before, after)) {
+  if (after.silentUpdate === true) {
+    return;
+  }
+
+  if (hasMaterialExpenseChange(before, after, tripCurrencyCode)) {
     const paidByName = await resolveMemberDisplayName(
       tripRef,
       after.paidByMemberSyncKey,
@@ -142,7 +175,7 @@ export async function handleExpenseWritten(
         eventType: "expense_updated",
         shareToken,
         tripName: trip.name,
-        currencyCode: trip.currencyCode || "EUR",
+        currencyCode: expenseCurrencyCode,
         actorUid: after.actorUid ?? null,
         actorName,
         paidByName,

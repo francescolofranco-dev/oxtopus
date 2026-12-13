@@ -6,6 +6,7 @@ import UserNotifications
 struct OxtopusRootView: View {
     @Environment(\.colorScheme) private var systemColorScheme
     @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
     let viewModel: OxtopusViewModel
     @Binding var incomingInviteURI: String?
     @Binding var incomingTripShareToken: String?
@@ -449,6 +450,22 @@ struct OxtopusRootView: View {
             await applyScreenshotRouteIfNeeded()
             await requestInitialNotificationPermissionIfNeeded()
         }
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .active {
+                Task {
+                    await reconcileNotificationAuthorizationStatus()
+                }
+            }
+        }
+    }
+
+    @MainActor
+    private func reconcileNotificationAuthorizationStatus() async {
+        guard didCheckInitialNotificationPermission, viewModel.uiState.isLoaded else { return }
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        if settings.authorizationStatus == .denied && viewModel.uiState.preferences.pushNotificationsEnabled {
+            viewModel.updatePushNotificationsEnabled(false)
+        }
     }
 
     @MainActor
@@ -812,6 +829,12 @@ struct OxtopusRootView: View {
         case .success(let decoded):
             incomingInviteURI = nil
             if let existingGroupId = viewModel.findGroupIdByShareToken(decoded.shareToken) {
+                showExpenseScreen = false
+                editingExpense = nil
+                viewingProfileTarget = nil
+                selectedActivityDetail = nil
+                shareTripPayload = nil
+                joinSheetRequest = nil
                 showTripSettings = false
                 showTripActivityLog = false
                 currentTab = .home
@@ -836,6 +859,12 @@ struct OxtopusRootView: View {
               !ProfileHelper.needsDisplayName(viewModel.uiState.preferences.userName),
               let token, !token.isEmpty else { return }
         if let targetId = viewModel.findGroupIdByShareToken(token) {
+            showExpenseScreen = false
+            editingExpense = nil
+            viewingProfileTarget = nil
+            selectedActivityDetail = nil
+            shareTripPayload = nil
+            joinSheetRequest = nil
             showTripSettings = false
             showTripActivityLog = false
             currentTab = .home

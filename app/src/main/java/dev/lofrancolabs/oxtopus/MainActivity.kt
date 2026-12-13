@@ -49,6 +49,7 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIncomingIntent(intent: Intent?) {
         val tokenFromNotification = intent?.getStringExtra(OxtopusNotificationHelper.EXTRA_TRIP_SHARE_TOKEN)
+            ?: intent?.getStringExtra("shareToken")
         if (!tokenFromNotification.isNullOrBlank()) {
             pendingTripShareToken = tokenFromNotification
         }

@@ -50,7 +50,15 @@ final class OxtopusViewModel {
     }
 
     func refreshUiState() async {
-        uiState = await store.buildUiState(isCloudSyncConnected: isCloudConnected)
+        let state = await store.buildUiState(isCloudSyncConnected: isCloudConnected)
+        UserDefaults.standard.set(state.preferences.pushNotificationsEnabled, forKey: "oxtopus_push_notifications_enabled")
+        uiState = state
+    }
+
+    func onAppForegrounded(fallbackFcmToken: String? = nil) {
+        Task {
+            await syncCoordinator.onAppForegrounded(fallbackFcmToken: fallbackFcmToken)
+        }
     }
 
     func registerFcmToken(_ token: String) {
@@ -145,7 +153,7 @@ final class OxtopusViewModel {
             )
             await refreshUiState()
             onSaved?(savedId)
-            await syncCoordinator.onGroupSaved(groupId: savedId)
+            await syncCoordinator.onGroupSaved(groupId: savedId, isNewTrip: groupId == nil)
         }
     }
 
@@ -216,10 +224,7 @@ final class OxtopusViewModel {
                 rates: rates
             )
             await refreshUiState()
-            await syncCoordinator.onGroupSaved(groupId: groupId)
-            for id in updatedIds {
-                await syncCoordinator.onExpenseSaved(groupId: groupId, expenseId: id)
-            }
+            await syncCoordinator.onCurrencyConverted(groupId: groupId, updatedExpenseIds: updatedIds)
             onComplete()
         }
     }
@@ -254,10 +259,7 @@ final class OxtopusViewModel {
                 markTripSettled: true
             )
             await refreshUiState()
-            for id in savedIds {
-                await syncCoordinator.onExpenseSaved(groupId: groupId, expenseId: id)
-            }
-            await syncCoordinator.onTripSettlementChanged(groupId: groupId)
+            await syncCoordinator.onTripSettled(groupId: groupId, settlementExpenseIds: savedIds)
         }
     }
 
@@ -332,8 +334,21 @@ final class OxtopusViewModel {
 
     func switchGroupIdentity(groupId: Int64, memberId: Int64) {
         Task {
+            let previousIdentityId = await store.getGroupRecord(id: groupId)?.identityMemberId
+            let previousSyncKey = if let previousIdentityId {
+                await store.getMemberRecord(id: previousIdentityId)?.syncKey
+            } else {
+                nil as String?
+            }
             await store.switchGroupIdentity(groupId: groupId, memberId: memberId)
             await refreshUiState()
+            if let newSyncKey = await store.getMemberRecord(id: memberId)?.syncKey, !newSyncKey.isEmpty {
+                await syncCoordinator.onIdentitySwitched(
+                    groupId: groupId,
+                    previousMemberSyncKey: previousSyncKey,
+                    newMemberSyncKey: newSyncKey
+                )
+            }
         }
     }
 

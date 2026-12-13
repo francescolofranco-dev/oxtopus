@@ -9,7 +9,7 @@ setGlobalOptions({
   maxInstances: 10,
 });
 
-export { joinTrip, leaveTrip } from "./callables/tripCallables";
+export { joinTrip, leaveTrip, removeTripMember } from "./callables/tripCallables";
 export { tripCoverPhoto } from "./http/tripCoverPhoto";
 export {
   onExpenseWritten,

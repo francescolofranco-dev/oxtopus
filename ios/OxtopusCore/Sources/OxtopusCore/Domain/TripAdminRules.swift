@@ -16,6 +16,21 @@ public enum TripAdminRules {
         memberCount <= 1
     }
 
+    private static func firstNonZeroBalance(
+        memberId: Int64,
+        detail: GroupDetailUiModel
+    ) -> (Int64, CurrencyOption)? {
+        if !detail.memberBalancesByCurrency.isEmpty {
+            for (currency, balances) in detail.memberBalancesByCurrency {
+                let bal = balances[memberId] ?? 0
+                if bal != 0 { return (bal, currency) }
+            }
+            return nil
+        }
+        let bal = detail.memberBalances[memberId] ?? 0
+        return bal != 0 ? (bal, detail.summary.currency) : nil
+    }
+
     public static func checkCanLeaveTrip(detail: GroupDetailUiModel) -> TripActionCheck {
         if detail.summary.members.count <= 1 {
             return .blocked(
@@ -23,9 +38,8 @@ public enum TripAdminRules {
             )
         }
 
-        let selfBalance = detail.memberBalances[detail.summary.identityMemberId] ?? 0
-        if selfBalance != 0 {
-            let formatted = CurrencyFormatter.formatSigned(selfBalance, currency: detail.summary.currency)
+        if let (selfBalance, currency) = firstNonZeroBalance(memberId: detail.summary.identityMemberId, detail: detail) {
+            let formatted = CurrencyFormatter.formatSigned(selfBalance, currency: currency)
             return .blocked(
                 "You still have an unsettled balance (\(formatted)) in this trip. Settle up before leaving."
             )
@@ -49,9 +63,8 @@ public enum TripAdminRules {
             return .blocked("You cannot remove yourself from the trip.")
         }
 
-        let balance = detail.memberBalances[member.id] ?? 0
-        if balance != 0 {
-            let formatted = CurrencyFormatter.formatSigned(balance, currency: detail.summary.currency)
+        if let (balance, currency) = firstNonZeroBalance(memberId: member.id, detail: detail) {
+            let formatted = CurrencyFormatter.formatSigned(balance, currency: currency)
             return .blocked(
                 "\(member.firstName) still has an unsettled balance (\(formatted)) in this trip. Settle up or edit their expenses first."
             )

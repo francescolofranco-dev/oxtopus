@@ -1,4 +1,5 @@
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
+import * as logger from "firebase-functions/logger";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { getEmailConfig, RESEND_API_KEY } from "../config";
 import { dispatchTripNotification } from "../notifications/dispatcher";
@@ -14,6 +15,11 @@ interface JoinTripRequest {
 
 interface LeaveTripRequest {
   shareToken?: unknown;
+}
+
+interface RemoveTripMemberRequest {
+  shareToken?: unknown;
+  memberSyncKey?: unknown;
 }
 
 export interface JoinTripInput {
@@ -54,6 +60,18 @@ export interface LeaveTripTransactionStore {
 export interface LeaveTripTransactionResult {
   deleted: boolean;
   remainingMembers: number;
+}
+
+export interface RemoveTripMemberTransactionStore {
+  getTrip(): Promise<TripDoc | null>;
+  getMemberBySyncKey(syncKey: string): Promise<Partial<MemberDoc> | null>;
+  deleteMember(syncKey: string): void;
+  updateTripMemberUids(memberUids: string[], now: number): void;
+}
+
+export interface RemoveTripMemberTransactionResult {
+  removed: boolean;
+  removedUid: string | null;
 }
 
 export async function executeJoinTripTransaction(
@@ -131,6 +149,12 @@ export async function executeJoinTripTransaction(
   if (wasAlreadyMember) {
     if (claimedMemberSyncKey) {
       const existingMember = await store.getMemberBySyncKey(claimedMemberSyncKey);
+      if (existingMember?.claimedByUid && existingMember.claimedByUid !== uid) {
+        throw new HttpsError(
+          "already-exists",
+          "That member has already been claimed by another participant."
+        );
+      }
       if (existingMember && (!existingMember.claimedByUid || existingMember.claimedByUid === uid)) {
         joinedMemberName = existingMember.name || joinedMemberName;
         joinedMemberSyncKey = claimedMemberSyncKey;
@@ -154,6 +178,12 @@ export async function executeJoinTripTransaction(
 
   if (claimedMemberSyncKey) {
     const existingMember = await store.getMemberBySyncKey(claimedMemberSyncKey);
+    if (existingMember?.claimedByUid && existingMember.claimedByUid !== uid) {
+      throw new HttpsError(
+        "already-exists",
+        "That member has already been claimed by another participant."
+      );
+    }
     if (existingMember && (!existingMember.claimedByUid || existingMember.claimedByUid === uid)) {
       joinedMemberName = existingMember.name || joinedMemberName;
       joinedMemberSyncKey = claimedMemberSyncKey;
@@ -221,6 +251,10 @@ export async function executeLeaveTripTransaction(
 
   const currentUids = Array.isArray(trip.memberUids) ? trip.memberUids : [];
   const wasMember = currentUids.includes(uid);
+  if (!wasMember) {
+    throw new HttpsError("permission-denied", "You are not a member of this trip.");
+  }
+
   const remaining = currentUids.filter((id) => id !== uid);
 
   if (remaining.length === 0) {
@@ -228,30 +262,63 @@ export async function executeLeaveTripTransaction(
     return { deleted: true, remainingMembers: 0 };
   }
 
-  if (wasMember) {
-    const claimed = await store.findClaimedMemberByUid(uid);
-    const fallbackDisplayName = claimed?.name?.trim()
-      ? null
-      : await store.getUserDisplayName(uid);
-    const actorName = claimed?.name?.trim() || fallbackDisplayName?.trim() || "A member";
-    const leaveLogKey = `leave_${uid}_${now}`;
-    store.setActivityLog?.(leaveLogKey, {
-      syncKey: leaveLogKey,
-      eventType: "member_left",
-      actorMemberSyncKey: claimed?.syncKey ?? null,
-      actorUid: uid,
-      actorName,
-      title: actorName,
-      detail: "Left the trip",
-      amountCents: null,
-      currencyCode: null,
-      relatedExpenseSyncKey: null,
-      createdAtEpochMs: now,
-    });
-  }
+  const claimed = await store.findClaimedMemberByUid(uid);
+  const fallbackDisplayName = claimed?.name?.trim()
+    ? null
+    : await store.getUserDisplayName(uid);
+  const actorName = claimed?.name?.trim() || fallbackDisplayName?.trim() || "A member";
+  const leaveLogKey = `leave_${uid}_${now}`;
+  store.setActivityLog?.(leaveLogKey, {
+    syncKey: leaveLogKey,
+    eventType: "member_left",
+    actorMemberSyncKey: claimed?.syncKey ?? null,
+    actorUid: uid,
+    actorName,
+    title: actorName,
+    detail: "Left the trip",
+    amountCents: null,
+    currencyCode: null,
+    relatedExpenseSyncKey: null,
+    createdAtEpochMs: now,
+  });
 
   store.removeMemberUid(uid, now);
   return { deleted: false, remainingMembers: remaining.length };
+}
+
+export async function executeRemoveTripMemberTransaction(
+  store: RemoveTripMemberTransactionStore,
+  actorUid: string,
+  memberSyncKey: string,
+  now: number = Date.now()
+): Promise<RemoveTripMemberTransactionResult> {
+  const trip = await store.getTrip();
+  if (!trip) {
+    throw new HttpsError("not-found", "Trip not found.");
+  }
+
+  const currentUids = Array.isArray(trip.memberUids) ? trip.memberUids : [];
+  if (!currentUids.includes(actorUid)) {
+    throw new HttpsError("permission-denied", "You are not a member of this trip.");
+  }
+
+  const member = await store.getMemberBySyncKey(memberSyncKey);
+  if (!member) {
+    return { removed: false, removedUid: null };
+  }
+
+  store.deleteMember(memberSyncKey);
+
+  const claimedUid = member.claimedByUid?.trim() || null;
+  if (claimedUid && claimedUid !== actorUid && currentUids.includes(claimedUid)) {
+    const remainingUids = currentUids.filter((id) => id !== claimedUid);
+    if (remainingUids.length >= 1) {
+      store.updateTripMemberUids(remainingUids, now);
+    }
+    return { removed: true, removedUid: claimedUid };
+  }
+
+  return { removed: true, removedUid: null };
 }
 
 export const joinTrip = onCall({ secrets: [RESEND_API_KEY] }, async (request) => {
@@ -336,20 +403,28 @@ export const joinTrip = onCall({ secrets: [RESEND_API_KEY] }, async (request) =>
   const activityLogs = activitySnap.docs.map((doc) => doc.data() as TripActivityLogDoc);
 
   if (txResult.shouldNotify) {
-    await dispatchTripNotification(
-      db,
-      {
-        eventType: "member_joined",
+    try {
+      await dispatchTripNotification(
+        db,
+        {
+          eventType: "member_joined",
+          shareToken,
+          tripName: txResult.trip.name,
+          currencyCode: txResult.trip.currencyCode || "EUR",
+          actorUid: uid,
+          actorName: txResult.joinedMemberName,
+          joinedMemberName: txResult.joinedMemberName,
+          memberUids: txResult.updatedMemberUids,
+        },
+        getEmailConfig()
+      );
+    } catch (err) {
+      logger.error("Failed to dispatch member_joined notification", {
         shareToken,
-        tripName: txResult.trip.name,
-        currencyCode: txResult.trip.currencyCode || "EUR",
-        actorUid: uid,
-        actorName: txResult.joinedMemberName,
-        joinedMemberName: txResult.joinedMemberName,
-        memberUids: txResult.updatedMemberUids,
-      },
-      getEmailConfig()
-    );
+        uid,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
   }
 
   return {
@@ -411,4 +486,49 @@ export const leaveTrip = onCall(async (request) => {
   });
 
   return result;
+});
+
+export const removeTripMember = onCall(async (request) => {
+  const uid = request.auth?.uid;
+  if (!uid) {
+    throw new HttpsError("unauthenticated", "Authentication is required to remove a member.");
+  }
+
+  const data = (request.data ?? {}) as RemoveTripMemberRequest;
+  const shareToken = typeof data.shareToken === "string" ? data.shareToken.trim() : "";
+  if (shareToken.length < 10) {
+    throw new HttpsError("invalid-argument", "A valid trip shareToken is required.");
+  }
+
+  const memberSyncKey = typeof data.memberSyncKey === "string" ? data.memberSyncKey.trim() : "";
+  if (!memberSyncKey) {
+    throw new HttpsError("invalid-argument", "A valid memberSyncKey is required.");
+  }
+
+  const db = getFirestore();
+  const tripRef = db.collection("trips").doc(shareToken);
+
+  return db.runTransaction(async (tx) => {
+    const store: RemoveTripMemberTransactionStore = {
+      async getTrip() {
+        const tripSnap = await tx.get(tripRef);
+        return tripSnap.exists ? (tripSnap.data() as TripDoc) : null;
+      },
+      async getMemberBySyncKey(syncKey: string) {
+        const memberSnap = await tx.get(tripRef.collection("members").doc(syncKey));
+        return memberSnap.exists ? (memberSnap.data() as Partial<MemberDoc>) : null;
+      },
+      deleteMember(syncKey: string) {
+        tx.delete(tripRef.collection("members").doc(syncKey));
+      },
+      updateTripMemberUids(memberUids: string[], now: number) {
+        tx.update(tripRef, {
+          memberUids,
+          updatedAtEpochMs: now,
+        });
+      },
+    };
+
+    return executeRemoveTripMemberTransaction(store, uid, memberSyncKey);
+  });
 });

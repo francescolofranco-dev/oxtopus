@@ -45,6 +45,7 @@ public struct CloudExpenseDoc: Equatable, Codable, Sendable {
     public let actorUid: String?
     public let actorName: String?
     public let currencyCode: String?
+    public let silentUpdate: Bool
 
     public init(
         syncKey: String,
@@ -64,7 +65,8 @@ public struct CloudExpenseDoc: Equatable, Codable, Sendable {
         deletedByName: String? = nil,
         actorUid: String? = nil,
         actorName: String? = nil,
-        currencyCode: String? = nil
+        currencyCode: String? = nil,
+        silentUpdate: Bool = false
     ) {
         self.syncKey = syncKey
         self.description = description
@@ -84,6 +86,7 @@ public struct CloudExpenseDoc: Equatable, Codable, Sendable {
         self.actorUid = actorUid
         self.actorName = actorName
         self.currencyCode = currencyCode
+        self.silentUpdate = silentUpdate
     }
 
     public func toDictionary() -> [String: Any] {
@@ -108,6 +111,9 @@ public struct CloudExpenseDoc: Equatable, Codable, Sendable {
         dict["actorName"] = actorName ?? NSNull()
         if let currencyCode, !currencyCode.isEmpty {
             dict["currencyCode"] = currencyCode
+        }
+        if silentUpdate {
+            dict["silentUpdate"] = true
         }
         return dict
     }
@@ -273,6 +279,23 @@ public struct CloudTripDoc: Equatable, Codable, Sendable {
             "createdAtEpochMs": createdAtEpochMs,
             "updatedAtEpochMs": updatedAtEpochMs,
             "memberUids": memberUids
+        ]
+        dict["coverPhotoStoragePath"] = coverPhotoStoragePath ?? NSNull()
+        dict["lastActorUid"] = lastActorUid ?? NSNull()
+        dict["lastActorName"] = lastActorName ?? NSNull()
+        return dict
+    }
+
+    public func toUpdateDictionary() -> [String: Any] {
+        var dict: [String: Any] = [
+            "shareToken": shareToken,
+            "name": name,
+            "iconKey": iconKey,
+            "colorKey": colorKey,
+            "currencyCode": currencyCode,
+            "simplifyDebts": simplifyDebts,
+            "isManuallySettled": isManuallySettled,
+            "updatedAtEpochMs": updatedAtEpochMs
         ]
         dict["coverPhotoStoragePath"] = coverPhotoStoragePath ?? NSNull()
         dict["lastActorUid"] = lastActorUid ?? NSNull()

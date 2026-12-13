@@ -1,9 +1,14 @@
 package dev.lofrancolabs.oxtopus.ui
 
 import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.view.HapticFeedbackConstants
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -36,6 +41,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -240,6 +246,26 @@ fun ShareMigoApp(
             }
         }
 
+        val lifecycleOwner = LocalLifecycleOwner.current
+        DisposableEffect(lifecycleOwner, uiState.isLoaded, uiState.preferences.pushNotificationsEnabled) {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME && uiState.isLoaded) {
+                    viewModel.onAppForegrounded()
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        val granted = ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.POST_NOTIFICATIONS
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (!granted && uiState.preferences.pushNotificationsEnabled) {
+                            viewModel.updatePushNotificationsEnabled(false)
+                        }
+                    }
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        }
+
         BackHandler(
             enabled = !showExpenseScreen && viewingProfileTarget == null && (showTripSettings || showTripActivityLog || showNotificationSettings || selectedTripId != null || currentTab != MainTab.HOME)
         ) {
@@ -264,6 +290,12 @@ fun ShareMigoApp(
                     is InviteDecodeResult.Success -> {
                         val existingGroupId = viewModel.findGroupIdByShareToken(result.payload.shareToken)
                         if (existingGroupId != null) {
+                            showExpenseScreen = false
+                            editingExpense = null
+                            viewingProfileTarget = null
+                            selectedActivityDetail = null
+                            shareTripPayload = null
+                            showJoinTripDialog = false
                             showTripSettings = false
                             showTripActivityLog = false
                             currentTab = MainTab.HOME
@@ -289,6 +321,12 @@ fun ShareMigoApp(
             if (!token.isNullOrBlank() && uiState.isLoaded) {
                 val targetGroupId = viewModel.findGroupIdByShareToken(token)
                 if (targetGroupId != null) {
+                    showExpenseScreen = false
+                    editingExpense = null
+                    viewingProfileTarget = null
+                    selectedActivityDetail = null
+                    shareTripPayload = null
+                    showJoinTripDialog = false
                     showTripSettings = false
                     showTripActivityLog = false
                     currentTab = MainTab.HOME
