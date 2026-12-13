@@ -70,3 +70,18 @@ Every push to `main` touching app code runs [`.github/workflows/release.yml`](..
 - Secrets: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `PLAY_SERVICE_ACCOUNT_JSON` (`publisher@lofranco-labs-ba7769.iam.gserviceaccount.com`).
 - Variable: `PLAY_TRACK=internal` (change to `alpha`, `beta`, or `production` when promoting).
 - Local upload keystore is kept strictly outside Git at `/Users/fra/keys/oxtopus-upload.jks` and referenced via ignored `keystore.properties`.
+
+## In-App Tip Jar (Google Play Billing)
+
+The **Buy me a coffee** sheet in **Settings → About** uses Google Play Billing (`com.android.billingclient:billing-ktx:9.2.1`) with three consumable one-time products (consumed immediately after purchase so users can tip multiple times):
+
+| Product ID | Title | Suggested Price |
+| --- | --- | --- |
+| `dev.lofrancolabs.oxtopus.tip.small` | Small coffee | €1.99 |
+| `dev.lofrancolabs.oxtopus.tip.medium` | Large coffee | €4.99 |
+| `dev.lofrancolabs.oxtopus.tip.large` | Coffee for the trip | €9.99 |
+
+### Play Console Setup
+1. Open **Play Console → Monetize with Play → Products → One-time products** (or **In-app products**).
+2. Create and **Activate** all three products using the exact Product IDs above.
+3. Ensure **App content → Ads / Payments** remains accurate: tips are strictly voluntary with zero unlocked features or perks.

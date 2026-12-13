@@ -100,3 +100,20 @@ Host the following JSON at `https://lofrancolabs.dev/.well-known/apple-app-site-
     - *Photos* (optional avatar, trip cover, and receipt photos)
 - **Export Compliance**: `ITSAppUsesNonExemptEncryption = false` is set in `Info.plist`.
 - **Store Listing**: Reuse copy from [`docs/play-store/listing-en-GB.md`](play-store/listing-en-GB.md), Support URL `https://lofrancolabs.dev`, Privacy Policy `https://lofrancolabs.dev/privacy.html`.
+
+---
+
+## 6. In-App Tip Jar (StoreKit 2)
+
+The **Buy me a coffee** sheet in **Settings → About** uses StoreKit 2 with three **Consumable** In-App Purchases (finished immediately after verification so users can tip multiple times):
+
+| Product ID | Reference Name | Suggested Price |
+| --- | --- | --- |
+| `dev.lofrancolabs.oxtopus.tip.small` | Small coffee | €1.99 |
+| `dev.lofrancolabs.oxtopus.tip.medium` | Large coffee | €4.99 |
+| `dev.lofrancolabs.oxtopus.tip.large` | Coffee for the trip | €9.99 |
+
+### App Store Connect & Developer Portal Setup
+1. In **Certificates, Identifiers & Profiles → Identifiers → `dev.lofrancolabs.oxtopus`**, verify **In-App Purchase** capability is enabled.
+2. In **App Store Connect → Oxtopus → Monetization → In-App Purchases**, create three **Consumable** IAPs matching the exact Product IDs above, add English (U.K.) display names/descriptions, upload a review screenshot of the **Buy me a coffee** sheet, and set their state to **Ready to Submit**.
+3. Attach the three IAPs to the next App Store version submission (note: tips are strictly voluntary with zero unlocked features or perks under Guideline 3.1.1).

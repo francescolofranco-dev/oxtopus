@@ -36,6 +36,7 @@ struct OxtopusRootView: View {
 
     @State private var reviewPromptState: ReviewPromptState = ReviewPromptStore.load()
     @State private var showRateAppSheet = false
+    @State private var showTipJarSheet = false
     @State private var reviewPromptTask: Task<Void, Never>?
     @State private var didResolveRatePrompt = false
 
@@ -136,6 +137,7 @@ struct OxtopusRootView: View {
                                     ReviewPromptStore.save(updated)
                                     openURL(ReviewPromptStore.appStoreReviewURL)
                                 },
+                                onOpenTipJar: { showTipJarSheet = true },
                                 onUpdateTheme: viewModel.updateThemeMode,
                                 onUpdateDefaultSplit: viewModel.updateDefaultSplitType,
                                 onToggleSimplifyDebts: viewModel.updateSimplifyDebts,
@@ -391,6 +393,19 @@ struct OxtopusRootView: View {
                 }
             )
             .presentationDetents([.height(340)])
+            .presentationDragIndicator(.visible)
+            .presentationBackground(colors.card)
+            .environment(\.oxtopusColors, colors)
+            .preferredColorScheme(preferredColorScheme)
+            .tint(colors.primary)
+        }
+        .sheet(isPresented: $showTipJarSheet) {
+            TipJarSheet { tier in
+                let generator = UINotificationFeedbackGenerator()
+                generator.notificationOccurred(.success)
+                showFeedbackToast(title: "Thank you for the coffee!", subtitle: tier.title)
+            }
+            .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
             .presentationBackground(colors.card)
             .environment(\.oxtopusColors, colors)

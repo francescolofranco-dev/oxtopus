@@ -73,6 +73,7 @@ import dev.lofrancolabs.oxtopus.ui.dialogs.PhotoCropAndPreviewDialog
 import dev.lofrancolabs.oxtopus.ui.dialogs.PhotoCropShape
 import dev.lofrancolabs.oxtopus.ui.dialogs.RateAppDialog
 import dev.lofrancolabs.oxtopus.ui.dialogs.ShareGroupLinkDialog
+import dev.lofrancolabs.oxtopus.ui.dialogs.TipJarDialog
 import dev.lofrancolabs.oxtopus.ui.icons.ShareMigoIcons
 import dev.lofrancolabs.oxtopus.ui.screens.AddEditExpenseScreen
 import dev.lofrancolabs.oxtopus.ui.screens.HomeScreen
@@ -155,6 +156,7 @@ fun ShareMigoApp(
 
         var reviewPromptState by remember { mutableStateOf(ReviewPromptStore.load(context)) }
         var showRateAppDialog by remember { mutableStateOf(false) }
+        var showTipJarDialog by remember { mutableStateOf(false) }
         var pendingReviewPromptTrigger by remember { mutableStateOf(0) }
 
         val recordReviewPositiveAction: (Boolean) -> Unit = { isSettlement ->
@@ -572,6 +574,7 @@ fun ShareMigoApp(
                                     ReviewPromptStore.save(context, updated)
                                     ReviewPromptStore.openPlayStoreReviews(context)
                                 },
+                                onOpenTipJar = { showTipJarDialog = true },
                                 onUpdateTheme = viewModel::updateThemeMode,
                                 onUpdateDefaultSplit = viewModel::updateDefaultSplitType,
                                 onToggleSimplifyDebts = viewModel::updateSimplifyDebts,
@@ -897,6 +900,21 @@ fun ShareMigoApp(
                     )
                     reviewPromptState = updated
                     ReviewPromptStore.save(context, updated)
+                }
+            )
+        }
+
+        if (showTipJarDialog) {
+            TipJarDialog(
+                onDismiss = { showTipJarDialog = false },
+                onTipCompleted = { tier ->
+                    val hapticType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        HapticFeedbackConstants.CONFIRM
+                    } else {
+                        HapticFeedbackConstants.KEYBOARD_TAP
+                    }
+                    rootView.performHapticFeedback(hapticType)
+                    showFeedbackToast("Thank you for the coffee!", tier.title)
                 }
             )
         }

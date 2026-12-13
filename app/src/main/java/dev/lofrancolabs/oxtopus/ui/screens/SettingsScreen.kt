@@ -63,6 +63,7 @@ fun SettingsScreen(
     uiState: ShareMigoUiState,
     hasReviewedApp: Boolean,
     onRateApp: () -> Unit,
+    onOpenTipJar: () -> Unit,
     onUpdateTheme: (ThemeMode) -> Unit,
     onUpdateDefaultSplit: (SplitType) -> Unit,
     onToggleSimplifyDebts: (Boolean) -> Unit,
@@ -286,6 +287,13 @@ fun SettingsScreen(
                 },
                 trailingText = if (hasReviewedApp) "Open" else "Rate",
                 onClick = onRateApp
+            )
+            CardRowDivider()
+            PreferenceRow(
+                title = "Buy me a coffee",
+                subtitle = "Support independent development with an optional tip",
+                trailingText = "Tip",
+                onClick = onOpenTipJar
             )
             CardRowDivider()
             PreferenceRow(

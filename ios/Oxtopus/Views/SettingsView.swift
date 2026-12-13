@@ -10,6 +10,7 @@ struct SettingsView: View {
     let uiState: OxtopusUiState
     let hasReviewedApp: Bool
     let onRateApp: () -> Void
+    let onOpenTipJar: () -> Void
     let onUpdateTheme: (ThemeMode) -> Void
     let onUpdateDefaultSplit: (SplitType) -> Void
     let onToggleSimplifyDebts: (Bool) -> Void
@@ -182,6 +183,13 @@ struct SettingsView: View {
                         : "Enjoying Oxtopus? Leave a review on the App Store",
                     trailing: hasReviewedApp ? "Open" : "Rate",
                     action: onRateApp
+                )
+                Divider().overlay(c.line)
+                preferenceRow(
+                    title: "Buy me a coffee",
+                    subtitle: "Support independent development with an optional tip",
+                    trailing: "Tip",
+                    action: onOpenTipJar
                 )
                 Divider().overlay(c.line)
                 preferenceRow(title: "Privacy policy", subtitle: "lofrancolabs.dev/privacy.html", trailing: "Open") {
