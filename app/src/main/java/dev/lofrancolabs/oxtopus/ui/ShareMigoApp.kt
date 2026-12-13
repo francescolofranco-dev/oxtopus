@@ -78,6 +78,7 @@ import dev.lofrancolabs.oxtopus.ui.icons.ShareMigoIcons
 import dev.lofrancolabs.oxtopus.ui.screens.AddEditExpenseScreen
 import dev.lofrancolabs.oxtopus.ui.screens.HomeScreen
 import dev.lofrancolabs.oxtopus.ui.screens.MemberProfileScreen
+import dev.lofrancolabs.oxtopus.ui.screens.NotificationSettingsScreen
 import dev.lofrancolabs.oxtopus.ui.screens.SettingsScreen
 import dev.lofrancolabs.oxtopus.ui.screens.TripActivityLogScreen
 import dev.lofrancolabs.oxtopus.ui.screens.TripDetailScreen
@@ -106,6 +107,7 @@ fun ShareMigoApp(
     var selectedTripId by remember { mutableStateOf<Long?>(null) }
     var showTripSettings by remember { mutableStateOf(false) }
     var showTripActivityLog by remember { mutableStateOf(false) }
+    var showNotificationSettings by remember { mutableStateOf(false) }
     var viewingProfileTarget by remember { mutableStateOf<Pair<Member, Long?>?>(null) }
 
     var showExpenseScreen by remember { mutableStateOf(false) }
@@ -239,15 +241,17 @@ fun ShareMigoApp(
         }
 
         BackHandler(
-            enabled = !showExpenseScreen && viewingProfileTarget == null && (showTripSettings || showTripActivityLog || selectedTripId != null || currentTab != MainTab.HOME)
+            enabled = !showExpenseScreen && viewingProfileTarget == null && (showTripSettings || showTripActivityLog || showNotificationSettings || selectedTripId != null || currentTab != MainTab.HOME)
         ) {
             when {
                 currentTab == MainTab.HOME && showTripSettings -> showTripSettings = false
                 currentTab == MainTab.HOME && showTripActivityLog -> showTripActivityLog = false
                 currentTab == MainTab.HOME && selectedTripId != null -> selectedTripId = null
+                currentTab == MainTab.SETTINGS && showNotificationSettings -> showNotificationSettings = false
                 else -> {
                     showTripSettings = false
                     showTripActivityLog = false
+                    showNotificationSettings = false
                     currentTab = MainTab.HOME
                 }
             }
@@ -299,6 +303,7 @@ fun ShareMigoApp(
         val tripSettingsScrollState = rememberScrollState()
         val tripActivityLogScrollState = rememberScrollState()
         val settingsScrollState = rememberScrollState()
+        val notificationSettingsScrollState = rememberScrollState()
 
         LaunchedEffect(selectedTripId) {
             showTripSettings = false
@@ -318,6 +323,12 @@ fun ShareMigoApp(
             }
         }
 
+        LaunchedEffect(showNotificationSettings) {
+            if (showNotificationSettings) {
+                notificationSettingsScrollState.scrollTo(0)
+            }
+        }
+
         Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             containerColor = c.bg,
@@ -329,6 +340,9 @@ fun ShareMigoApp(
                             showTripSettings = false
                             showTripActivityLog = false
                             selectedTripId = null
+                        }
+                        if (tab != MainTab.SETTINGS) {
+                            showNotificationSettings = false
                         }
                         currentTab = tab
                     }
@@ -422,6 +436,22 @@ fun ShareMigoApp(
                             detail = selectedDetail,
                             onBack = { showTripActivityLog = false },
                             onClickExpense = { selectedActivityDetail = it }
+                        )
+                    }
+                } else if (currentTab == MainTab.SETTINGS && showNotificationSettings) {
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = 560.dp)
+                            .fillMaxWidth()
+                            .verticalScroll(notificationSettingsScrollState)
+                    ) {
+                        NotificationSettingsScreen(
+                            preferences = uiState.preferences,
+                            onBack = { showNotificationSettings = false },
+                            onTogglePushNotifications = viewModel::updatePushNotificationsEnabled,
+                            onToggleEmailNotifications = viewModel::updateEmailNotificationsEnabled,
+                            onTogglePushNotificationEvent = viewModel::updatePushNotificationPreference,
+                            onToggleEmailNotificationEvent = viewModel::updateEmailNotificationPreference
                         )
                     }
                 } else if (selectedDetail != null) {
@@ -578,9 +608,7 @@ fun ShareMigoApp(
                                 onUpdateTheme = viewModel::updateThemeMode,
                                 onUpdateDefaultSplit = viewModel::updateDefaultSplitType,
                                 onToggleSimplifyDebts = viewModel::updateSimplifyDebts,
-                                onTogglePushNotifications = viewModel::updatePushNotificationsEnabled,
-                                onToggleEmailNotifications = viewModel::updateEmailNotificationsEnabled,
-                                onOpenProfile = { viewingProfileTarget = currentUser to selectedTripId }
+                                onOpenNotificationSettings = { showNotificationSettings = true }
                             )
                         }
                     }
@@ -746,15 +774,7 @@ fun ShareMigoApp(
                     }
                 } else {
                     null
-                },
-                pushNotificationsEnabled = uiState.preferences.pushNotificationsEnabled,
-                emailNotificationsEnabled = uiState.preferences.emailNotificationsEnabled,
-                pushNotificationPreferences = uiState.preferences.pushNotificationPreferences,
-                emailNotificationPreferences = uiState.preferences.emailNotificationPreferences,
-                onTogglePushNotifications = if (isSelf) viewModel::updatePushNotificationsEnabled else null,
-                onToggleEmailNotifications = if (isSelf) viewModel::updateEmailNotificationsEnabled else null,
-                onTogglePushNotificationEvent = if (isSelf) viewModel::updatePushNotificationPreference else null,
-                onToggleEmailNotificationEvent = if (isSelf) viewModel::updateEmailNotificationPreference else null
+                }
             )
         }
         }

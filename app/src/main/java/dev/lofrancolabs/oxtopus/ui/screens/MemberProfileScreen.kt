@@ -1,15 +1,6 @@
 package dev.lofrancolabs.oxtopus.ui.screens
 
-import android.Manifest
-import android.app.Activity
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
-import android.os.Build
-import android.provider.Settings
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -43,20 +34,16 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -64,7 +51,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -75,11 +61,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import androidx.core.app.ActivityCompat
-import androidx.core.content.ContextCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.lofrancolabs.oxtopus.domain.CurrencyFormatter
 import dev.lofrancolabs.oxtopus.domain.MemberRemovalCheck
 import dev.lofrancolabs.oxtopus.domain.ProfileHelper
@@ -87,8 +68,6 @@ import dev.lofrancolabs.oxtopus.domain.TripAdminRules
 import dev.lofrancolabs.oxtopus.model.GroupDetailUiModel
 import dev.lofrancolabs.oxtopus.model.GroupSummary
 import dev.lofrancolabs.oxtopus.model.Member
-import dev.lofrancolabs.oxtopus.model.NotificationEventType
-import dev.lofrancolabs.oxtopus.model.NotificationPreferences
 import dev.lofrancolabs.oxtopus.ui.components.CardListContainer
 import dev.lofrancolabs.oxtopus.ui.components.CardRowDivider
 import dev.lofrancolabs.oxtopus.ui.components.CategoryTile
@@ -98,11 +77,6 @@ import dev.lofrancolabs.oxtopus.ui.components.rememberLocalPhotoBitmap
 import dev.lofrancolabs.oxtopus.ui.icons.ShareMigoIcons
 import dev.lofrancolabs.oxtopus.ui.theme.ShareMigoFontFamily
 import dev.lofrancolabs.oxtopus.ui.theme.ShareMigoTheme
-
-private enum class NotificationChannelTab {
-    PUSH,
-    EMAIL
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -117,18 +91,9 @@ fun MemberProfileScreen(
     onPickNewSelfPhoto: (() -> Unit)? = null,
     onRemoveSelfPhoto: (() -> Unit)? = null,
     onSaveSelfProfile: ((name: String, email: String) -> Unit)? = null,
-    onRemoveFromTrip: (() -> Unit)? = null,
-    pushNotificationsEnabled: Boolean = true,
-    emailNotificationsEnabled: Boolean = true,
-    pushNotificationPreferences: NotificationPreferences = NotificationPreferences.ALL_ENABLED,
-    emailNotificationPreferences: NotificationPreferences = NotificationPreferences.ALL_ENABLED,
-    onTogglePushNotifications: ((Boolean) -> Unit)? = null,
-    onToggleEmailNotifications: ((Boolean) -> Unit)? = null,
-    onTogglePushNotificationEvent: ((NotificationEventType, Boolean) -> Unit)? = null,
-    onToggleEmailNotificationEvent: ((NotificationEventType, Boolean) -> Unit)? = null
+    onRemoveFromTrip: (() -> Unit)? = null
 ) {
     val c = ShareMigoTheme.colors
-    val context = LocalContext.current
     val focusManager = LocalFocusManager.current
 
     var nameInput by remember(member.id, member.name) { mutableStateOf(member.name) }
@@ -144,47 +109,6 @@ fun MemberProfileScreen(
     var showRemovePhotoConfirmDialog by remember { mutableStateOf(false) }
     var showRemoveConfirmDialog by remember { mutableStateOf(false) }
     var removalBlockedReason by remember { mutableStateOf<String?>(null) }
-    var selectedNotificationChannel by remember { mutableStateOf(NotificationChannelTab.PUSH) }
-    var showNotificationsSettingsDialog by remember { mutableStateOf(false) }
-    var pendingEnableAfterSettings by remember { mutableStateOf(false) }
-
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, pushNotificationsEnabled, isSelf) {
-        if (!isSelf || onTogglePushNotifications == null) {
-            onDispose { }
-        } else {
-            val observer = LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_RESUME && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    val granted = ContextCompat.checkSelfPermission(
-                        context,
-                        Manifest.permission.POST_NOTIFICATIONS
-                    ) == PackageManager.PERMISSION_GRANTED
-                    if (!granted && pushNotificationsEnabled) {
-                        onTogglePushNotifications(false)
-                    } else if (granted && pendingEnableAfterSettings) {
-                        pendingEnableAfterSettings = false
-                        onTogglePushNotifications(true)
-                    }
-                }
-            }
-            lifecycleOwner.lifecycle.addObserver(observer)
-            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-        }
-    }
-
-    val notificationPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        onTogglePushNotifications?.invoke(granted)
-        if (!granted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val canAskAgain = (context as? Activity)?.let {
-                ActivityCompat.shouldShowRequestPermissionRationale(it, Manifest.permission.POST_NOTIFICATIONS)
-            } ?: false
-            if (!canAskAgain) {
-                showNotificationsSettingsDialog = true
-            }
-        }
-    }
 
     val nameFocusRequester = remember { FocusRequester() }
     val emailFocusRequester = remember { FocusRequester() }
@@ -715,160 +639,6 @@ fun MemberProfileScreen(
                     }
                 }
 
-                // Notification Preferences (Self Only)
-                if (isSelf && onTogglePushNotifications != null && onToggleEmailNotifications != null) {
-                    val totalEvents = NotificationEventType.entries.size
-                    val pushStatus = if (pushNotificationsEnabled) {
-                        "Push · ${pushNotificationPreferences.enabledCount}/$totalEvents"
-                    } else {
-                        "Push · Off"
-                    }
-                    val emailStatus = if (emailNotificationsEnabled) {
-                        "Email · ${emailNotificationPreferences.enabledCount}/$totalEvents"
-                    } else {
-                        "Email · Off"
-                    }
-                    val isPushTab = selectedNotificationChannel == NotificationChannelTab.PUSH
-                    val channelMasterEnabled = if (isPushTab) pushNotificationsEnabled else emailNotificationsEnabled
-                    val activePrefs = if (isPushTab) pushNotificationPreferences else emailNotificationPreferences
-
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = "Notifications",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = c.muted,
-                            modifier = Modifier.padding(horizontal = 4.dp)
-                        )
-
-                        CardListContainer {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 12.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                NotificationChannelChip(
-                                    label = pushStatus,
-                                    selected = isPushTab,
-                                    onClick = { selectedNotificationChannel = NotificationChannelTab.PUSH },
-                                    modifier = Modifier.weight(1f)
-                                )
-                                NotificationChannelChip(
-                                    label = emailStatus,
-                                    selected = !isPushTab,
-                                    onClick = { selectedNotificationChannel = NotificationChannelTab.EMAIL },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-
-                            CardRowDivider()
-
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = if (isPushTab) "Push notifications" else "Email alerts",
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 14.sp,
-                                        color = c.ink
-                                    )
-                                    Text(
-                                        text = if (isPushTab) {
-                                            "Real-time alerts on this device"
-                                        } else if (emailInput.trim().isEmpty()) {
-                                            "Add an email above to receive email alerts"
-                                        } else {
-                                            "Sending alerts to ${emailInput.trim()}"
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = c.muted
-                                    )
-                                }
-                                Switch(
-                                    checked = channelMasterEnabled,
-                                    onCheckedChange = { enabled ->
-                                        if (isPushTab) {
-                                            if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                                val granted = ContextCompat.checkSelfPermission(
-                                                    context,
-                                                    Manifest.permission.POST_NOTIFICATIONS
-                                                ) == PackageManager.PERMISSION_GRANTED
-                                                if (granted) {
-                                                    onTogglePushNotifications(true)
-                                                } else {
-                                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                                }
-                                            } else {
-                                                onTogglePushNotifications(enabled)
-                                            }
-                                        } else {
-                                            onToggleEmailNotifications(enabled)
-                                        }
-                                    },
-                                    colors = SwitchDefaults.colors(
-                                        checkedThumbColor = c.onPrimary,
-                                        checkedTrackColor = c.primary,
-                                        uncheckedThumbColor = c.muted,
-                                        uncheckedTrackColor = c.bg
-                                    )
-                                )
-                            }
-
-                            NotificationEventType.entries.forEach { event ->
-                                CardRowDivider()
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    Column(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .alpha(if (channelMasterEnabled) 1f else 0.5f)
-                                    ) {
-                                        Text(
-                                            text = event.label,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 14.sp,
-                                            color = c.ink
-                                        )
-                                        Text(
-                                            text = event.description,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = c.muted
-                                        )
-                                    }
-                                    Switch(
-                                        checked = activePrefs.isEnabled(event),
-                                        enabled = channelMasterEnabled,
-                                        onCheckedChange = { enabled ->
-                                            if (isPushTab) {
-                                                onTogglePushNotificationEvent?.invoke(event, enabled)
-                                            } else {
-                                                onToggleEmailNotificationEvent?.invoke(event, enabled)
-                                            }
-                                        },
-                                        colors = SwitchDefaults.colors(
-                                            checkedThumbColor = c.onPrimary,
-                                            checkedTrackColor = c.primary,
-                                            uncheckedThumbColor = c.muted,
-                                            uncheckedTrackColor = c.bg
-                                        )
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
                 // Trips List
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
@@ -1165,83 +935,6 @@ fun MemberProfileScreen(
                 }
             }
         )
-    }
-
-    if (showNotificationsSettingsDialog) {
-        AlertDialog(
-            onDismissRequest = { showNotificationsSettingsDialog = false },
-            containerColor = c.card,
-            title = {
-                Text(
-                    text = "Notifications disabled",
-                    color = c.ink,
-                    fontWeight = FontWeight.Bold
-                )
-            },
-            text = {
-                Text(
-                    text = "Push notifications are currently disabled for Oxtopus. Enable them in Android Settings to receive real-time trip updates.",
-                    color = c.muted
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showNotificationsSettingsDialog = false
-                        pendingEnableAfterSettings = true
-                        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                        }
-                        runCatching { context.startActivity(intent) }.onFailure {
-                            val fallback = Intent(
-                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                Uri.fromParts("package", context.packageName, null)
-                            )
-                            context.startActivity(fallback)
-                        }
-                    }
-                ) {
-                    Text("Open Settings", color = c.primary, fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showNotificationsSettingsDialog = false }) {
-                    Text("Cancel", color = c.muted)
-                }
-            }
-        )
-    }
-}
-
-@Composable
-private fun NotificationChannelChip(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val c = ShareMigoTheme.colors
-    Surface(
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(12.dp),
-        color = if (selected) c.mint else c.bg,
-        border = BorderStroke(1.dp, if (selected) c.primary else c.line)
-    ) {
-        Box(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = label,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                color = if (selected) c.primary else c.muted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
     }
 }
 

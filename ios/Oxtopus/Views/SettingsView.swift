@@ -1,12 +1,10 @@
 import OxtopusCore
 import SwiftUI
 import UIKit
-import UserNotifications
 
 struct SettingsView: View {
     @Environment(\.oxtopusColors) private var c
     @Environment(\.openURL) private var openURL
-    @Environment(\.scenePhase) private var scenePhase
     let uiState: OxtopusUiState
     let hasReviewedApp: Bool
     let onRateApp: () -> Void
@@ -14,14 +12,10 @@ struct SettingsView: View {
     let onUpdateTheme: (ThemeMode) -> Void
     let onUpdateDefaultSplit: (SplitType) -> Void
     let onToggleSimplifyDebts: (Bool) -> Void
-    let onTogglePushNotifications: (Bool) -> Void
-    let onToggleEmailNotifications: (Bool) -> Void
-    var onOpenProfile: (() -> Void)? = nil
+    let onOpenNotificationSettings: () -> Void
 
     @State private var showThemeDialog = false
     @State private var showDefaultSplitDialog = false
-    @State private var showNotificationsDeniedAlert = false
-    @State private var pendingEnableFromSystemSettings = false
 
     private var appVersion: String {
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0"
@@ -85,109 +79,22 @@ struct SettingsView: View {
             SectionHeader(title: "Notifications")
 
             let totalNotificationEvents = NotificationEventType.allCases.count
+            let pushSummary = prefs.pushNotificationsEnabled
+                ? "Push · \(prefs.pushNotificationPreferences.enabledCount)/\(totalNotificationEvents)"
+                : "Push · Off"
+            let emailSummary = prefs.emailNotificationsEnabled
+                ? "Email · \(prefs.emailNotificationPreferences.enabledCount)/\(totalNotificationEvents)"
+                : "Email · Off"
 
             CardListContainer {
-                HStack(spacing: 12) {
-                    settingsIconBadge(systemName: "bell.fill", colorTheme: .coral)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Push notifications")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(c.ink)
-                        Text(prefs.pushNotificationsEnabled
-                            ? "\(prefs.pushNotificationPreferences.enabledCount) of \(totalNotificationEvents) alerts enabled"
-                            : "Real-time alerts when someone adds an expense, settles up, or joins")
-                            .font(.system(size: 12))
-                            .foregroundStyle(c.muted)
-                    }
-                    Spacer()
-                    Toggle("", isOn: Binding(
-                        get: { prefs.pushNotificationsEnabled },
-                        set: { enabled in
-                            if enabled {
-                                Task {
-                                    let center = UNUserNotificationCenter.current()
-                                    let settings = await center.notificationSettings()
-                                    switch settings.authorizationStatus {
-                                    case .notDetermined:
-                                        let granted = (try? await center.requestAuthorization(options: [.alert, .badge, .sound])) ?? false
-                                        await MainActor.run {
-                                            if granted {
-                                                UIApplication.shared.registerForRemoteNotifications()
-                                            }
-                                            onTogglePushNotifications(granted)
-                                        }
-                                    case .authorized, .provisional, .ephemeral:
-                                        await MainActor.run {
-                                            UIApplication.shared.registerForRemoteNotifications()
-                                            onTogglePushNotifications(true)
-                                        }
-                                    case .denied:
-                                        await MainActor.run {
-                                            onTogglePushNotifications(false)
-                                            pendingEnableFromSystemSettings = true
-                                            showNotificationsDeniedAlert = true
-                                        }
-                                    @unknown default:
-                                        let granted = (try? await center.requestAuthorization(options: [.alert, .badge, .sound])) ?? false
-                                        await MainActor.run {
-                                            if granted {
-                                                UIApplication.shared.registerForRemoteNotifications()
-                                            }
-                                            onTogglePushNotifications(granted)
-                                        }
-                                    }
-                                }
-                            } else {
-                                pendingEnableFromSystemSettings = false
-                                onTogglePushNotifications(false)
-                            }
-                        }
-                    ))
-                    .labelsHidden()
-                    .tint(c.primary)
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-
-                Divider().overlay(c.line)
-
-                HStack(spacing: 12) {
-                    settingsIconBadge(systemName: "envelope.fill", colorTheme: .sky)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Email alerts")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(c.ink)
-                        let trimmedEmail = prefs.userEmail.trimmingCharacters(in: .whitespacesAndNewlines)
-                        Text(trimmedEmail.isEmpty
-                            ? "Add an optional email in Profile to receive email alerts"
-                            : (prefs.emailNotificationsEnabled
-                                ? "\(prefs.emailNotificationPreferences.enabledCount) of \(totalNotificationEvents) alerts enabled · \(prefs.userEmail)"
-                                : "Email alerts paused for \(prefs.userEmail)"))
-                            .font(.system(size: 12))
-                            .foregroundStyle(c.muted)
-                    }
-                    Spacer()
-                    Toggle("", isOn: Binding(
-                        get: { prefs.emailNotificationsEnabled },
-                        set: { onToggleEmailNotifications($0) }
-                    ))
-                    .labelsHidden()
-                    .tint(c.primary)
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-
-                if let onOpenProfile {
-                    Divider().overlay(c.line)
-                    preferenceRow(
-                        icon: "slider.horizontal.3",
-                        colorTheme: .mint,
-                        title: "Customize notifications",
-                        subtitle: "Choose which push and email alerts you receive",
-                        trailing: "Profile",
-                        action: onOpenProfile
-                    )
-                }
+                preferenceRow(
+                    icon: "bell.fill",
+                    colorTheme: .coral,
+                    title: "Notifications",
+                    subtitle: "\(pushSummary) · \(emailSummary)",
+                    trailing: "Manage",
+                    action: onOpenNotificationSettings
+                )
             }
 
             SectionHeader(title: "About")
@@ -332,53 +239,6 @@ struct SettingsView: View {
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
             .presentationBackground(c.card)
-        }
-        .alert("Notifications Disabled", isPresented: $showNotificationsDeniedAlert) {
-            Button("Open Settings") {
-                if let url = URL(string: UIApplication.openNotificationSettingsURLString)
-                    ?? URL(string: UIApplication.openSettingsURLString) {
-                    openURL(url)
-                }
-            }
-            Button("Cancel", role: .cancel) {
-                pendingEnableFromSystemSettings = false
-            }
-        } message: {
-            Text("Push notifications are turned off for Oxtopus in iOS Settings. Enable them there to receive real-time trip alerts.")
-        }
-        .task {
-            await syncNotificationPermissionStatus()
-        }
-        .onChange(of: scenePhase) { _, newPhase in
-            if newPhase == .active {
-                Task {
-                    await syncNotificationPermissionStatus()
-                }
-            }
-        }
-    }
-
-    @MainActor
-    private func syncNotificationPermissionStatus() async {
-        let settings = await UNUserNotificationCenter.current().notificationSettings()
-        switch settings.authorizationStatus {
-        case .denied:
-            pendingEnableFromSystemSettings = false
-            if uiState.preferences.pushNotificationsEnabled {
-                onTogglePushNotifications(false)
-            }
-        case .authorized, .provisional, .ephemeral:
-            if pendingEnableFromSystemSettings {
-                pendingEnableFromSystemSettings = false
-                UIApplication.shared.registerForRemoteNotifications()
-                onTogglePushNotifications(true)
-            } else if uiState.preferences.pushNotificationsEnabled {
-                UIApplication.shared.registerForRemoteNotifications()
-            }
-        case .notDetermined:
-            break
-        @unknown default:
-            break
         }
     }
 

@@ -1,18 +1,7 @@
 package dev.lofrancolabs.oxtopus.ui.screens
 
-import android.Manifest
-import android.app.Activity
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
-import android.provider.Settings
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.app.ActivityCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -35,7 +24,6 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,7 +36,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
 import dev.lofrancolabs.oxtopus.BuildConfig
 import dev.lofrancolabs.oxtopus.model.GroupThemeColor
 import dev.lofrancolabs.oxtopus.model.NotificationEventType
@@ -72,9 +59,7 @@ fun SettingsScreen(
     onUpdateTheme: (ThemeMode) -> Unit,
     onUpdateDefaultSplit: (SplitType) -> Unit,
     onToggleSimplifyDebts: (Boolean) -> Unit,
-    onTogglePushNotifications: (Boolean) -> Unit,
-    onToggleEmailNotifications: (Boolean) -> Unit,
-    onOpenProfile: (() -> Unit)? = null,
+    onOpenNotificationSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val c = ShareMigoTheme.colors
@@ -83,42 +68,6 @@ fun SettingsScreen(
 
     var showThemeDialog by remember { mutableStateOf(false) }
     var showDefaultSplitDialog by remember { mutableStateOf(false) }
-    var showNotificationsSettingsDialog by remember { mutableStateOf(false) }
-    var pendingEnableAfterSettings by remember { mutableStateOf(false) }
-
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, prefs.pushNotificationsEnabled) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                val granted = ContextCompat.checkSelfPermission(
-                    context,
-                    Manifest.permission.POST_NOTIFICATIONS
-                ) == PackageManager.PERMISSION_GRANTED
-                if (!granted && prefs.pushNotificationsEnabled) {
-                    onTogglePushNotifications(false)
-                } else if (granted && pendingEnableAfterSettings) {
-                    pendingEnableAfterSettings = false
-                    onTogglePushNotifications(true)
-                }
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
-    val notificationPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        onTogglePushNotifications(granted)
-        if (!granted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val canAskAgain = (context as? Activity)?.let {
-                ActivityCompat.shouldShowRequestPermissionRationale(it, Manifest.permission.POST_NOTIFICATIONS)
-            } ?: false
-            if (!canAskAgain) {
-                showNotificationsSettingsDialog = true
-            }
-        }
-    }
 
     Column(modifier = modifier.fillMaxWidth()) {
         ScreenHeader(
@@ -188,114 +137,26 @@ fun SettingsScreen(
         SectionHeader(title = "Notifications")
 
         val totalNotificationEvents = NotificationEventType.entries.size
+        val pushSummary = if (prefs.pushNotificationsEnabled) {
+            "Push · ${prefs.pushNotificationPreferences.enabledCount}/$totalNotificationEvents"
+        } else {
+            "Push · Off"
+        }
+        val emailSummary = if (prefs.emailNotificationsEnabled) {
+            "Email · ${prefs.emailNotificationPreferences.enabledCount}/$totalNotificationEvents"
+        } else {
+            "Email · Off"
+        }
 
         CardListContainer {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                SettingsIconBadge(
-                    icon = ShareMigoIcons.Bell,
-                    colorTheme = GroupThemeColor.CORAL
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Push notifications",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
-                        color = c.ink
-                    )
-                    Text(
-                        text = if (prefs.pushNotificationsEnabled) {
-                            "${prefs.pushNotificationPreferences.enabledCount} of $totalNotificationEvents alerts enabled"
-                        } else {
-                            "Real-time alerts when someone adds an expense, settles up, or joins"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = c.muted
-                    )
-                }
-                Switch(
-                    checked = prefs.pushNotificationsEnabled,
-                    onCheckedChange = { enabled ->
-                        if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            val granted = ContextCompat.checkSelfPermission(
-                                context,
-                                Manifest.permission.POST_NOTIFICATIONS
-                            ) == PackageManager.PERMISSION_GRANTED
-                            if (granted) {
-                                onTogglePushNotifications(true)
-                            } else {
-                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            }
-                        } else {
-                            onTogglePushNotifications(enabled)
-                        }
-                    },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = c.onPrimary,
-                        checkedTrackColor = c.primary,
-                        uncheckedThumbColor = c.muted,
-                        uncheckedTrackColor = c.bg
-                    )
-                )
-            }
-            CardRowDivider()
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                SettingsIconBadge(
-                    icon = ShareMigoIcons.Mail,
-                    colorTheme = GroupThemeColor.SKY
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Email alerts",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
-                        color = c.ink
-                    )
-                    Text(
-                        text = if (prefs.userEmail.isBlank()) {
-                            "Add an optional email in Profile to receive email alerts"
-                        } else if (prefs.emailNotificationsEnabled) {
-                            "${prefs.emailNotificationPreferences.enabledCount} of $totalNotificationEvents alerts enabled · ${prefs.userEmail}"
-                        } else {
-                            "Email alerts paused for ${prefs.userEmail}"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = c.muted
-                    )
-                }
-                Switch(
-                    checked = prefs.emailNotificationsEnabled,
-                    onCheckedChange = onToggleEmailNotifications,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = c.onPrimary,
-                        checkedTrackColor = c.primary,
-                        uncheckedThumbColor = c.muted,
-                        uncheckedTrackColor = c.bg
-                    )
-                )
-            }
-            if (onOpenProfile != null) {
-                CardRowDivider()
-                PreferenceRow(
-                    icon = ShareMigoIcons.Sliders,
-                    colorTheme = GroupThemeColor.MINT,
-                    title = "Customize notifications",
-                    subtitle = "Choose which push and email alerts you receive",
-                    trailingText = "Profile",
-                    onClick = onOpenProfile
-                )
-            }
+            PreferenceRow(
+                icon = ShareMigoIcons.Bell,
+                colorTheme = GroupThemeColor.CORAL,
+                title = "Notifications",
+                subtitle = "$pushSummary · $emailSummary",
+                trailingText = "Manage",
+                onClick = onOpenNotificationSettings
+            )
         }
 
         SectionHeader(title = "About")
@@ -457,51 +318,6 @@ fun SettingsScreen(
             confirmButton = {
                 TextButton(onClick = { showDefaultSplitDialog = false }) {
                     Text("Close", color = c.muted)
-                }
-            }
-        )
-    }
-
-    if (showNotificationsSettingsDialog) {
-        AlertDialog(
-            onDismissRequest = { showNotificationsSettingsDialog = false },
-            containerColor = c.card,
-            title = {
-                Text(
-                    text = "Notifications disabled",
-                    color = c.ink,
-                    fontWeight = FontWeight.Bold
-                )
-            },
-            text = {
-                Text(
-                    text = "Push notifications are currently disabled for Oxtopus. Enable them in Android Settings to receive real-time trip updates.",
-                    color = c.muted
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showNotificationsSettingsDialog = false
-                        pendingEnableAfterSettings = true
-                        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                        }
-                        runCatching { context.startActivity(intent) }.onFailure {
-                            val fallback = Intent(
-                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                Uri.fromParts("package", context.packageName, null)
-                            )
-                            context.startActivity(fallback)
-                        }
-                    }
-                ) {
-                    Text("Open Settings", color = c.primary, fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showNotificationsSettingsDialog = false }) {
-                    Text("Cancel", color = c.muted)
                 }
             }
         )

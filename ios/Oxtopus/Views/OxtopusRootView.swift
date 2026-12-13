@@ -14,6 +14,7 @@ struct OxtopusRootView: View {
     @State private var selectedTripId: Int64?
     @State private var showTripSettings = false
     @State private var showTripActivityLog = false
+    @State private var showNotificationSettings = false
     @State private var viewingProfileTarget: ProfileTarget?
 
     @State private var showExpenseScreen = false
@@ -119,39 +120,48 @@ struct OxtopusRootView: View {
                     }
                     .tag(MainTab.home)
 
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 0) {
-                            TopBrandBar(
-                                initials: currentUser.initials,
-                                avatarPhotoPath: uiState.preferences.avatarPhotoPath
-                            ) {
-                                viewingProfileTarget = ProfileTarget(member: currentUser, contextTripId: selectedTripId)
-                            }
-                            SettingsView(
-                                uiState: uiState,
-                                hasReviewedApp: reviewPromptState.hasReviewed,
-                                onRateApp: {
-                                    let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
-                                    let updated = ReviewPromptPolicy.markReviewed(state: reviewPromptState, nowEpochMs: nowMs)
-                                    reviewPromptState = updated
-                                    ReviewPromptStore.save(updated)
-                                    openURL(ReviewPromptStore.appStoreReviewURL)
-                                },
-                                onOpenTipJar: { showTipJarSheet = true },
-                                onUpdateTheme: viewModel.updateThemeMode,
-                                onUpdateDefaultSplit: viewModel.updateDefaultSplitType,
-                                onToggleSimplifyDebts: viewModel.updateSimplifyDebts,
+                    Group {
+                        if showNotificationSettings {
+                            NotificationSettingsView(
+                                preferences: uiState.preferences,
+                                onBack: { showNotificationSettings = false },
                                 onTogglePushNotifications: viewModel.updatePushNotificationsEnabled,
                                 onToggleEmailNotifications: viewModel.updateEmailNotificationsEnabled,
-                                onOpenProfile: {
-                                    viewingProfileTarget = ProfileTarget(member: currentUser, contextTripId: selectedTripId)
-                                }
+                                onTogglePushNotificationEvent: { viewModel.updatePushNotificationPreference(event: $0, enabled: $1) },
+                                onToggleEmailNotificationEvent: { viewModel.updateEmailNotificationPreference(event: $0, enabled: $1) }
                             )
+                        } else {
+                            ScrollView {
+                                VStack(alignment: .leading, spacing: 0) {
+                                    TopBrandBar(
+                                        initials: currentUser.initials,
+                                        avatarPhotoPath: uiState.preferences.avatarPhotoPath
+                                    ) {
+                                        viewingProfileTarget = ProfileTarget(member: currentUser, contextTripId: selectedTripId)
+                                    }
+                                    SettingsView(
+                                        uiState: uiState,
+                                        hasReviewedApp: reviewPromptState.hasReviewed,
+                                        onRateApp: {
+                                            let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
+                                            let updated = ReviewPromptPolicy.markReviewed(state: reviewPromptState, nowEpochMs: nowMs)
+                                            reviewPromptState = updated
+                                            ReviewPromptStore.save(updated)
+                                            openURL(ReviewPromptStore.appStoreReviewURL)
+                                        },
+                                        onOpenTipJar: { showTipJarSheet = true },
+                                        onUpdateTheme: viewModel.updateThemeMode,
+                                        onUpdateDefaultSplit: viewModel.updateDefaultSplitType,
+                                        onToggleSimplifyDebts: viewModel.updateSimplifyDebts,
+                                        onOpenNotificationSettings: { showNotificationSettings = true }
+                                    )
+                                }
+                                .padding(.horizontal, 22)
+                                .padding(.vertical, 18)
+                            }
+                            .background(colors.bg.ignoresSafeArea())
                         }
-                        .padding(.horizontal, 22)
-                        .padding(.vertical, 18)
                     }
-                    .background(colors.bg.ignoresSafeArea())
                     .toolbarBackground(colors.card, for: .tabBar)
                     .toolbarBackground(.visible, for: .tabBar)
                     .tabItem {
@@ -247,15 +257,7 @@ struct OxtopusRootView: View {
                                 viewModel.removeMemberFromTrip(groupId: groupId, memberId: liveMember.id)
                             }
                             viewingProfileTarget = nil
-                        } : nil,
-                        pushNotificationsEnabled: uiState.preferences.pushNotificationsEnabled,
-                        emailNotificationsEnabled: uiState.preferences.emailNotificationsEnabled,
-                        pushNotificationPreferences: uiState.preferences.pushNotificationPreferences,
-                        emailNotificationPreferences: uiState.preferences.emailNotificationPreferences,
-                        onTogglePushNotifications: isSelf ? { viewModel.updatePushNotificationsEnabled($0) } : nil,
-                        onToggleEmailNotifications: isSelf ? { viewModel.updateEmailNotificationsEnabled($0) } : nil,
-                        onTogglePushNotificationEvent: isSelf ? { viewModel.updatePushNotificationPreference(event: $0, enabled: $1) } : nil,
-                        onToggleEmailNotificationEvent: isSelf ? { viewModel.updateEmailNotificationPreference(event: $0, enabled: $1) } : nil
+                        } : nil
                     )
                     .preferredColorScheme(preferredColorScheme)
                     .tint(colors.primary)
@@ -415,6 +417,11 @@ struct OxtopusRootView: View {
             showTripSettings = false
             showTripActivityLog = false
             showTripSettlementsSheet = false
+        }
+        .onChange(of: currentTab) { _, newTab in
+            if newTab != .settings {
+                showNotificationSettings = false
+            }
         }
         .onChange(of: incomingInviteURI, initial: true) { _, uri in
             handleIncomingInvite(uri)
