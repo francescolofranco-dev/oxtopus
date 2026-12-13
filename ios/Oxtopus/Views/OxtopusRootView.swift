@@ -249,10 +249,10 @@ struct OxtopusRootView: View {
                         emailNotificationsEnabled: uiState.preferences.emailNotificationsEnabled,
                         pushNotificationPreferences: uiState.preferences.pushNotificationPreferences,
                         emailNotificationPreferences: uiState.preferences.emailNotificationPreferences,
-                        onTogglePushNotifications: isSelf ? viewModel.updatePushNotificationsEnabled : nil,
-                        onToggleEmailNotifications: isSelf ? viewModel.updateEmailNotificationsEnabled : nil,
-                        onTogglePushNotificationEvent: isSelf ? viewModel.updatePushNotificationPreference : nil,
-                        onToggleEmailNotificationEvent: isSelf ? viewModel.updateEmailNotificationPreference : nil
+                        onTogglePushNotifications: isSelf ? { viewModel.updatePushNotificationsEnabled($0) } : nil,
+                        onToggleEmailNotifications: isSelf ? { viewModel.updateEmailNotificationsEnabled($0) } : nil,
+                        onTogglePushNotificationEvent: isSelf ? { viewModel.updatePushNotificationPreference(event: $0, enabled: $1) } : nil,
+                        onToggleEmailNotificationEvent: isSelf ? { viewModel.updateEmailNotificationPreference(event: $0, enabled: $1) } : nil
                     )
                     .preferredColorScheme(preferredColorScheme)
                     .tint(colors.primary)
@@ -348,50 +348,7 @@ struct OxtopusRootView: View {
                     }
                 }
             )
-            .sheet(isPresented: $showRateAppSheet, onDismiss: {
-            if !didResolveRatePrompt {
-                let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
-                let updated = ReviewPromptPolicy.markDismissed(state: reviewPromptState, nowEpochMs: nowMs)
-                reviewPromptState = updated
-                ReviewPromptStore.save(updated)
-            }
-            didResolveRatePrompt = false
-        }) {
-            RateAppPromptSheet(
-                onRateNow: {
-                    didResolveRatePrompt = true
-                    showRateAppSheet = false
-                    let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
-                    let updated = ReviewPromptPolicy.markReviewed(state: reviewPromptState, nowEpochMs: nowMs)
-                    reviewPromptState = updated
-                    ReviewPromptStore.save(updated)
-                    openURL(ReviewPromptStore.appStoreReviewURL)
-                },
-                onDismissLater: {
-                    didResolveRatePrompt = true
-                    showRateAppSheet = false
-                    let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
-                    let updated = ReviewPromptPolicy.markDismissed(state: reviewPromptState, nowEpochMs: nowMs)
-                    reviewPromptState = updated
-                    ReviewPromptStore.save(updated)
-                },
-                onAlreadyRated: {
-                    didResolveRatePrompt = true
-                    showRateAppSheet = false
-                    let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
-                    let updated = ReviewPromptPolicy.markReviewed(state: reviewPromptState, nowEpochMs: nowMs)
-                    reviewPromptState = updated
-                    ReviewPromptStore.save(updated)
-                }
-            )
-            .presentationDetents([.height(340)])
-            .presentationDragIndicator(.visible)
-            .presentationBackground(colors.card)
             .environment(\.oxtopusColors, colors)
-            .preferredColorScheme(preferredColorScheme)
-            .tint(colors.primary)
-        }
-        .environment(\.oxtopusColors, colors)
             .preferredColorScheme(preferredColorScheme)
             .tint(colors.primary)
         }

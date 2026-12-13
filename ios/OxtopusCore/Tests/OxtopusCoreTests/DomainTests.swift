@@ -323,4 +323,49 @@ final class DomainTests: XCTestCase {
         XCTAssertEqual(summary.currentUserGroupBalancesByCurrency[1]?[.eur], 1000)
         XCTAssertEqual(summary.currentUserGroupBalancesByCurrency[1]?[.jpy], -100_000)
     }
+
+    func testReviewPromptPolicy() {
+        let t0: Int64 = 1_700_000_000_000
+        var state = ReviewPromptState()
+
+        let first = ReviewPromptPolicy.recordPositiveAction(state: state, isSettlement: false, nowEpochMs: t0)
+        XCTAssertFalse(first.shouldPrompt)
+        state = first.updatedState
+
+        let second = ReviewPromptPolicy.recordPositiveAction(state: state, isSettlement: false, nowEpochMs: t0 + 1_000)
+        XCTAssertFalse(second.shouldPrompt)
+        state = second.updatedState
+
+        let third = ReviewPromptPolicy.recordPositiveAction(state: state, isSettlement: false, nowEpochMs: t0 + 2_000)
+        XCTAssertTrue(third.shouldPrompt)
+        XCTAssertEqual(third.updatedState.promptCount, 1)
+        state = ReviewPromptPolicy.markDismissed(state: third.updatedState, nowEpochMs: t0 + 3_000)
+
+        let duringCooldown = ReviewPromptPolicy.recordPositiveAction(
+            state: state,
+            isSettlement: true,
+            nowEpochMs: t0 + 3_000 + ReviewPromptPolicy.cooldownMs - 1_000
+        )
+        XCTAssertFalse(duringCooldown.shouldPrompt)
+
+        let afterCooldown = ReviewPromptPolicy.recordPositiveAction(
+            state: duringCooldown.updatedState,
+            isSettlement: true,
+            nowEpochMs: t0 + 3_000 + ReviewPromptPolicy.cooldownMs
+        )
+        XCTAssertTrue(afterCooldown.shouldPrompt)
+        XCTAssertEqual(afterCooldown.updatedState.promptCount, 2)
+
+        let reviewed = ReviewPromptPolicy.markReviewed(
+            state: afterCooldown.updatedState,
+            nowEpochMs: t0 + 3_000 + ReviewPromptPolicy.cooldownMs + 1_000
+        )
+        XCTAssertTrue(reviewed.hasReviewed)
+        let afterReview = ReviewPromptPolicy.recordPositiveAction(
+            state: reviewed,
+            isSettlement: true,
+            nowEpochMs: t0 + 10 * ReviewPromptPolicy.cooldownMs
+        )
+        XCTAssertFalse(afterReview.shouldPrompt)
+    }
 }
