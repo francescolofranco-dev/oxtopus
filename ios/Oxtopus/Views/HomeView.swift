@@ -367,7 +367,7 @@ private struct SleekTripCard: View {
                         Text("Invite link")
                             .font(.system(size: 13, weight: .semibold))
                     }
-                    .foregroundStyle(c.muted)
+                    .foregroundStyle(c.ink)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)
                 }

@@ -650,7 +650,7 @@ private fun SleekTripCard(
                     Icon(
                         imageVector = ShareMigoIcons.Share,
                         contentDescription = null,
-                        tint = c.muted,
+                        tint = c.ink,
                         modifier = Modifier.size(15.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
@@ -658,7 +658,7 @@ private fun SleekTripCard(
                         text = "Invite link",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = c.muted
+                        color = c.ink
                     )
                 }
             }
