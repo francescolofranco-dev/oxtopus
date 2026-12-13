@@ -214,7 +214,7 @@ fun TripActivityLogScreen(
                         color = c.muted,
                         modifier = Modifier.padding(top = 14.dp, bottom = 4.dp, start = 4.dp)
                     )
-                    CardListContainer(cornerRadius = 18.dp) {
+                    CardListContainer {
                         section.items.forEachIndexed { idx, log ->
                             if (idx > 0) CardRowDivider()
                             val linkedExpense = log.relatedExpenseId?.let { activitiesById[it] }
