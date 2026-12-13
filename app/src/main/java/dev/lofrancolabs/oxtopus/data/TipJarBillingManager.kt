@@ -128,11 +128,13 @@ class TipJarBillingManager(context: Context) {
             )
         }
 
-        val productParams = BillingFlowParams.ProductDetailsParams.newBuilder()
+        val productParamsBuilder = BillingFlowParams.ProductDetailsParams.newBuilder()
             .setProductDetails(productDetails)
-            .build()
+        selectPrimaryOffer(productDetails)?.offerToken?.takeIf { it.isNotBlank() }?.let { token ->
+            productParamsBuilder.setOfferToken(token)
+        }
         val flowParams = BillingFlowParams.newBuilder()
-            .setProductDetailsParamsList(listOf(productParams))
+            .setProductDetailsParamsList(listOf(productParamsBuilder.build()))
             .build()
 
         val result = billingClient.launchBillingFlow(activity, flowParams)
@@ -175,7 +177,7 @@ class TipJarBillingManager(context: Context) {
             val priceMap = mutableMapOf<String, String>()
             loaded.forEach { details ->
                 productDetailsById[details.productId] = details
-                details.oneTimePurchaseOfferDetails?.formattedPrice?.let { formatted ->
+                selectPrimaryOffer(details)?.formattedPrice?.let { formatted ->
                     priceMap[details.productId] = formatted
                 }
             }
@@ -254,6 +256,17 @@ class TipJarBillingManager(context: Context) {
                 _uiState.update { it.copy(purchasingProductId = null) }
             }
         }
+    }
+
+    private fun selectPrimaryOffer(details: ProductDetails): ProductDetails.OneTimePurchaseOfferDetails? {
+        val offers = details.oneTimePurchaseOfferDetailsList
+        if (!offers.isNullOrEmpty()) {
+            val standardBuy = offers.firstOrNull {
+                it.rentalDetails == null && it.preorderDetails == null && it.formattedPrice.isNotBlank()
+            }
+            return standardBuy ?: offers.firstOrNull { it.formattedPrice.isNotBlank() }
+        }
+        return details.oneTimePurchaseOfferDetails
     }
 
     private fun friendlySetupError(responseCode: Int): String = when (responseCode) {

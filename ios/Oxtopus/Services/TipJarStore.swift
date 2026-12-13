@@ -13,7 +13,7 @@ final class TipJarStore {
     private(set) var completedTier: TipTier? = nil
 
     private var productsById: [String: Product] = [:]
-    private var updatesTask: Task<Void, Never>?
+    nonisolated(unsafe) private var updatesTask: Task<Void, Never>?
 
     init() {
         updatesTask = Task { [weak self] in
