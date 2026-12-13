@@ -106,6 +106,8 @@ class CloudSyncModelsTest {
             avatarStoragePath = "users/uid-1/avatar/pic.jpg",
             pushNotificationsEnabled = true,
             emailNotificationsEnabled = false,
+            pushNotificationPreferences = mapOf("expense_added" to true, "expense_updated" to false),
+            emailNotificationPreferences = mapOf("expense_added" to false),
             updatedAtEpochMs = 999L
         ).toMap()
 
@@ -113,6 +115,14 @@ class CloudSyncModelsTest {
         assertEquals("fra@example.com", profileMap["email"])
         assertEquals(true, profileMap["pushNotificationsEnabled"])
         assertEquals(false, profileMap["emailNotificationsEnabled"])
+        assertEquals(
+            mapOf("expense_added" to true, "expense_updated" to false),
+            profileMap["pushNotificationPreferences"]
+        )
+        assertEquals(
+            mapOf("expense_added" to false),
+            profileMap["emailNotificationPreferences"]
+        )
 
         assertEquals("trips/tok1/cover/f1.jpg", CloudStoragePaths.coverPath("tok1", "f1"))
         assertEquals("trips/tok1/receipts/exp1/r1.jpg", CloudStoragePaths.receiptPath("tok1", "exp1", "r1"))

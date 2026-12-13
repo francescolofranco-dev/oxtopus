@@ -318,6 +318,18 @@ final class OxtopusViewModel {
         updatePreferences(prefs)
     }
 
+    func updatePushNotificationPreference(event: NotificationEventType, enabled: Bool) {
+        var prefs = uiState.preferences
+        prefs.pushNotificationPreferences = prefs.pushNotificationPreferences.withEvent(event, enabled: enabled)
+        updatePreferences(prefs)
+    }
+
+    func updateEmailNotificationPreference(event: NotificationEventType, enabled: Bool) {
+        var prefs = uiState.preferences
+        prefs.emailNotificationPreferences = prefs.emailNotificationPreferences.withEvent(event, enabled: enabled)
+        updatePreferences(prefs)
+    }
+
     func switchGroupIdentity(groupId: Int64, memberId: Int64) {
         Task {
             await store.switchGroupIdentity(groupId: groupId, memberId: memberId)

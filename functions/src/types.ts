@@ -48,17 +48,6 @@ export interface ExpenseDoc {
   actorName?: string | null;
 }
 
-export interface UserProfileDoc {
-  uid: string;
-  displayName?: string;
-  email?: string;
-  avatarStoragePath?: string | null;
-  pushNotificationsEnabled?: boolean;
-  emailNotificationsEnabled?: boolean;
-  fcmTokens?: string[];
-  updatedAtEpochMs?: number;
-}
-
 export type NotificationEventType =
   | "expense_added"
   | "expense_updated"
@@ -67,6 +56,21 @@ export type NotificationEventType =
   | "trip_settled"
   | "trip_reopened"
   | "member_joined";
+
+export type NotificationChannelPreferences = Partial<Record<NotificationEventType, boolean>>;
+
+export interface UserProfileDoc {
+  uid: string;
+  displayName?: string;
+  email?: string;
+  avatarStoragePath?: string | null;
+  pushNotificationsEnabled?: boolean;
+  emailNotificationsEnabled?: boolean;
+  pushNotificationPreferences?: NotificationChannelPreferences;
+  emailNotificationPreferences?: NotificationChannelPreferences;
+  fcmTokens?: string[];
+  updatedAtEpochMs?: number;
+}
 
 export interface TripNotificationPayload {
   eventType: NotificationEventType;

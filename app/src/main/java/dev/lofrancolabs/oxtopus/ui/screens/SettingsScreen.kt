@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import dev.lofrancolabs.oxtopus.BuildConfig
+import dev.lofrancolabs.oxtopus.model.NotificationEventType
 import dev.lofrancolabs.oxtopus.model.ShareMigoUiState
 import dev.lofrancolabs.oxtopus.model.SplitType
 import dev.lofrancolabs.oxtopus.model.ThemeMode
@@ -60,11 +61,14 @@ import dev.lofrancolabs.oxtopus.ui.theme.ShareMigoTheme
 @Composable
 fun SettingsScreen(
     uiState: ShareMigoUiState,
+    hasReviewedApp: Boolean,
+    onRateApp: () -> Unit,
     onUpdateTheme: (ThemeMode) -> Unit,
     onUpdateDefaultSplit: (SplitType) -> Unit,
     onToggleSimplifyDebts: (Boolean) -> Unit,
     onTogglePushNotifications: (Boolean) -> Unit,
     onToggleEmailNotifications: (Boolean) -> Unit,
+    onOpenProfile: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val c = ShareMigoTheme.colors
@@ -165,22 +169,11 @@ fun SettingsScreen(
                     )
                 )
             }
-            CardRowDivider()
-            PreferenceRow(
-                title = "Privacy policy",
-                subtitle = "lofrancolabs.dev/privacy.html",
-                trailingText = "Open",
-                onClick = {
-                    val intent = Intent(
-                        Intent.ACTION_VIEW,
-                        Uri.parse("https://lofrancolabs.dev/privacy.html")
-                    )
-                    context.startActivity(intent)
-                }
-            )
         }
 
         SectionHeader(title = "Notifications")
+
+        val totalNotificationEvents = NotificationEventType.entries.size
 
         CardListContainer {
             Row(
@@ -198,7 +191,11 @@ fun SettingsScreen(
                         color = c.ink
                     )
                     Text(
-                        text = "Real-time alerts when someone adds an expense, settles up, or joins",
+                        text = if (prefs.pushNotificationsEnabled) {
+                            "${prefs.pushNotificationPreferences.enabledCount} of $totalNotificationEvents alerts enabled"
+                        } else {
+                            "Real-time alerts when someone adds an expense, settles up, or joins"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = c.muted
                     )
@@ -246,8 +243,10 @@ fun SettingsScreen(
                     Text(
                         text = if (prefs.userEmail.isBlank()) {
                             "Add an optional email in Profile to receive email alerts"
+                        } else if (prefs.emailNotificationsEnabled) {
+                            "${prefs.emailNotificationPreferences.enabledCount} of $totalNotificationEvents alerts enabled · ${prefs.userEmail}"
                         } else {
-                            "Sending trip activity emails to ${prefs.userEmail}"
+                            "Email alerts paused for ${prefs.userEmail}"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = c.muted
@@ -264,6 +263,43 @@ fun SettingsScreen(
                     )
                 )
             }
+            if (onOpenProfile != null) {
+                CardRowDivider()
+                PreferenceRow(
+                    title = "Customize notifications",
+                    subtitle = "Choose which push and email alerts you receive",
+                    trailingText = "Profile",
+                    onClick = onOpenProfile
+                )
+            }
+        }
+
+        SectionHeader(title = "About")
+
+        CardListContainer {
+            PreferenceRow(
+                title = "Rate Oxtopus",
+                subtitle = if (hasReviewedApp) {
+                    "Thanks for supporting Oxtopus"
+                } else {
+                    "Enjoying Oxtopus? Leave a review on Google Play"
+                },
+                trailingText = if (hasReviewedApp) "Open" else "Rate",
+                onClick = onRateApp
+            )
+            CardRowDivider()
+            PreferenceRow(
+                title = "Privacy policy",
+                subtitle = "lofrancolabs.dev/privacy.html",
+                trailingText = "Open",
+                onClick = {
+                    val intent = Intent(
+                        Intent.ACTION_VIEW,
+                        Uri.parse("https://lofrancolabs.dev/privacy.html")
+                    )
+                    context.startActivity(intent)
+                }
+            )
         }
 
         Spacer(modifier = Modifier.height(20.dp))

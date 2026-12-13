@@ -337,6 +337,8 @@ public struct CloudUserProfile: Equatable, Sendable {
     public let avatarStoragePath: String?
     public let pushNotificationsEnabled: Bool
     public let emailNotificationsEnabled: Bool
+    public let pushNotificationPreferences: [String: Bool]
+    public let emailNotificationPreferences: [String: Bool]
     public let updatedAtEpochMs: Int64
 
     public init(
@@ -346,6 +348,8 @@ public struct CloudUserProfile: Equatable, Sendable {
         avatarStoragePath: String? = nil,
         pushNotificationsEnabled: Bool = true,
         emailNotificationsEnabled: Bool = true,
+        pushNotificationPreferences: [String: Bool] = [:],
+        emailNotificationPreferences: [String: Bool] = [:],
         updatedAtEpochMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
     ) {
         self.uid = uid
@@ -354,6 +358,8 @@ public struct CloudUserProfile: Equatable, Sendable {
         self.avatarStoragePath = avatarStoragePath
         self.pushNotificationsEnabled = pushNotificationsEnabled
         self.emailNotificationsEnabled = emailNotificationsEnabled
+        self.pushNotificationPreferences = pushNotificationPreferences
+        self.emailNotificationPreferences = emailNotificationPreferences
         self.updatedAtEpochMs = updatedAtEpochMs
     }
 
@@ -364,6 +370,8 @@ public struct CloudUserProfile: Equatable, Sendable {
             "email": String(email.trimmingCharacters(in: .whitespacesAndNewlines).prefix(254)),
             "pushNotificationsEnabled": pushNotificationsEnabled,
             "emailNotificationsEnabled": emailNotificationsEnabled,
+            "pushNotificationPreferences": pushNotificationPreferences,
+            "emailNotificationPreferences": emailNotificationPreferences,
             "updatedAtEpochMs": updatedAtEpochMs
         ]
         dict["avatarStoragePath"] = avatarStoragePath ?? NSNull()

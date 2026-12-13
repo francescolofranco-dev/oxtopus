@@ -11,7 +11,12 @@ export async function dispatchTripNotification(
   emailConfig: EmailServiceConfig,
   messagingClient?: MessagingLike
 ): Promise<void> {
-  const recipients = await loadTripRecipients(db, payload.memberUids, payload.actorUid);
+  const recipients = await loadTripRecipients(
+    db,
+    payload.memberUids,
+    payload.actorUid,
+    payload.eventType
+  );
   if (recipients.fcmTargets.length === 0 && recipients.emailTargets.length === 0) {
     logger.info("Skipping trip notification: no eligible recipients", {
       eventType: payload.eventType,

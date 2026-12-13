@@ -153,6 +153,8 @@ public struct UserPreferencesRecord: Codable, Equatable, Sendable {
     public var defaultSplitType: String
     public var pushNotificationsEnabled: Bool
     public var emailNotificationsEnabled: Bool
+    public var pushNotificationPreferences: NotificationPreferences
+    public var emailNotificationPreferences: NotificationPreferences
 
     public init(
         userName: String = "You",
@@ -164,7 +166,9 @@ public struct UserPreferencesRecord: Codable, Equatable, Sendable {
         avatarStoragePath: String? = nil,
         defaultSplitType: String = "EQUAL",
         pushNotificationsEnabled: Bool = true,
-        emailNotificationsEnabled: Bool = true
+        emailNotificationsEnabled: Bool = true,
+        pushNotificationPreferences: NotificationPreferences = .allEnabled,
+        emailNotificationPreferences: NotificationPreferences = .allEnabled
     ) {
         self.userName = userName
         self.userEmail = userEmail
@@ -176,6 +180,24 @@ public struct UserPreferencesRecord: Codable, Equatable, Sendable {
         self.defaultSplitType = defaultSplitType
         self.pushNotificationsEnabled = pushNotificationsEnabled
         self.emailNotificationsEnabled = emailNotificationsEnabled
+        self.pushNotificationPreferences = pushNotificationPreferences
+        self.emailNotificationPreferences = emailNotificationPreferences
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        userName = try container.decodeIfPresent(String.self, forKey: .userName) ?? "You"
+        userEmail = try container.decodeIfPresent(String.self, forKey: .userEmail) ?? ""
+        currencyCode = try container.decodeIfPresent(String.self, forKey: .currencyCode) ?? "EUR"
+        themeMode = try container.decodeIfPresent(String.self, forKey: .themeMode) ?? "SYSTEM"
+        simplifyDebts = try container.decodeIfPresent(Bool.self, forKey: .simplifyDebts) ?? true
+        avatarPhotoPath = try container.decodeIfPresent(String.self, forKey: .avatarPhotoPath)
+        avatarStoragePath = try container.decodeIfPresent(String.self, forKey: .avatarStoragePath)
+        defaultSplitType = try container.decodeIfPresent(String.self, forKey: .defaultSplitType) ?? "EQUAL"
+        pushNotificationsEnabled = try container.decodeIfPresent(Bool.self, forKey: .pushNotificationsEnabled) ?? true
+        emailNotificationsEnabled = try container.decodeIfPresent(Bool.self, forKey: .emailNotificationsEnabled) ?? true
+        pushNotificationPreferences = try container.decodeIfPresent(NotificationPreferences.self, forKey: .pushNotificationPreferences) ?? .allEnabled
+        emailNotificationPreferences = try container.decodeIfPresent(NotificationPreferences.self, forKey: .emailNotificationPreferences) ?? .allEnabled
     }
 }
 

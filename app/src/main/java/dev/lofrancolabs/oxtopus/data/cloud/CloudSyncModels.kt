@@ -221,6 +221,8 @@ data class CloudUserProfile(
     val avatarStoragePath: String? = null,
     val pushNotificationsEnabled: Boolean = true,
     val emailNotificationsEnabled: Boolean = true,
+    val pushNotificationPreferences: Map<String, Boolean> = emptyMap(),
+    val emailNotificationPreferences: Map<String, Boolean> = emptyMap(),
     val updatedAtEpochMs: Long = System.currentTimeMillis()
 ) {
     fun toMap(): Map<String, Any?> = hashMapOf<String, Any?>(
@@ -230,6 +232,8 @@ data class CloudUserProfile(
         "avatarStoragePath" to avatarStoragePath,
         "pushNotificationsEnabled" to pushNotificationsEnabled,
         "emailNotificationsEnabled" to emailNotificationsEnabled,
+        "pushNotificationPreferences" to pushNotificationPreferences,
+        "emailNotificationPreferences" to emailNotificationPreferences,
         "updatedAtEpochMs" to updatedAtEpochMs
     )
 }

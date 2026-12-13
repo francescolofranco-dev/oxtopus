@@ -285,4 +285,48 @@ final class OxtopusLocalStoreTests: XCTestCase {
         XCTAssertTrue(detail.summary.isSettled)
         XCTAssertTrue(detail.suggestedTransfers.isEmpty)
     }
+
+    func testNotificationPreferencesAndLegacyDecoding() async throws {
+        let allEnabled = NotificationPreferences.allEnabled
+        XCTAssertEqual(allEnabled.enabledCount, NotificationEventType.allCases.count)
+        XCTAssertEqual(allEnabled.toWireDictionary()["expense_added"], true)
+
+        let updated = allEnabled.withEvent(.expenseUpdated, enabled: false)
+        XCTAssertFalse(updated.isEnabled(.expenseUpdated))
+        XCTAssertEqual(updated.enabledCount, NotificationEventType.allCases.count - 1)
+        XCTAssertEqual(updated.toWireDictionary()["expense_updated"], false)
+
+        let legacyJson = """
+        {
+          "userName": "Alex",
+          "userEmail": "alex@example.com",
+          "currencyCode": "EUR",
+          "themeMode": "SYSTEM",
+          "simplifyDebts": true,
+          "defaultSplitType": "EQUAL",
+          "pushNotificationsEnabled": true,
+          "emailNotificationsEnabled": false
+        }
+        """
+        let decoded = try JSONDecoder().decode(
+            UserPreferencesRecord.self,
+            from: Data(legacyJson.utf8)
+        )
+        XCTAssertEqual(decoded.userName, "Alex")
+        XCTAssertFalse(decoded.emailNotificationsEnabled)
+        XCTAssertEqual(decoded.pushNotificationPreferences, .allEnabled)
+        XCTAssertEqual(decoded.emailNotificationPreferences, .allEnabled)
+
+        let profileDict = CloudUserProfile(
+            uid: "uid-1",
+            displayName: "Alex",
+            email: "alex@example.com",
+            pushNotificationPreferences: updated.toWireDictionary(),
+            emailNotificationPreferences: ["expense_added": false]
+        ).toDictionary()
+        let pushMap = profileDict["pushNotificationPreferences"] as? [String: Bool]
+        let emailMap = profileDict["emailNotificationPreferences"] as? [String: Bool]
+        XCTAssertEqual(pushMap?["expense_updated"], false)
+        XCTAssertEqual(emailMap?["expense_added"], false)
+    }
 }

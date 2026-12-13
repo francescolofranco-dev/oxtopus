@@ -52,10 +52,12 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.lofrancolabs.oxtopus.data.PhotoStorageHelper
+import dev.lofrancolabs.oxtopus.data.ReviewPromptStore
 import dev.lofrancolabs.oxtopus.domain.ExpenseComposerHelper
 import dev.lofrancolabs.oxtopus.domain.InviteDecodeResult
 import dev.lofrancolabs.oxtopus.domain.InviteLinkCodec
 import dev.lofrancolabs.oxtopus.domain.ProfileHelper
+import dev.lofrancolabs.oxtopus.domain.ReviewPromptPolicy
 import dev.lofrancolabs.oxtopus.domain.SharedTripPayload
 import dev.lofrancolabs.oxtopus.model.ActivityItemUiModel
 import dev.lofrancolabs.oxtopus.model.MainTab
@@ -69,6 +71,7 @@ import dev.lofrancolabs.oxtopus.ui.dialogs.ExpenseDetailDialog
 import dev.lofrancolabs.oxtopus.ui.dialogs.JoinTripLinkDialog
 import dev.lofrancolabs.oxtopus.ui.dialogs.PhotoCropAndPreviewDialog
 import dev.lofrancolabs.oxtopus.ui.dialogs.PhotoCropShape
+import dev.lofrancolabs.oxtopus.ui.dialogs.RateAppDialog
 import dev.lofrancolabs.oxtopus.ui.dialogs.ShareGroupLinkDialog
 import dev.lofrancolabs.oxtopus.ui.icons.ShareMigoIcons
 import dev.lofrancolabs.oxtopus.ui.screens.AddEditExpenseScreen
@@ -146,6 +149,32 @@ fun ShareMigoApp(
         var displayedFeedbackToast by remember { mutableStateOf<FeedbackToastState?>(null) }
         var feedbackSequence by remember { mutableStateOf(0L) }
         var highlightedExpenseId by remember { mutableStateOf<Long?>(null) }
+
+        var reviewPromptState by remember { mutableStateOf(ReviewPromptStore.load(context)) }
+        var showRateAppDialog by remember { mutableStateOf(false) }
+        var pendingReviewPromptTrigger by remember { mutableStateOf(0) }
+
+        val recordReviewPositiveAction: (Boolean) -> Unit = { isSettlement ->
+            val evaluation = ReviewPromptPolicy.recordPositiveAction(
+                state = reviewPromptState,
+                isSettlement = isSettlement,
+                nowEpochMs = System.currentTimeMillis()
+            )
+            reviewPromptState = evaluation.updatedState
+            ReviewPromptStore.save(context, evaluation.updatedState)
+            if (evaluation.shouldPrompt) {
+                pendingReviewPromptTrigger += 1
+            }
+        }
+
+        LaunchedEffect(pendingReviewPromptTrigger) {
+            if (pendingReviewPromptTrigger > 0) {
+                delay(1_200L)
+                if (!reviewPromptState.hasReviewed) {
+                    showRateAppDialog = true
+                }
+            }
+        }
 
         val showFeedbackToast: (String, String?) -> Unit = { title, subtitle ->
             feedbackSequence += 1L
@@ -346,6 +375,7 @@ fun ShareMigoApp(
                                 rootView.performHapticFeedback(hapticType)
                                 viewModel.settleWholeTrip(selectedDetail.summary.id)
                                 showFeedbackToast("Trip settled", selectedDetail.summary.name)
+                                recordReviewPositiveAction(true)
                             },
                             onReopenTrip = {
                                 viewModel.reopenTrip(selectedDetail.summary.id)
@@ -393,6 +423,7 @@ fun ShareMigoApp(
                                 rootView.performHapticFeedback(hapticType)
                                 viewModel.settleMyPart(selectedDetail.summary.id)
                                 showFeedbackToast("Your part settled", selectedDetail.summary.name)
+                                recordReviewPositiveAction(true)
                             },
                             onSettleWholeTrip = {
                                 val hapticType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -403,6 +434,7 @@ fun ShareMigoApp(
                                 rootView.performHapticFeedback(hapticType)
                                 viewModel.settleWholeTrip(selectedDetail.summary.id)
                                 showFeedbackToast("Trip settled", selectedDetail.summary.name)
+                                recordReviewPositiveAction(true)
                             },
                             onReopenTrip = {
                                 viewModel.reopenTrip(selectedDetail.summary.id)
@@ -498,11 +530,22 @@ fun ShareMigoApp(
 
                             MainTab.SETTINGS -> SettingsScreen(
                                 uiState = uiState,
+                                hasReviewedApp = reviewPromptState.hasReviewed,
+                                onRateApp = {
+                                    val updated = ReviewPromptPolicy.markReviewed(
+                                        state = reviewPromptState,
+                                        nowEpochMs = System.currentTimeMillis()
+                                    )
+                                    reviewPromptState = updated
+                                    ReviewPromptStore.save(context, updated)
+                                    ReviewPromptStore.openPlayStoreReviews(context)
+                                },
                                 onUpdateTheme = viewModel::updateThemeMode,
                                 onUpdateDefaultSplit = viewModel::updateDefaultSplitType,
                                 onToggleSimplifyDebts = viewModel::updateSimplifyDebts,
                                 onTogglePushNotifications = viewModel::updatePushNotificationsEnabled,
-                                onToggleEmailNotifications = viewModel::updateEmailNotificationsEnabled
+                                onToggleEmailNotifications = viewModel::updateEmailNotificationsEnabled,
+                                onOpenProfile = { viewingProfileTarget = currentUser to selectedTripId }
                             )
                         }
                     }
@@ -608,6 +651,9 @@ fun ShareMigoApp(
                     showExpenseScreen = false
                     editingExpense = null
                     showFeedbackToast(feedback.title, feedback.subtitle)
+                    if (id == null) {
+                        recordReviewPositiveAction(false)
+                    }
                 }
             )
         }
@@ -665,7 +711,15 @@ fun ShareMigoApp(
                     }
                 } else {
                     null
-                }
+                },
+                pushNotificationsEnabled = uiState.preferences.pushNotificationsEnabled,
+                emailNotificationsEnabled = uiState.preferences.emailNotificationsEnabled,
+                pushNotificationPreferences = uiState.preferences.pushNotificationPreferences,
+                emailNotificationPreferences = uiState.preferences.emailNotificationPreferences,
+                onTogglePushNotifications = if (isSelf) viewModel::updatePushNotificationsEnabled else null,
+                onToggleEmailNotifications = if (isSelf) viewModel::updateEmailNotificationsEnabled else null,
+                onTogglePushNotificationEvent = if (isSelf) viewModel::updatePushNotificationPreference else null,
+                onToggleEmailNotificationEvent = if (isSelf) viewModel::updateEmailNotificationPreference else null
             )
         }
         }
@@ -777,6 +831,39 @@ fun ShareMigoApp(
                     viewModel.updateAvatarPhoto(savedPath)
                     PhotoStorageHelper.deletePhotoIfInternal(context, previousPath)
                     pendingSelfPhotoCropUri = null
+                }
+            )
+        }
+
+        if (showRateAppDialog) {
+            RateAppDialog(
+                onRateNow = {
+                    showRateAppDialog = false
+                    val updated = ReviewPromptPolicy.markReviewed(
+                        state = reviewPromptState,
+                        nowEpochMs = System.currentTimeMillis()
+                    )
+                    reviewPromptState = updated
+                    ReviewPromptStore.save(context, updated)
+                    ReviewPromptStore.openPlayStoreReviews(context)
+                },
+                onDismissLater = {
+                    showRateAppDialog = false
+                    val updated = ReviewPromptPolicy.markDismissed(
+                        state = reviewPromptState,
+                        nowEpochMs = System.currentTimeMillis()
+                    )
+                    reviewPromptState = updated
+                    ReviewPromptStore.save(context, updated)
+                },
+                onAlreadyRated = {
+                    showRateAppDialog = false
+                    val updated = ReviewPromptPolicy.markReviewed(
+                        state = reviewPromptState,
+                        nowEpochMs = System.currentTimeMillis()
+                    )
+                    reviewPromptState = updated
+                    ReviewPromptStore.save(context, updated)
                 }
             )
         }

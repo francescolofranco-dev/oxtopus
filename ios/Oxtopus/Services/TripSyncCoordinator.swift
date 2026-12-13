@@ -40,7 +40,9 @@ actor TripSyncCoordinator {
             simplifyDebts: prefsRecord.simplifyDebts,
             defaultSplitType: SplitType.fromName(prefsRecord.defaultSplitType),
             pushNotificationsEnabled: prefsRecord.pushNotificationsEnabled,
-            emailNotificationsEnabled: prefsRecord.emailNotificationsEnabled
+            emailNotificationsEnabled: prefsRecord.emailNotificationsEnabled,
+            pushNotificationPreferences: prefsRecord.pushNotificationPreferences,
+            emailNotificationPreferences: prefsRecord.emailNotificationPreferences
         )
         await syncUserProfileInternal(uid: uid, preferences: prefs, avatarStoragePath: prefsRecord.avatarStoragePath)
 
@@ -320,7 +322,9 @@ actor TripSyncCoordinator {
                 email: preferences.userEmail.trimmingCharacters(in: .whitespacesAndNewlines),
                 avatarStoragePath: avatarStoragePath,
                 pushNotificationsEnabled: preferences.pushNotificationsEnabled,
-                emailNotificationsEnabled: preferences.emailNotificationsEnabled
+                emailNotificationsEnabled: preferences.emailNotificationsEnabled,
+                pushNotificationPreferences: preferences.pushNotificationPreferences.toWireDictionary(),
+                emailNotificationPreferences: preferences.emailNotificationPreferences.toWireDictionary()
             )
         )
     }

@@ -28,6 +28,7 @@ import dev.lofrancolabs.oxtopus.model.GroupThemeColor
 import dev.lofrancolabs.oxtopus.model.IconKey
 import dev.lofrancolabs.oxtopus.model.Member
 import dev.lofrancolabs.oxtopus.model.MemberShareDetail
+import dev.lofrancolabs.oxtopus.model.NotificationEventType
 import dev.lofrancolabs.oxtopus.model.ShareMigoUiState
 import dev.lofrancolabs.oxtopus.model.SplitType
 import dev.lofrancolabs.oxtopus.model.ThemeMode
@@ -522,6 +523,24 @@ class ShareMigoViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun updateEmailNotificationsEnabled(enabled: Boolean) {
         updatePreferences(uiState.value.preferences.copy(emailNotificationsEnabled = enabled))
+    }
+
+    fun updatePushNotificationPreference(event: NotificationEventType, enabled: Boolean) {
+        val current = uiState.value.preferences
+        updatePreferences(
+            current.copy(
+                pushNotificationPreferences = current.pushNotificationPreferences.withEvent(event, enabled)
+            )
+        )
+    }
+
+    fun updateEmailNotificationPreference(event: NotificationEventType, enabled: Boolean) {
+        val current = uiState.value.preferences
+        updatePreferences(
+            current.copy(
+                emailNotificationPreferences = current.emailNotificationPreferences.withEvent(event, enabled)
+            )
+        )
     }
 
     fun findGroupIdByShareToken(shareToken: String): Long? {

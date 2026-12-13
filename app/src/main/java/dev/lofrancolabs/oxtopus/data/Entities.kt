@@ -134,7 +134,9 @@ data class UserPreferencesEntity(
     val avatarStoragePath: String? = null,
     val defaultSplitType: String = "EQUAL",
     val pushNotificationsEnabled: Boolean = true,
-    val emailNotificationsEnabled: Boolean = true
+    val emailNotificationsEnabled: Boolean = true,
+    val pushNotificationPreferences: String = "",
+    val emailNotificationPreferences: String = ""
 )
 
 data class GroupWithMembersRelation(

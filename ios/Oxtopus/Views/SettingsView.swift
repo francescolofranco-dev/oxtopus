@@ -8,11 +8,14 @@ struct SettingsView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
     let uiState: OxtopusUiState
+    let hasReviewedApp: Bool
+    let onRateApp: () -> Void
     let onUpdateTheme: (ThemeMode) -> Void
     let onUpdateDefaultSplit: (SplitType) -> Void
     let onToggleSimplifyDebts: (Bool) -> Void
     let onTogglePushNotifications: (Bool) -> Void
     let onToggleEmailNotifications: (Bool) -> Void
+    var onOpenProfile: (() -> Void)? = nil
 
     @State private var showThemeDialog = false
     @State private var showDefaultSplitDialog = false
@@ -63,15 +66,11 @@ struct SettingsView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
-                Divider().overlay(c.line)
-                preferenceRow(title: "Privacy policy", subtitle: "lofrancolabs.dev/privacy.html", trailing: "Open") {
-                    if let url = URL(string: "https://lofrancolabs.dev/privacy.html") {
-                        openURL(url)
-                    }
-                }
             }
 
             SectionHeader(title: "Notifications")
+
+            let totalNotificationEvents = NotificationEventType.allCases.count
 
             CardListContainer {
                 HStack(spacing: 12) {
@@ -79,7 +78,9 @@ struct SettingsView: View {
                         Text("Push notifications")
                             .font(.system(size: 14, weight: .bold))
                             .foregroundStyle(c.ink)
-                        Text("Real-time alerts when someone adds an expense, settles up, or joins")
+                        Text(prefs.pushNotificationsEnabled
+                            ? "\(prefs.pushNotificationPreferences.enabledCount) of \(totalNotificationEvents) alerts enabled"
+                            : "Real-time alerts when someone adds an expense, settles up, or joins")
                             .font(.system(size: 12))
                             .foregroundStyle(c.muted)
                     }
@@ -140,9 +141,12 @@ struct SettingsView: View {
                         Text("Email alerts")
                             .font(.system(size: 14, weight: .bold))
                             .foregroundStyle(c.ink)
-                        Text(prefs.userEmail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        let trimmedEmail = prefs.userEmail.trimmingCharacters(in: .whitespacesAndNewlines)
+                        Text(trimmedEmail.isEmpty
                             ? "Add an optional email in Profile to receive email alerts"
-                            : "Sending trip activity emails to \(prefs.userEmail)")
+                            : (prefs.emailNotificationsEnabled
+                                ? "\(prefs.emailNotificationPreferences.enabledCount) of \(totalNotificationEvents) alerts enabled · \(prefs.userEmail)"
+                                : "Email alerts paused for \(prefs.userEmail)"))
                             .font(.system(size: 12))
                             .foregroundStyle(c.muted)
                     }
@@ -156,6 +160,35 @@ struct SettingsView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
+
+                if let onOpenProfile {
+                    Divider().overlay(c.line)
+                    preferenceRow(
+                        title: "Customize notifications",
+                        subtitle: "Choose which push and email alerts you receive",
+                        trailing: "Profile",
+                        action: onOpenProfile
+                    )
+                }
+            }
+
+            SectionHeader(title: "About")
+
+            CardListContainer {
+                preferenceRow(
+                    title: "Rate Oxtopus",
+                    subtitle: hasReviewedApp
+                        ? "Thanks for supporting Oxtopus"
+                        : "Enjoying Oxtopus? Leave a review on the App Store",
+                    trailing: hasReviewedApp ? "Open" : "Rate",
+                    action: onRateApp
+                )
+                Divider().overlay(c.line)
+                preferenceRow(title: "Privacy policy", subtitle: "lofrancolabs.dev/privacy.html", trailing: "Open") {
+                    if let url = URL(string: "https://lofrancolabs.dev/privacy.html") {
+                        openURL(url)
+                    }
+                }
             }
 
             Text(uiState.isCloudSyncConnected

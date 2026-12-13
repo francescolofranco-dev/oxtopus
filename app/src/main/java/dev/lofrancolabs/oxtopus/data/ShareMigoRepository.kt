@@ -370,7 +370,9 @@ class ShareMigoRepository(
                 avatarStoragePath = if (existingPrefs?.avatarPhotoPath != preferences.avatarPhotoPath) null else existingPrefs?.avatarStoragePath,
                 defaultSplitType = preferences.defaultSplitType.name,
                 pushNotificationsEnabled = preferences.pushNotificationsEnabled,
-                emailNotificationsEnabled = preferences.emailNotificationsEnabled
+                emailNotificationsEnabled = preferences.emailNotificationsEnabled,
+                pushNotificationPreferences = preferences.pushNotificationPreferences.encodeToStorageString(),
+                emailNotificationPreferences = preferences.emailNotificationPreferences.encodeToStorageString()
             )
         )
     }
@@ -386,7 +388,13 @@ class ShareMigoRepository(
                 simplifyDebts = entity.simplifyDebts,
                 defaultSplitType = SplitType.fromName(entity.defaultSplitType),
                 pushNotificationsEnabled = entity.pushNotificationsEnabled,
-                emailNotificationsEnabled = entity.emailNotificationsEnabled
+                emailNotificationsEnabled = entity.emailNotificationsEnabled,
+                pushNotificationPreferences = dev.lofrancolabs.oxtopus.model.NotificationPreferences.decodeFromStorageString(
+                    entity.pushNotificationPreferences
+                ),
+                emailNotificationPreferences = dev.lofrancolabs.oxtopus.model.NotificationPreferences.decodeFromStorageString(
+                    entity.emailNotificationPreferences
+                )
             )
         }
     }

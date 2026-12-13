@@ -1,9 +1,18 @@
 import OxtopusCore
 import PhotosUI
 import SwiftUI
+import UIKit
+import UserNotifications
+
+private enum ProfileNotificationChannel: String, CaseIterable {
+    case push = "Push"
+    case email = "Email"
+}
 
 struct MemberProfileView: View {
     @Environment(\.oxtopusColors) private var c
+    @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
     let member: Member
     let isSelf: Bool
     let userEmail: String
@@ -15,6 +24,14 @@ struct MemberProfileView: View {
     var onRemoveSelfPhoto: (() -> Void)? = nil
     var onSaveSelfProfile: ((String, String) -> Void)? = nil
     var onRemoveFromTrip: (() -> Void)? = nil
+    var pushNotificationsEnabled: Bool = true
+    var emailNotificationsEnabled: Bool = true
+    var pushNotificationPreferences: NotificationPreferences = .allEnabled
+    var emailNotificationPreferences: NotificationPreferences = .allEnabled
+    var onTogglePushNotifications: ((Bool) -> Void)? = nil
+    var onToggleEmailNotifications: ((Bool) -> Void)? = nil
+    var onTogglePushNotificationEvent: ((NotificationEventType, Bool) -> Void)? = nil
+    var onToggleEmailNotificationEvent: ((NotificationEventType, Bool) -> Void)? = nil
 
     @State private var nameInput: String
     @State private var emailInput: String
@@ -30,6 +47,9 @@ struct MemberProfileView: View {
     @State private var showRemoveMemberConfirm = false
     @State private var removalBlockedReason: String?
     @State private var pendingCropImage: UIImage?
+    @State private var selectedNotificationChannel: ProfileNotificationChannel = .push
+    @State private var showNotificationsDeniedAlert = false
+    @State private var pendingEnableFromSystemSettings = false
 
     init(
         member: Member,
@@ -42,7 +62,15 @@ struct MemberProfileView: View {
         onSaveSelfPhoto: ((String) -> Void)? = nil,
         onRemoveSelfPhoto: (() -> Void)? = nil,
         onSaveSelfProfile: ((String, String) -> Void)? = nil,
-        onRemoveFromTrip: (() -> Void)? = nil
+        onRemoveFromTrip: (() -> Void)? = nil,
+        pushNotificationsEnabled: Bool = true,
+        emailNotificationsEnabled: Bool = true,
+        pushNotificationPreferences: NotificationPreferences = .allEnabled,
+        emailNotificationPreferences: NotificationPreferences = .allEnabled,
+        onTogglePushNotifications: ((Bool) -> Void)? = nil,
+        onToggleEmailNotifications: ((Bool) -> Void)? = nil,
+        onTogglePushNotificationEvent: ((NotificationEventType, Bool) -> Void)? = nil,
+        onToggleEmailNotificationEvent: ((NotificationEventType, Bool) -> Void)? = nil
     ) {
         self.member = member
         self.isSelf = isSelf
@@ -55,6 +83,14 @@ struct MemberProfileView: View {
         self.onRemoveSelfPhoto = onRemoveSelfPhoto
         self.onSaveSelfProfile = onSaveSelfProfile
         self.onRemoveFromTrip = onRemoveFromTrip
+        self.pushNotificationsEnabled = pushNotificationsEnabled
+        self.emailNotificationsEnabled = emailNotificationsEnabled
+        self.pushNotificationPreferences = pushNotificationPreferences
+        self.emailNotificationPreferences = emailNotificationPreferences
+        self.onTogglePushNotifications = onTogglePushNotifications
+        self.onToggleEmailNotifications = onToggleEmailNotifications
+        self.onTogglePushNotificationEvent = onTogglePushNotificationEvent
+        self.onToggleEmailNotificationEvent = onToggleEmailNotificationEvent
         _nameInput = State(initialValue: member.name)
         _emailInput = State(initialValue: userEmail)
     }
@@ -254,6 +290,13 @@ struct MemberProfileView: View {
                         }
                     }
 
+                    if isSelf, let onTogglePushNotifications, let onToggleEmailNotifications {
+                        notificationsSection(
+                            onTogglePushNotifications: onTogglePushNotifications,
+                            onToggleEmailNotifications: onToggleEmailNotifications
+                        )
+                    }
+
                     VStack(alignment: .leading, spacing: 8) {
                         Text(isSelf ? "Your trips (\(memberTrips.count))" : "Shared trips (\(memberTrips.count))")
                             .font(.system(size: 13, weight: .semibold))
@@ -401,6 +444,222 @@ struct MemberProfileView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(removalBlockedReason ?? "")
+        }
+        .alert("Notifications Disabled", isPresented: $showNotificationsDeniedAlert) {
+            Button("Open Settings") {
+                if let url = URL(string: UIApplication.openNotificationSettingsURLString)
+                    ?? URL(string: UIApplication.openSettingsURLString) {
+                    openURL(url)
+                }
+            }
+            Button("Cancel", role: .cancel) {
+                pendingEnableFromSystemSettings = false
+            }
+        } message: {
+            Text("Push notifications are turned off for Oxtopus in iOS Settings. Enable them there to receive real-time trip alerts.")
+        }
+        .task {
+            if isSelf {
+                await syncNotificationPermissionStatus()
+            }
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            if isSelf && newPhase == .active {
+                Task {
+                    await syncNotificationPermissionStatus()
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func notificationsSection(
+        onTogglePushNotifications: @escaping (Bool) -> Void,
+        onToggleEmailNotifications: @escaping (Bool) -> Void
+    ) -> some View {
+        let totalEvents = NotificationEventType.allCases.count
+        let pushStatus = pushNotificationsEnabled
+            ? "Push · \(pushNotificationPreferences.enabledCount)/\(totalEvents)"
+            : "Push · Off"
+        let emailStatus = emailNotificationsEnabled
+            ? "Email · \(emailNotificationPreferences.enabledCount)/\(totalEvents)"
+            : "Email · Off"
+        let isPushTab = selectedNotificationChannel == .push
+        let channelMasterEnabled = isPushTab ? pushNotificationsEnabled : emailNotificationsEnabled
+        let activePrefs = isPushTab ? pushNotificationPreferences : emailNotificationPreferences
+        let trimmedEmail = emailInput.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Notifications")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(c.muted)
+
+            CardListContainer(cornerRadius: 20) {
+                HStack(spacing: 8) {
+                    channelChip(
+                        label: pushStatus,
+                        selected: isPushTab
+                    ) {
+                        selectedNotificationChannel = .push
+                    }
+                    channelChip(
+                        label: emailStatus,
+                        selected: !isPushTab
+                    ) {
+                        selectedNotificationChannel = .email
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 12)
+
+                Divider().overlay(c.line)
+
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(isPushTab ? "Push notifications" : "Email alerts")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(c.ink)
+                        Text(isPushTab
+                            ? "Real-time alerts on this device"
+                            : (trimmedEmail.isEmpty
+                                ? "Add an email above to receive email alerts"
+                                : "Sending alerts to \(trimmedEmail)"))
+                            .font(.system(size: 12))
+                            .foregroundStyle(c.muted)
+                    }
+                    Spacer()
+                    Toggle("", isOn: Binding(
+                        get: { channelMasterEnabled },
+                        set: { enabled in
+                            if isPushTab {
+                                handlePushMasterToggle(enabled, onTogglePushNotifications: onTogglePushNotifications)
+                            } else {
+                                onToggleEmailNotifications(enabled)
+                            }
+                        }
+                    ))
+                    .labelsHidden()
+                    .tint(c.primary)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+
+                ForEach(NotificationEventType.allCases) { event in
+                    Divider().overlay(c.line)
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(event.label)
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(c.ink)
+                            Text(event.description)
+                                .font(.system(size: 12))
+                                .foregroundStyle(c.muted)
+                        }
+                        .opacity(channelMasterEnabled ? 1.0 : 0.5)
+                        Spacer()
+                        Toggle("", isOn: Binding(
+                            get: { activePrefs.isEnabled(event) },
+                            set: { enabled in
+                                if isPushTab {
+                                    onTogglePushNotificationEvent?(event, enabled)
+                                } else {
+                                    onToggleEmailNotificationEvent?(event, enabled)
+                                }
+                            }
+                        ))
+                        .labelsHidden()
+                        .tint(c.primary)
+                        .disabled(!channelMasterEnabled)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                }
+            }
+        }
+    }
+
+    private func channelChip(label: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label)
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(selected ? c.primary : c.muted)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(selected ? c.mint : c.bg)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(selected ? c.primary : c.line, lineWidth: 1)
+                )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func handlePushMasterToggle(_ enabled: Bool, onTogglePushNotifications: @escaping (Bool) -> Void) {
+        if enabled {
+            Task {
+                let center = UNUserNotificationCenter.current()
+                let settings = await center.notificationSettings()
+                switch settings.authorizationStatus {
+                case .notDetermined:
+                    let granted = (try? await center.requestAuthorization(options: [.alert, .badge, .sound])) ?? false
+                    await MainActor.run {
+                        if granted {
+                            UIApplication.shared.registerForRemoteNotifications()
+                        }
+                        onTogglePushNotifications(granted)
+                    }
+                case .authorized, .provisional, .ephemeral:
+                    await MainActor.run {
+                        UIApplication.shared.registerForRemoteNotifications()
+                        onTogglePushNotifications(true)
+                    }
+                case .denied:
+                    await MainActor.run {
+                        onTogglePushNotifications(false)
+                        pendingEnableFromSystemSettings = true
+                        showNotificationsDeniedAlert = true
+                    }
+                @unknown default:
+                    let granted = (try? await center.requestAuthorization(options: [.alert, .badge, .sound])) ?? false
+                    await MainActor.run {
+                        if granted {
+                            UIApplication.shared.registerForRemoteNotifications()
+                        }
+                        onTogglePushNotifications(granted)
+                    }
+                }
+            }
+        } else {
+            pendingEnableFromSystemSettings = false
+            onTogglePushNotifications(false)
+        }
+    }
+
+    @MainActor
+    private func syncNotificationPermissionStatus() async {
+        guard let onTogglePushNotifications else { return }
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        switch settings.authorizationStatus {
+        case .denied:
+            pendingEnableFromSystemSettings = false
+            if pushNotificationsEnabled {
+                onTogglePushNotifications(false)
+            }
+        case .authorized, .provisional, .ephemeral:
+            if pendingEnableFromSystemSettings {
+                pendingEnableFromSystemSettings = false
+                UIApplication.shared.registerForRemoteNotifications()
+                onTogglePushNotifications(true)
+            } else if pushNotificationsEnabled {
+                UIApplication.shared.registerForRemoteNotifications()
+            }
+        case .notDetermined:
+            break
+        @unknown default:
+            break
         }
     }
 

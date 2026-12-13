@@ -5,6 +5,7 @@ import UserNotifications
 
 struct OxtopusRootView: View {
     @Environment(\.colorScheme) private var systemColorScheme
+    @Environment(\.openURL) private var openURL
     let viewModel: OxtopusViewModel
     @Binding var incomingInviteURI: String?
     @Binding var incomingTripShareToken: String?
@@ -31,6 +32,11 @@ struct OxtopusRootView: View {
     @State private var feedbackToastTask: Task<Void, Never>?
     @State private var highlightedExpenseId: Int64?
     @State private var highlightExpenseTask: Task<Void, Never>?
+
+    @State private var reviewPromptState: ReviewPromptState = ReviewPromptStore.load()
+    @State private var showRateAppSheet = false
+    @State private var reviewPromptTask: Task<Void, Never>?
+    @State private var didResolveRatePrompt = false
 
     private struct FeedbackToastState: Identifiable, Equatable {
         let id = UUID()
@@ -121,11 +127,22 @@ struct OxtopusRootView: View {
                             }
                             SettingsView(
                                 uiState: uiState,
+                                hasReviewedApp: reviewPromptState.hasReviewed,
+                                onRateApp: {
+                                    let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
+                                    let updated = ReviewPromptPolicy.markReviewed(state: reviewPromptState, nowEpochMs: nowMs)
+                                    reviewPromptState = updated
+                                    ReviewPromptStore.save(updated)
+                                    openURL(ReviewPromptStore.appStoreReviewURL)
+                                },
                                 onUpdateTheme: viewModel.updateThemeMode,
                                 onUpdateDefaultSplit: viewModel.updateDefaultSplitType,
                                 onToggleSimplifyDebts: viewModel.updateSimplifyDebts,
                                 onTogglePushNotifications: viewModel.updatePushNotificationsEnabled,
-                                onToggleEmailNotifications: viewModel.updateEmailNotificationsEnabled
+                                onToggleEmailNotifications: viewModel.updateEmailNotificationsEnabled,
+                                onOpenProfile: {
+                                    viewingProfileTarget = ProfileTarget(member: currentUser, contextTripId: selectedTripId)
+                                }
                             )
                         }
                         .padding(.horizontal, 22)
@@ -179,6 +196,9 @@ struct OxtopusRootView: View {
                                 showExpenseScreen = false
                                 editingExpense = nil
                                 showFeedbackToast(title: feedback.title, subtitle: feedback.subtitle)
+                                if id == nil {
+                                    recordReviewPositiveAction(isSettlement: false)
+                                }
                             }
                         )
                         .preferredColorScheme(preferredColorScheme)
@@ -224,7 +244,15 @@ struct OxtopusRootView: View {
                                 viewModel.removeMemberFromTrip(groupId: groupId, memberId: liveMember.id)
                             }
                             viewingProfileTarget = nil
-                        } : nil
+                        } : nil,
+                        pushNotificationsEnabled: uiState.preferences.pushNotificationsEnabled,
+                        emailNotificationsEnabled: uiState.preferences.emailNotificationsEnabled,
+                        pushNotificationPreferences: uiState.preferences.pushNotificationPreferences,
+                        emailNotificationPreferences: uiState.preferences.emailNotificationPreferences,
+                        onTogglePushNotifications: isSelf ? viewModel.updatePushNotificationsEnabled : nil,
+                        onToggleEmailNotifications: isSelf ? viewModel.updateEmailNotificationsEnabled : nil,
+                        onTogglePushNotificationEvent: isSelf ? viewModel.updatePushNotificationPreference : nil,
+                        onToggleEmailNotificationEvent: isSelf ? viewModel.updateEmailNotificationPreference : nil
                     )
                     .preferredColorScheme(preferredColorScheme)
                     .tint(colors.primary)
@@ -320,6 +348,92 @@ struct OxtopusRootView: View {
                     }
                 }
             )
+            .sheet(isPresented: $showRateAppSheet, onDismiss: {
+            if !didResolveRatePrompt {
+                let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
+                let updated = ReviewPromptPolicy.markDismissed(state: reviewPromptState, nowEpochMs: nowMs)
+                reviewPromptState = updated
+                ReviewPromptStore.save(updated)
+            }
+            didResolveRatePrompt = false
+        }) {
+            RateAppPromptSheet(
+                onRateNow: {
+                    didResolveRatePrompt = true
+                    showRateAppSheet = false
+                    let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
+                    let updated = ReviewPromptPolicy.markReviewed(state: reviewPromptState, nowEpochMs: nowMs)
+                    reviewPromptState = updated
+                    ReviewPromptStore.save(updated)
+                    openURL(ReviewPromptStore.appStoreReviewURL)
+                },
+                onDismissLater: {
+                    didResolveRatePrompt = true
+                    showRateAppSheet = false
+                    let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
+                    let updated = ReviewPromptPolicy.markDismissed(state: reviewPromptState, nowEpochMs: nowMs)
+                    reviewPromptState = updated
+                    ReviewPromptStore.save(updated)
+                },
+                onAlreadyRated: {
+                    didResolveRatePrompt = true
+                    showRateAppSheet = false
+                    let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
+                    let updated = ReviewPromptPolicy.markReviewed(state: reviewPromptState, nowEpochMs: nowMs)
+                    reviewPromptState = updated
+                    ReviewPromptStore.save(updated)
+                }
+            )
+            .presentationDetents([.height(340)])
+            .presentationDragIndicator(.visible)
+            .presentationBackground(colors.card)
+            .environment(\.oxtopusColors, colors)
+            .preferredColorScheme(preferredColorScheme)
+            .tint(colors.primary)
+        }
+        .environment(\.oxtopusColors, colors)
+            .preferredColorScheme(preferredColorScheme)
+            .tint(colors.primary)
+        }
+        .sheet(isPresented: $showRateAppSheet, onDismiss: {
+            if !didResolveRatePrompt {
+                let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
+                let updated = ReviewPromptPolicy.markDismissed(state: reviewPromptState, nowEpochMs: nowMs)
+                reviewPromptState = updated
+                ReviewPromptStore.save(updated)
+            }
+            didResolveRatePrompt = false
+        }) {
+            RateAppPromptSheet(
+                onRateNow: {
+                    didResolveRatePrompt = true
+                    showRateAppSheet = false
+                    let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
+                    let updated = ReviewPromptPolicy.markReviewed(state: reviewPromptState, nowEpochMs: nowMs)
+                    reviewPromptState = updated
+                    ReviewPromptStore.save(updated)
+                    openURL(ReviewPromptStore.appStoreReviewURL)
+                },
+                onDismissLater: {
+                    didResolveRatePrompt = true
+                    showRateAppSheet = false
+                    let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
+                    let updated = ReviewPromptPolicy.markDismissed(state: reviewPromptState, nowEpochMs: nowMs)
+                    reviewPromptState = updated
+                    ReviewPromptStore.save(updated)
+                },
+                onAlreadyRated: {
+                    didResolveRatePrompt = true
+                    showRateAppSheet = false
+                    let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
+                    let updated = ReviewPromptPolicy.markReviewed(state: reviewPromptState, nowEpochMs: nowMs)
+                    reviewPromptState = updated
+                    ReviewPromptStore.save(updated)
+                }
+            )
+            .presentationDetents([.height(340)])
+            .presentationDragIndicator(.visible)
+            .presentationBackground(colors.card)
             .environment(\.oxtopusColors, colors)
             .preferredColorScheme(preferredColorScheme)
             .tint(colors.primary)
@@ -490,6 +604,7 @@ struct OxtopusRootView: View {
                     generator.notificationOccurred(.success)
                     viewModel.settleWholeTrip(groupId: selectedDetail.summary.id)
                     showFeedbackToast(title: "Trip settled", subtitle: selectedDetail.summary.name)
+                    recordReviewPositiveAction(isSettlement: true)
                 },
                 onReopenTrip: {
                     viewModel.reopenTrip(groupId: selectedDetail.summary.id)
@@ -537,12 +652,14 @@ struct OxtopusRootView: View {
                     generator.notificationOccurred(.success)
                     viewModel.settleMyPart(groupId: selectedDetail.summary.id)
                     showFeedbackToast(title: "Your part settled", subtitle: selectedDetail.summary.name)
+                    recordReviewPositiveAction(isSettlement: true)
                 },
                 onSettleWholeTrip: {
                     let generator = UINotificationFeedbackGenerator()
                     generator.notificationOccurred(.success)
                     viewModel.settleWholeTrip(groupId: selectedDetail.summary.id)
                     showFeedbackToast(title: "Trip settled", subtitle: selectedDetail.summary.name)
+                    recordReviewPositiveAction(isSettlement: true)
                 },
                 onReopenTrip: {
                     viewModel.reopenTrip(groupId: selectedDetail.summary.id)
@@ -667,6 +784,31 @@ struct OxtopusRootView: View {
             if highlightedExpenseId == expenseId {
                 highlightedExpenseId = nil
             }
+        }
+    }
+
+    private func recordReviewPositiveAction(isSettlement: Bool) {
+        #if DEBUG
+        if ScreenshotDemoConfig.fromProcessArguments() != nil {
+            return
+        }
+        #endif
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
+        let evaluation = ReviewPromptPolicy.recordPositiveAction(
+            state: reviewPromptState,
+            isSettlement: isSettlement,
+            nowEpochMs: nowMs
+        )
+        reviewPromptState = evaluation.updatedState
+        ReviewPromptStore.save(evaluation.updatedState)
+        guard evaluation.shouldPrompt else { return }
+
+        reviewPromptTask?.cancel()
+        reviewPromptTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(1200))
+            guard !Task.isCancelled, !reviewPromptState.hasReviewed else { return }
+            didResolveRatePrompt = false
+            showRateAppSheet = true
         }
     }
 

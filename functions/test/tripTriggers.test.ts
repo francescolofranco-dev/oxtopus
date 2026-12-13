@@ -375,4 +375,42 @@ describe("tripTriggers end-to-end notification pipeline", () => {
 
     expect(messaging.sendEachForMulticast).not.toHaveBeenCalled();
   });
+
+  it("respects per-event push preferences across expense_added and expense_updated", async () => {
+    const store = createBaseStore();
+    store.users.set("u2", {
+      uid: "u2",
+      displayName: "Elena",
+      pushNotificationsEnabled: true,
+      fcmTokens: ["token-u2-a"],
+      pushNotificationPreferences: {
+        expense_added: true,
+        expense_updated: false,
+      },
+    });
+    const db = createInMemoryFirestore(store);
+    const messaging = createMessagingMock();
+    const deleteFile = vi.fn().mockResolvedValue(undefined);
+
+    await handleExpenseWritten(db, "trip-rome", "exp-1", null, baseExpense, disabledEmailConfig, {
+      messagingClient: messaging,
+      deleteFile,
+    });
+    expect(messaging.sendEachForMulticast).toHaveBeenCalledTimes(1);
+
+    const updatedExpense: ExpenseDoc = {
+      ...baseExpense,
+      totalAmountCents: 3000,
+    };
+    await handleExpenseWritten(
+      db,
+      "trip-rome",
+      "exp-1",
+      baseExpense,
+      updatedExpense,
+      disabledEmailConfig,
+      { messagingClient: messaging, deleteFile }
+    );
+    expect(messaging.sendEachForMulticast).toHaveBeenCalledTimes(1);
+  });
 });

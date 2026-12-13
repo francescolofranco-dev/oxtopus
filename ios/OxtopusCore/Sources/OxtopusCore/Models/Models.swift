@@ -207,6 +207,122 @@ public struct Member: Identifiable, Equatable, Hashable, Codable, Sendable {
     }
 }
 
+public enum NotificationEventType: String, CaseIterable, Codable, Sendable, Hashable, Identifiable {
+    case expenseAdded = "expense_added"
+    case expenseUpdated = "expense_updated"
+    case expenseDeleted = "expense_deleted"
+    case settlementRecorded = "settlement_recorded"
+    case tripSettled = "trip_settled"
+    case tripReopened = "trip_reopened"
+    case memberJoined = "member_joined"
+
+    public var id: String { rawValue }
+    public var key: String { rawValue }
+
+    public var label: String {
+        switch self {
+        case .expenseAdded: return "New expense"
+        case .expenseUpdated: return "Expense updated"
+        case .expenseDeleted: return "Expense removed"
+        case .settlementRecorded: return "Settlement recorded"
+        case .tripSettled: return "Trip settled"
+        case .tripReopened: return "Trip reopened"
+        case .memberJoined: return "Member joined"
+        }
+    }
+
+    public var description: String {
+        switch self {
+        case .expenseAdded: return "When someone adds an expense"
+        case .expenseUpdated: return "When an expense is edited"
+        case .expenseDeleted: return "When an expense is deleted"
+        case .settlementRecorded: return "When a payment is recorded"
+        case .tripSettled: return "When a trip is marked settled"
+        case .tripReopened: return "When a settled trip is reopened"
+        case .memberJoined: return "When someone joins a trip"
+        }
+    }
+}
+
+public struct NotificationPreferences: Equatable, Codable, Sendable {
+    public static let allEnabled = NotificationPreferences()
+
+    public var expenseAdded: Bool
+    public var expenseUpdated: Bool
+    public var expenseDeleted: Bool
+    public var settlementRecorded: Bool
+    public var tripSettled: Bool
+    public var tripReopened: Bool
+    public var memberJoined: Bool
+
+    public init(
+        expenseAdded: Bool = true,
+        expenseUpdated: Bool = true,
+        expenseDeleted: Bool = true,
+        settlementRecorded: Bool = true,
+        tripSettled: Bool = true,
+        tripReopened: Bool = true,
+        memberJoined: Bool = true
+    ) {
+        self.expenseAdded = expenseAdded
+        self.expenseUpdated = expenseUpdated
+        self.expenseDeleted = expenseDeleted
+        self.settlementRecorded = settlementRecorded
+        self.tripSettled = tripSettled
+        self.tripReopened = tripReopened
+        self.memberJoined = memberJoined
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        expenseAdded = try container.decodeIfPresent(Bool.self, forKey: .expenseAdded) ?? true
+        expenseUpdated = try container.decodeIfPresent(Bool.self, forKey: .expenseUpdated) ?? true
+        expenseDeleted = try container.decodeIfPresent(Bool.self, forKey: .expenseDeleted) ?? true
+        settlementRecorded = try container.decodeIfPresent(Bool.self, forKey: .settlementRecorded) ?? true
+        tripSettled = try container.decodeIfPresent(Bool.self, forKey: .tripSettled) ?? true
+        tripReopened = try container.decodeIfPresent(Bool.self, forKey: .tripReopened) ?? true
+        memberJoined = try container.decodeIfPresent(Bool.self, forKey: .memberJoined) ?? true
+    }
+
+    public func isEnabled(_ event: NotificationEventType) -> Bool {
+        switch event {
+        case .expenseAdded: return expenseAdded
+        case .expenseUpdated: return expenseUpdated
+        case .expenseDeleted: return expenseDeleted
+        case .settlementRecorded: return settlementRecorded
+        case .tripSettled: return tripSettled
+        case .tripReopened: return tripReopened
+        case .memberJoined: return memberJoined
+        }
+    }
+
+    public func withEvent(_ event: NotificationEventType, enabled: Bool) -> NotificationPreferences {
+        var copy = self
+        switch event {
+        case .expenseAdded: copy.expenseAdded = enabled
+        case .expenseUpdated: copy.expenseUpdated = enabled
+        case .expenseDeleted: copy.expenseDeleted = enabled
+        case .settlementRecorded: copy.settlementRecorded = enabled
+        case .tripSettled: copy.tripSettled = enabled
+        case .tripReopened: copy.tripReopened = enabled
+        case .memberJoined: copy.memberJoined = enabled
+        }
+        return copy
+    }
+
+    public var enabledCount: Int {
+        NotificationEventType.allCases.filter { isEnabled($0) }.count
+    }
+
+    public func toWireDictionary() -> [String: Bool] {
+        var dict: [String: Bool] = [:]
+        for event in NotificationEventType.allCases {
+            dict[event.key] = isEnabled(event)
+        }
+        return dict
+    }
+}
+
 public struct UserPreferences: Equatable, Codable, Sendable {
     public var userName: String
     public var userEmail: String
@@ -216,6 +332,8 @@ public struct UserPreferences: Equatable, Codable, Sendable {
     public var defaultSplitType: SplitType
     public var pushNotificationsEnabled: Bool
     public var emailNotificationsEnabled: Bool
+    public var pushNotificationPreferences: NotificationPreferences
+    public var emailNotificationPreferences: NotificationPreferences
 
     public init(
         userName: String = "You",
@@ -225,7 +343,9 @@ public struct UserPreferences: Equatable, Codable, Sendable {
         simplifyDebts: Bool = true,
         defaultSplitType: SplitType = .equal,
         pushNotificationsEnabled: Bool = true,
-        emailNotificationsEnabled: Bool = true
+        emailNotificationsEnabled: Bool = true,
+        pushNotificationPreferences: NotificationPreferences = .allEnabled,
+        emailNotificationPreferences: NotificationPreferences = .allEnabled
     ) {
         self.userName = userName
         self.userEmail = userEmail
@@ -235,6 +355,22 @@ public struct UserPreferences: Equatable, Codable, Sendable {
         self.defaultSplitType = defaultSplitType
         self.pushNotificationsEnabled = pushNotificationsEnabled
         self.emailNotificationsEnabled = emailNotificationsEnabled
+        self.pushNotificationPreferences = pushNotificationPreferences
+        self.emailNotificationPreferences = emailNotificationPreferences
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        userName = try container.decodeIfPresent(String.self, forKey: .userName) ?? "You"
+        userEmail = try container.decodeIfPresent(String.self, forKey: .userEmail) ?? ""
+        avatarPhotoPath = try container.decodeIfPresent(String.self, forKey: .avatarPhotoPath)
+        themeMode = try container.decodeIfPresent(ThemeMode.self, forKey: .themeMode) ?? .system
+        simplifyDebts = try container.decodeIfPresent(Bool.self, forKey: .simplifyDebts) ?? true
+        defaultSplitType = try container.decodeIfPresent(SplitType.self, forKey: .defaultSplitType) ?? .equal
+        pushNotificationsEnabled = try container.decodeIfPresent(Bool.self, forKey: .pushNotificationsEnabled) ?? true
+        emailNotificationsEnabled = try container.decodeIfPresent(Bool.self, forKey: .emailNotificationsEnabled) ?? true
+        pushNotificationPreferences = try container.decodeIfPresent(NotificationPreferences.self, forKey: .pushNotificationPreferences) ?? .allEnabled
+        emailNotificationPreferences = try container.decodeIfPresent(NotificationPreferences.self, forKey: .emailNotificationPreferences) ?? .allEnabled
     }
 }
 

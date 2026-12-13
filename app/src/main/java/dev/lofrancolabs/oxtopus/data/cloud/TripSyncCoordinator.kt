@@ -339,6 +339,8 @@ class TripSyncCoordinator(
                 avatarStoragePath = avatarStoragePath,
                 pushNotificationsEnabled = preferences.pushNotificationsEnabled,
                 emailNotificationsEnabled = preferences.emailNotificationsEnabled,
+                pushNotificationPreferences = preferences.pushNotificationPreferences.toWireMap(),
+                emailNotificationPreferences = preferences.emailNotificationPreferences.toWireMap(),
                 updatedAtEpochMs = System.currentTimeMillis()
             )
         )

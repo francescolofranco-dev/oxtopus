@@ -730,7 +730,9 @@ public actor OxtopusLocalStore {
             avatarStoragePath: photoChanged ? nil : snapshot.preferences.avatarStoragePath,
             defaultSplitType: preferences.defaultSplitType.rawValue,
             pushNotificationsEnabled: preferences.pushNotificationsEnabled,
-            emailNotificationsEnabled: preferences.emailNotificationsEnabled
+            emailNotificationsEnabled: preferences.emailNotificationsEnabled,
+            pushNotificationPreferences: preferences.pushNotificationPreferences,
+            emailNotificationPreferences: preferences.emailNotificationPreferences
         )
         persist()
     }
@@ -1061,7 +1063,9 @@ public actor OxtopusLocalStore {
             simplifyDebts: record.simplifyDebts,
             defaultSplitType: SplitType.fromName(record.defaultSplitType),
             pushNotificationsEnabled: record.pushNotificationsEnabled,
-            emailNotificationsEnabled: record.emailNotificationsEnabled
+            emailNotificationsEnabled: record.emailNotificationsEnabled,
+            pushNotificationPreferences: record.pushNotificationPreferences,
+            emailNotificationPreferences: record.emailNotificationPreferences
         )
     }
 }

@@ -121,6 +121,115 @@ data class Member(
         get() = name.trim().split(Regex("\\s+")).firstOrNull().orEmpty().ifEmpty { name }
 }
 
+enum class NotificationEventType(
+    val key: String,
+    val label: String,
+    val description: String
+) {
+    EXPENSE_ADDED(
+        key = "expense_added",
+        label = "New expense",
+        description = "When someone adds an expense"
+    ),
+    EXPENSE_UPDATED(
+        key = "expense_updated",
+        label = "Expense updated",
+        description = "When an expense is edited"
+    ),
+    EXPENSE_DELETED(
+        key = "expense_deleted",
+        label = "Expense removed",
+        description = "When an expense is deleted"
+    ),
+    SETTLEMENT_RECORDED(
+        key = "settlement_recorded",
+        label = "Settlement recorded",
+        description = "When a payment is recorded"
+    ),
+    TRIP_SETTLED(
+        key = "trip_settled",
+        label = "Trip settled",
+        description = "When a trip is marked settled"
+    ),
+    TRIP_REOPENED(
+        key = "trip_reopened",
+        label = "Trip reopened",
+        description = "When a settled trip is reopened"
+    ),
+    MEMBER_JOINED(
+        key = "member_joined",
+        label = "Member joined",
+        description = "When someone joins a trip"
+    );
+
+    companion object {
+        fun fromKey(key: String): NotificationEventType? =
+            entries.firstOrNull { it.key.equals(key.trim(), ignoreCase = true) }
+    }
+}
+
+data class NotificationPreferences(
+    val expenseAdded: Boolean = true,
+    val expenseUpdated: Boolean = true,
+    val expenseDeleted: Boolean = true,
+    val settlementRecorded: Boolean = true,
+    val tripSettled: Boolean = true,
+    val tripReopened: Boolean = true,
+    val memberJoined: Boolean = true
+) {
+    fun isEnabled(event: NotificationEventType): Boolean = when (event) {
+        NotificationEventType.EXPENSE_ADDED -> expenseAdded
+        NotificationEventType.EXPENSE_UPDATED -> expenseUpdated
+        NotificationEventType.EXPENSE_DELETED -> expenseDeleted
+        NotificationEventType.SETTLEMENT_RECORDED -> settlementRecorded
+        NotificationEventType.TRIP_SETTLED -> tripSettled
+        NotificationEventType.TRIP_REOPENED -> tripReopened
+        NotificationEventType.MEMBER_JOINED -> memberJoined
+    }
+
+    fun withEvent(event: NotificationEventType, enabled: Boolean): NotificationPreferences = when (event) {
+        NotificationEventType.EXPENSE_ADDED -> copy(expenseAdded = enabled)
+        NotificationEventType.EXPENSE_UPDATED -> copy(expenseUpdated = enabled)
+        NotificationEventType.EXPENSE_DELETED -> copy(expenseDeleted = enabled)
+        NotificationEventType.SETTLEMENT_RECORDED -> copy(settlementRecorded = enabled)
+        NotificationEventType.TRIP_SETTLED -> copy(tripSettled = enabled)
+        NotificationEventType.TRIP_REOPENED -> copy(tripReopened = enabled)
+        NotificationEventType.MEMBER_JOINED -> copy(memberJoined = enabled)
+    }
+
+    val enabledCount: Int
+        get() = NotificationEventType.entries.count { isEnabled(it) }
+
+    fun toWireMap(): Map<String, Boolean> =
+        NotificationEventType.entries.associate { it.key to isEnabled(it) }
+
+    fun encodeToStorageString(): String =
+        NotificationEventType.entries.joinToString(",") { event ->
+            "${event.key}=${if (isEnabled(event)) 1 else 0}"
+        }
+
+    companion object {
+        val ALL_ENABLED = NotificationPreferences()
+
+        fun decodeFromStorageString(raw: String?): NotificationPreferences {
+            if (raw.isNullOrBlank()) return ALL_ENABLED
+            var prefs = ALL_ENABLED
+            raw.split(",").forEach { token ->
+                val parts = token.split("=", limit = 2)
+                if (parts.size == 2) {
+                    val event = NotificationEventType.fromKey(parts[0])
+                    if (event != null) {
+                        val enabled = parts[1].trim() != "0" &&
+                            !parts[1].trim().equals("false", ignoreCase = true)
+                        prefs = prefs.withEvent(event, enabled)
+                    }
+                }
+            }
+            return prefs
+        }
+    }
+}
+
 data class UserPreferences(
     val userName: String = "You",
     val userEmail: String = "",
@@ -129,7 +238,9 @@ data class UserPreferences(
     val simplifyDebts: Boolean = true,
     val defaultSplitType: SplitType = SplitType.EQUAL,
     val pushNotificationsEnabled: Boolean = true,
-    val emailNotificationsEnabled: Boolean = true
+    val emailNotificationsEnabled: Boolean = true,
+    val pushNotificationPreferences: NotificationPreferences = NotificationPreferences.ALL_ENABLED,
+    val emailNotificationPreferences: NotificationPreferences = NotificationPreferences.ALL_ENABLED
 )
 
 data class SuggestedTransfer(
