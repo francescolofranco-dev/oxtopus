@@ -21,6 +21,8 @@ class ShareMigoIconsTest {
             ShareMigoIcons.Trash,
             ShareMigoIcons.Edit,
             ShareMigoIcons.ArrowLeft,
+            ShareMigoIcons.ArrowRight,
+            ShareMigoIcons.BookOpen,
             ShareMigoIcons.ChevronDown,
             ShareMigoIcons.ChevronUp,
             ShareMigoIcons.Search,

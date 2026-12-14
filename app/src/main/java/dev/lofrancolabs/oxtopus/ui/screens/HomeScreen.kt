@@ -72,6 +72,7 @@ fun HomeScreen(
     onShareTrip: (Long) -> Unit,
     onNewTrip: () -> Unit,
     onJoinByLink: () -> Unit,
+    onOpenOnboardingWizard: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val c = ShareMigoTheme.colors
@@ -170,6 +171,41 @@ fun HomeScreen(
                     onClick = onJoinByLink,
                     modifier = Modifier.weight(1f)
                 )
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .clickable(onClick = onOpenOnboardingWizard),
+                    shape = RoundedCornerShape(50),
+                    color = c.card,
+                    border = BorderStroke(1.dp, c.line)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        Icon(
+                            imageVector = ShareMigoIcons.BookOpen,
+                            contentDescription = null,
+                            tint = c.primary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = "How Oxtopus works",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = c.primary
+                        )
+                    }
+                }
             }
         } else {
             when (selectedFilter) {

@@ -15,6 +15,7 @@ struct HomeView: View {
     let onShareTrip: (Int64) -> Void
     let onNewTrip: () -> Void
     let onJoinByLink: () -> Void
+    let onOpenOnboardingWizard: () -> Void
 
     @State private var selectedFilter: HomeTripFilter = .open
     @State private var hasInitializedFilter = false
@@ -77,6 +78,26 @@ struct HomeView: View {
                 HStack(spacing: 10) {
                     OxtopusButton(title: "New trip", iconSystemName: "plus", action: onNewTrip)
                     OxtopusButton(title: "Join via link", iconSystemName: "link", isSecondary: true, action: onJoinByLink)
+                }
+
+                HStack {
+                    Spacer()
+                    Button(action: onOpenOnboardingWizard) {
+                        HStack(spacing: 7) {
+                            Image(systemName: "book.fill")
+                                .font(.system(size: 13, weight: .semibold))
+                            Text("How Oxtopus works")
+                                .font(.system(size: 13, weight: .semibold))
+                        }
+                        .foregroundStyle(c.primary)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 9)
+                        .background(c.card)
+                        .clipShape(Capsule())
+                        .overlay(Capsule().stroke(c.line, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    Spacer()
                 }
             } else {
                 switch selectedFilter {

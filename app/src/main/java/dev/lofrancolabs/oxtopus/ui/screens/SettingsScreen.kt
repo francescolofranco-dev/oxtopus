@@ -60,6 +60,7 @@ fun SettingsScreen(
     onUpdateDefaultSplit: (SplitType) -> Unit,
     onToggleSimplifyDebts: (Boolean) -> Unit,
     onOpenNotificationSettings: () -> Unit,
+    onOpenOnboardingWizard: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val c = ShareMigoTheme.colors
@@ -162,6 +163,15 @@ fun SettingsScreen(
         SectionHeader(title = "About")
 
         CardListContainer {
+            PreferenceRow(
+                icon = ShareMigoIcons.BookOpen,
+                colorTheme = GroupThemeColor.MINT,
+                title = "How Oxtopus works",
+                subtitle = "Replay the quick-start guide",
+                trailingText = "View",
+                onClick = onOpenOnboardingWizard
+            )
+            CardRowDivider()
             PreferenceRow(
                 icon = ShareMigoIcons.Star,
                 colorTheme = GroupThemeColor.SAND,

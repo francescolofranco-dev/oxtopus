@@ -42,6 +42,9 @@ struct OxtopusRootView: View {
     @State private var reviewPromptTask: Task<Void, Never>?
     @State private var didResolveRatePrompt = false
 
+    @State private var pendingOnboardingAction: OnboardingCompletionAction?
+    @State private var showOnboardingWizard = false
+
     private struct FeedbackToastState: Identifiable, Equatable {
         let id = UUID()
         let title: String
@@ -88,9 +91,18 @@ struct OxtopusRootView: View {
                     ProgressView().tint(colors.primary)
                 }
             } else if ProfileHelper.needsDisplayName(uiState.preferences.userName) {
-                WelcomeNameView { chosenName in
-                    viewModel.updateUserName(chosenName)
-                }
+                OnboardingWizardView(
+                    initialName: uiState.preferences.userName,
+                    needsDisplayName: true,
+                    hasIncomingInvite: !(incomingInviteURI ?? "").isEmpty,
+                    isReplay: false,
+                    onComplete: { chosenName, action in
+                        pendingOnboardingAction = action
+                        if let chosenName, !chosenName.isEmpty {
+                            viewModel.updateUserName(chosenName)
+                        }
+                    }
+                )
             } else {
                 let currentUser = uiState.currentUser!
                 let selectedDetail = currentTab == .home ? selectedTripId.flatMap { uiState.groupDetails[$0] } : nil
@@ -154,7 +166,8 @@ struct OxtopusRootView: View {
                                         onUpdateTheme: viewModel.updateThemeMode,
                                         onUpdateDefaultSplit: viewModel.updateDefaultSplitType,
                                         onToggleSimplifyDebts: viewModel.updateSimplifyDebts,
-                                        onOpenNotificationSettings: { showNotificationSettings = true }
+                                        onOpenNotificationSettings: { showNotificationSettings = true },
+                                        onOpenOnboardingWizard: { showOnboardingWizard = true }
                                     )
                                 }
                                 .padding(.horizontal, 22)
@@ -411,6 +424,37 @@ struct OxtopusRootView: View {
             .preferredColorScheme(preferredColorScheme)
             .tint(colors.primary)
         }
+        .fullScreenCover(isPresented: $showOnboardingWizard) {
+            OnboardingWizardView(
+                initialName: uiState.preferences.userName,
+                needsDisplayName: false,
+                hasIncomingInvite: false,
+                isReplay: true,
+                onComplete: { _, action in
+                    showOnboardingWizard = false
+                    guard action != .explore else { return }
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(250))
+                        currentTab = .home
+                        selectedTripId = nil
+                        switch action {
+                        case .createTrip:
+                            showCreateTripSheet = true
+                        case .joinViaLink:
+                            joinSheetRequest = JoinSheetRequest(payload: nil, error: nil)
+                        case .explore:
+                            break
+                        }
+                    }
+                },
+                onDismissReplay: {
+                    showOnboardingWizard = false
+                }
+            )
+            .environment(\.oxtopusColors, colors)
+            .preferredColorScheme(preferredColorScheme)
+            .tint(colors.primary)
+        }
         .environment(\.oxtopusColors, colors)
         .preferredColorScheme(preferredColorScheme)
         .tint(colors.primary)
@@ -444,6 +488,27 @@ struct OxtopusRootView: View {
             if !needsName {
                 handleIncomingInvite(incomingInviteURI)
                 handleIncomingTripToken(incomingTripShareToken)
+                if let action = pendingOnboardingAction {
+                    pendingOnboardingAction = nil
+                    if action != .explore {
+                        Task { @MainActor in
+                            await Task.yield()
+                            currentTab = .home
+                            selectedTripId = nil
+                            switch action {
+                            case .createTrip:
+                                showCreateTripSheet = true
+                            case .joinViaLink:
+                                joinSheetRequest = JoinSheetRequest(payload: nil, error: nil)
+                            case .explore:
+                                break
+                            }
+                        }
+                    }
+                }
+                Task {
+                    await requestInitialNotificationPermissionIfNeeded()
+                }
             }
         }
         .task {
@@ -470,7 +535,9 @@ struct OxtopusRootView: View {
 
     @MainActor
     private func requestInitialNotificationPermissionIfNeeded() async {
-        guard !didCheckInitialNotificationPermission, viewModel.uiState.isLoaded else { return }
+        guard !didCheckInitialNotificationPermission,
+              viewModel.uiState.isLoaded,
+              !ProfileHelper.needsDisplayName(viewModel.uiState.preferences.userName) else { return }
         #if DEBUG
         guard ScreenshotDemoConfig.fromProcessArguments() == nil else { return }
         #endif
@@ -718,7 +785,8 @@ struct OxtopusRootView: View {
                             onNewTrip: { showCreateTripSheet = true },
                             onJoinByLink: {
                                 joinSheetRequest = JoinSheetRequest(payload: nil, error: nil)
-                            }
+                            },
+                            onOpenOnboardingWizard: { showOnboardingWizard = true }
                         )
                     }
                     .padding(.horizontal, 22)

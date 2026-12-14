@@ -147,6 +147,22 @@ object ShareMigoIcons {
         )
     }
 
+    val ArrowRight: ImageVector by lazy {
+        buildStrokeIcon(
+            "ArrowRight",
+            "M5 12h14",
+            "m12 5 7 7-7 7"
+        )
+    }
+
+    val BookOpen: ImageVector by lazy {
+        buildStrokeIcon(
+            "BookOpen",
+            "M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z",
+            "M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"
+        )
+    }
+
     val Edit: ImageVector by lazy {
         buildStrokeIcon(
             "Edit",

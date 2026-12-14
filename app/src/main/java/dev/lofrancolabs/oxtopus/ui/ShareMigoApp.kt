@@ -62,6 +62,7 @@ import dev.lofrancolabs.oxtopus.data.ReviewPromptStore
 import dev.lofrancolabs.oxtopus.domain.ExpenseComposerHelper
 import dev.lofrancolabs.oxtopus.domain.InviteDecodeResult
 import dev.lofrancolabs.oxtopus.domain.InviteLinkCodec
+import dev.lofrancolabs.oxtopus.domain.OnboardingCompletionAction
 import dev.lofrancolabs.oxtopus.domain.ProfileHelper
 import dev.lofrancolabs.oxtopus.domain.ReviewPromptPolicy
 import dev.lofrancolabs.oxtopus.domain.SharedTripPayload
@@ -85,11 +86,11 @@ import dev.lofrancolabs.oxtopus.ui.screens.AddEditExpenseScreen
 import dev.lofrancolabs.oxtopus.ui.screens.HomeScreen
 import dev.lofrancolabs.oxtopus.ui.screens.MemberProfileScreen
 import dev.lofrancolabs.oxtopus.ui.screens.NotificationSettingsScreen
+import dev.lofrancolabs.oxtopus.ui.screens.OnboardingWizardScreen
 import dev.lofrancolabs.oxtopus.ui.screens.SettingsScreen
 import dev.lofrancolabs.oxtopus.ui.screens.TripActivityLogScreen
 import dev.lofrancolabs.oxtopus.ui.screens.TripDetailScreen
 import dev.lofrancolabs.oxtopus.ui.screens.TripSettingsScreen
-import dev.lofrancolabs.oxtopus.ui.screens.WelcomeNameScreen
 import dev.lofrancolabs.oxtopus.ui.theme.ShareMigoTheme
 import dev.lofrancolabs.oxtopus.viewmodel.ShareMigoViewModel
 import kotlinx.coroutines.delay
@@ -120,6 +121,9 @@ fun ShareMigoApp(
     var expenseInitialGroupId by remember { mutableStateOf<Long?>(null) }
     var editingExpense by remember { mutableStateOf<ActivityItemUiModel?>(null) }
 
+    var pendingOnboardingAction by remember { mutableStateOf<OnboardingCompletionAction?>(null) }
+    var showOnboardingWizard by remember { mutableStateOf(false) }
+
     val isDarkHeroScreen = uiState.isLoaded &&
         !showExpenseScreen &&
         viewingProfileTarget == null &&
@@ -149,7 +153,18 @@ fun ShareMigoApp(
 
         val needsDisplayName = ProfileHelper.needsDisplayName(uiState.preferences.userName)
         if (needsDisplayName) {
-            WelcomeNameScreen(onSaveName = viewModel::updateUserName)
+            OnboardingWizardScreen(
+                initialName = uiState.preferences.userName,
+                needsDisplayName = true,
+                hasIncomingInvite = !incomingInviteUri.isNullOrBlank(),
+                isReplay = false,
+                onComplete = { chosenName, action ->
+                    pendingOnboardingAction = action
+                    if (!chosenName.isNullOrBlank()) {
+                        viewModel.updateUserName(chosenName)
+                    }
+                }
+            )
             return@ShareMigoTheme
         }
 
@@ -220,6 +235,26 @@ fun ShareMigoApp(
         var joinInitialPayload by remember { mutableStateOf<SharedTripPayload?>(null) }
         var joinInitialError by remember { mutableStateOf<String?>(null) }
 
+        LaunchedEffect(pendingOnboardingAction) {
+            val action = pendingOnboardingAction ?: return@LaunchedEffect
+            pendingOnboardingAction = null
+            when (action) {
+                OnboardingCompletionAction.CREATE_TRIP -> {
+                    currentTab = MainTab.HOME
+                    selectedTripId = null
+                    showGroupDialog = true
+                }
+                OnboardingCompletionAction.JOIN_VIA_LINK -> {
+                    currentTab = MainTab.HOME
+                    selectedTripId = null
+                    joinInitialPayload = null
+                    joinInitialError = null
+                    showJoinTripDialog = true
+                }
+                OnboardingCompletionAction.EXPLORE -> Unit
+            }
+        }
+
         var pendingSelfPhotoCropUri by remember { mutableStateOf<Uri?>(null) }
 
         val selfPhotoPickerLauncher = rememberLauncherForActivityResult(
@@ -267,7 +302,7 @@ fun ShareMigoApp(
         }
 
         BackHandler(
-            enabled = !showExpenseScreen && viewingProfileTarget == null && (showTripSettings || showTripActivityLog || showNotificationSettings || selectedTripId != null || currentTab != MainTab.HOME)
+            enabled = !showExpenseScreen && viewingProfileTarget == null && !showOnboardingWizard && (showTripSettings || showTripActivityLog || showNotificationSettings || selectedTripId != null || currentTab != MainTab.HOME)
         ) {
             when {
                 currentTab == MainTab.HOME && showTripSettings -> showTripSettings = false
@@ -627,7 +662,8 @@ fun ShareMigoApp(
                                     joinInitialPayload = null
                                     joinInitialError = null
                                     showJoinTripDialog = true
-                                }
+                                },
+                                onOpenOnboardingWizard = { showOnboardingWizard = true }
                             )
 
                             MainTab.SETTINGS -> SettingsScreen(
@@ -646,7 +682,8 @@ fun ShareMigoApp(
                                 onUpdateTheme = viewModel::updateThemeMode,
                                 onUpdateDefaultSplit = viewModel::updateDefaultSplitType,
                                 onToggleSimplifyDebts = viewModel::updateSimplifyDebts,
-                                onOpenNotificationSettings = { showNotificationSettings = true }
+                                onOpenNotificationSettings = { showNotificationSettings = true },
+                                onOpenOnboardingWizard = { showOnboardingWizard = true }
                             )
                         }
                     }
@@ -968,6 +1005,34 @@ fun ShareMigoApp(
                     rootView.performHapticFeedback(hapticType)
                     showFeedbackToast("Thank you for the coffee!", tier.title)
                 }
+            )
+        }
+
+        if (showOnboardingWizard) {
+            OnboardingWizardScreen(
+                initialName = uiState.preferences.userName,
+                needsDisplayName = false,
+                hasIncomingInvite = false,
+                isReplay = true,
+                onComplete = { _, action ->
+                    showOnboardingWizard = false
+                    when (action) {
+                        OnboardingCompletionAction.CREATE_TRIP -> {
+                            currentTab = MainTab.HOME
+                            selectedTripId = null
+                            showGroupDialog = true
+                        }
+                        OnboardingCompletionAction.JOIN_VIA_LINK -> {
+                            currentTab = MainTab.HOME
+                            selectedTripId = null
+                            joinInitialPayload = null
+                            joinInitialError = null
+                            showJoinTripDialog = true
+                        }
+                        OnboardingCompletionAction.EXPLORE -> Unit
+                    }
+                },
+                onDismissReplay = { showOnboardingWizard = false }
             )
         }
     }

@@ -13,6 +13,7 @@ struct SettingsView: View {
     let onUpdateDefaultSplit: (SplitType) -> Void
     let onToggleSimplifyDebts: (Bool) -> Void
     let onOpenNotificationSettings: () -> Void
+    let onOpenOnboardingWizard: () -> Void
 
     @State private var showThemeDialog = false
     @State private var showDefaultSplitDialog = false
@@ -100,6 +101,15 @@ struct SettingsView: View {
             SectionHeader(title: "About")
 
             CardListContainer {
+                preferenceRow(
+                    icon: "book.fill",
+                    colorTheme: .mint,
+                    title: "How Oxtopus works",
+                    subtitle: "Replay the quick-start guide",
+                    trailing: "View",
+                    action: onOpenOnboardingWizard
+                )
+                Divider().overlay(c.line)
                 preferenceRow(
                     icon: "star.fill",
                     colorTheme: .sand,
