@@ -144,9 +144,12 @@ def _format_asc_errors(status: int, raw_body: bytes) -> tuple[str, list[dict[str
         title = err.get("title", "")
         detail = err.get("detail", "")
         source = err.get("source", "")
+        meta = err.get("meta", "")
         parts = [p for p in [code, title, detail] if p]
         if source:
             parts.append(f"source={json.dumps(source)}")
+        if meta:
+            parts.append(f"meta={json.dumps(meta)}")
         lines.append(" | ".join(parts))
     return f"HTTP {status}: " + "; ".join(lines), errors
 

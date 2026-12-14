@@ -359,5 +359,28 @@ class SubmitForReviewTests(unittest.TestCase):
         self.assertEqual(submitted_payloads[0]["data"]["attributes"], {"submitted": True})
 
 
+class FormatAscErrorsTests(unittest.TestCase):
+    def test_includes_meta_associated_errors(self) -> None:
+        raw = json.dumps(
+            {
+                "errors": [
+                    {
+                        "status": "409",
+                        "code": "STATE_ERROR.ENTITY_STATE_INVALID",
+                        "detail": "This resource cannot be reviewed, please check associated errors to see why.",
+                        "meta": {
+                            "associatedErrors": {
+                                "/v1/appStoreVersions/123": [{"code": "ENTITY_ERROR.ATTRIBUTE.REQUIRED", "detail": "Missing copyright"}]
+                            }
+                        },
+                    }
+                ]
+            }
+        ).encode("utf-8")
+        msg, _ = asc._format_asc_errors(409, raw)
+        self.assertIn("associatedErrors", msg)
+        self.assertIn("Missing copyright", msg)
+
+
 if __name__ == "__main__":
     unittest.main()
