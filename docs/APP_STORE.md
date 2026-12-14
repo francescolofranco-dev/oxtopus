@@ -53,9 +53,15 @@ Native SwiftUI iOS app (`ios/`) sharing the same Firebase backend (`functions/`,
 
 ---
 
-## 3. GitHub Actions Secrets for Automated TestFlight Upload
+## 3. GitHub Actions Secrets & Automated Production Release
 
-Every push to `main` touching `ios/**` runs `OxtopusCore` tests and an unsigned iOS Simulator build. When the secrets below are set, CI also archives, signs, uploads to TestFlight, and tags `ios/<buildNumber>`:
+Every push to `main` touching `ios/**` runs `OxtopusCore` tests, `ios/scripts/app_store_submit.py` unit tests, and an unsigned iOS Simulator build. When the secrets below are set, CI archives, signs, uploads the IPA, runs [`ios/scripts/app_store_submit.py`](../ios/scripts/app_store_submit.py) to submit straight to App Store production, and tags `ios/<buildNumber>`:
+
+- **Automatic App Review submission (`releaseType: AFTER_APPROVAL`)**: Once the uploaded build finishes processing (`VALID`), the script finds or creates an editable App Store iOS version, attaches the build, updates **What's New** from git commits since the last `ios/*` tag (skipped on the initial App Store release), attaches any `READY_TO_SUBMIT` In-App Purchases, and submits for App Review with automatic release after approval.
+- **Active review handling**:
+  - If an existing version is `WAITING_FOR_REVIEW` (or `WAITING_FOR_EXPORT_COMPLIANCE`), CI cancels that pending review submission, updates the version with the new build, and re-submits.
+  - If an existing version is already `IN_REVIEW` (or `PENDING_DEVELOPER_RELEASE` / `PROCESSING_FOR_APP_STORE` / `PENDING_APPLE_RELEASE`), the new build is still uploaded and tagged, and CI logs a warning without interrupting the active review.
+- **Screenshots (`ios/app-store/screenshots/` + `ios-screenshots.yml`)**: Running [`.github/workflows/ios-screenshots.yml`](../.github/workflows/ios-screenshots.yml) captures fresh iPhone (`APP_IPHONE_67`) and iPad (`APP_IPAD_PRO_3GEN_129`) screenshots, commits them to `ios/app-store/screenshots/` on `main` (when `commit_screenshots` is `true`), and syncs them to any open editable version. Whenever `ios/app-store/screenshots/` changes between `ios/*` tags (or `update_screenshots` is enabled on `workflow_dispatch`), `ios-release.yml` automatically syncs only changed sets (checked by MD5 checksum) before submitting.
 
 ```zsh
 gh secret set APPLE_TEAM_ID --body "<YOUR_10_CHAR_TEAM_ID>"

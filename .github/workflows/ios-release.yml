@@ -1,4 +1,4 @@
-name: iOS build & TestFlight release
+name: iOS build & App Store production release
 
 on:
   push:
@@ -8,10 +8,20 @@ on:
       - ".github/workflows/ios-release.yml"
   workflow_dispatch:
     inputs:
-      upload_testflight:
-        description: "Archive & upload signed IPA to TestFlight / App Store Connect"
+      upload_app_store:
+        description: "Archive, upload signed IPA, and submit to App Store production"
         required: false
         default: true
+        type: boolean
+      submit_for_review:
+        description: "Submit the uploaded build for App Store Review"
+        required: false
+        default: true
+        type: boolean
+      update_screenshots:
+        description: "Force syncing ios/app-store/screenshots/*.png to App Store Connect"
+        required: false
+        default: false
         type: boolean
 
 concurrency:
@@ -24,7 +34,7 @@ permissions:
 jobs:
   build-and-publish:
     runs-on: xcode-27
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       HAS_SIGNING_SECRETS: ${{ secrets.APPLE_TEAM_ID != '' && secrets.IOS_DIST_CERT_P12_BASE64 != '' && secrets.IOS_PROVISIONING_PROFILE_BASE64 != '' && secrets.APP_STORE_CONNECT_API_KEY_ID != '' && secrets.APP_STORE_CONNECT_ISSUER_ID != '' && secrets.APP_STORE_CONNECT_API_KEY_P8_BASE64 != '' }}
     steps:
@@ -35,7 +45,7 @@ jobs:
       - name: Restore GoogleService-Info.plist
         env:
           GOOGLE_SERVICE_INFO_PLIST_BASE64: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST_BASE64 }}
-          REQUIRE_PLIST: ${{ env.HAS_SIGNING_SECRETS == 'true' && (github.event_name != 'workflow_dispatch' || inputs.upload_testflight == true) }}
+          REQUIRE_PLIST: ${{ env.HAS_SIGNING_SECRETS == 'true' && (github.event_name != 'workflow_dispatch' || inputs.upload_app_store == true) }}
         run: |
           if [ -n "$GOOGLE_SERVICE_INFO_PLIST_BASE64" ]; then
             echo "$GOOGLE_SERVICE_INFO_PLIST_BASE64" | base64 --decode > ios/Oxtopus/GoogleService-Info.plist
@@ -64,10 +74,12 @@ jobs:
           restore-keys: |
             oxtopuscore-${{ runner.os }}-${{ env.XCODE_VERSION }}-
 
-      - name: Run OxtopusCore unit tests
+      - name: Run OxtopusCore & release script unit tests
         run: |
           cd ios/OxtopusCore
           swift test
+          cd ../..
+          python3 -m unittest discover -s ios/scripts -v
 
       - name: Install XcodeGen and generate Xcode project
         run: |
@@ -88,7 +100,7 @@ jobs:
             ios-spm-dd-${{ runner.os }}-${{ env.XCODE_VERSION }}-
 
       - name: Build for iOS Simulator (unsigned verification)
-        if: "!(env.HAS_SIGNING_SECRETS == 'true' && (github.event_name != 'workflow_dispatch' || inputs.upload_testflight == true))"
+        if: "!(env.HAS_SIGNING_SECRETS == 'true' && (github.event_name != 'workflow_dispatch' || inputs.upload_app_store == true))"
         run: |
           xcodebuild \
             -project ios/Oxtopus.xcodeproj \
@@ -102,8 +114,8 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             build
 
-      - name: Archive, export, and upload to TestFlight
-        if: env.HAS_SIGNING_SECRETS == 'true' && (github.event_name != 'workflow_dispatch' || inputs.upload_testflight == true)
+      - name: Archive, export, and submit to App Store production
+        if: env.HAS_SIGNING_SECRETS == 'true' && (github.event_name != 'workflow_dispatch' || inputs.upload_app_store == true)
         env:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           IOS_DIST_CERT_P12_BASE64: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
@@ -204,12 +216,38 @@ jobs:
             if [ "$attempt" -eq 2 ]; then
               exit 1
             fi
-            echo "::warning::TestFlight upload failed (attempt $attempt); retrying in 15s..."
+            echo "::warning::App Store Connect upload failed (attempt $attempt); retrying in 15s..."
             sleep 15
           done
 
+          last_tag=$(git describe --tags --abbrev=0 --match 'ios/*' 2>/dev/null || true)
+          range=${last_tag:+$last_tag..}HEAD
+          git log --no-merges --format='• %s' "$range" > all-ios-notes.txt
+          python3 -c 'from pathlib import Path; Path("ios-whats-new.txt").write_text(Path("all-ios-notes.txt").read_text(encoding="utf-8")[:4000], encoding="utf-8")'
+          rm -f all-ios-notes.txt
+          [ -s ios-whats-new.txt ] || echo "Bug fixes and improvements." > ios-whats-new.txt
+
+          submit_args=(
+            --app-id 6842456560
+            --version "$MARKETING_VER"
+            --build-number "$BUILD_NUM"
+            --whats-new-file ios-whats-new.txt
+          )
+
+          if [ -d ios/app-store/screenshots ] && ls ios/app-store/screenshots/*.png >/dev/null 2>&1; then
+            if [ "${{ inputs.update_screenshots }}" = "true" ] || [ -z "$last_tag" ] || [ -n "$(git diff --name-only "${last_tag}..HEAD" -- ios/app-store/screenshots/)" ]; then
+              submit_args+=(--screenshots-dir ios/app-store/screenshots)
+            fi
+          fi
+
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.submit_for_review }}" = "false" ]; then
+            submit_args+=(--no-submit)
+          fi
+
+          python3 ios/scripts/app_store_submit.py "${submit_args[@]}"
+
       - name: Tag published build
-        if: env.HAS_SIGNING_SECRETS == 'true' && (github.event_name != 'workflow_dispatch' || inputs.upload_testflight == true)
+        if: env.HAS_SIGNING_SECRETS == 'true' && (github.event_name != 'workflow_dispatch' || inputs.upload_app_store == true)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -231,6 +269,6 @@ jobs:
       - name: Clean up credentials
         if: always()
         run: |
-          rm -f ios/Oxtopus/GoogleService-Info.plist ios/ExportOptions.plist
+          rm -f ios/Oxtopus/GoogleService-Info.plist ios/ExportOptions.plist ios-whats-new.txt all-ios-notes.txt
           rm -rf "$HOME/.appstoreconnect/private_keys"
           security delete-keychain "$RUNNER_TEMP/build.keychain-db" 2>/dev/null || true

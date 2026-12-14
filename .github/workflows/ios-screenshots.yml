@@ -2,9 +2,15 @@ name: iOS App Store screenshots
 
 on:
   workflow_dispatch:
+    inputs:
+      commit_screenshots:
+        description: "Commit updated screenshots to ios/app-store/screenshots/ on main"
+        required: false
+        default: true
+        type: boolean
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   capture-screenshots:
@@ -215,3 +221,40 @@ jobs:
           path: screenshots/*.png
           if-no-files-found: error
           retention-days: 14
+
+      - name: Commit updated screenshots to main
+        if: inputs.commit_screenshots != false
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p ios/app-store/screenshots
+          cp screenshots/*.png ios/app-store/screenshots/
+          git add ios/app-store/screenshots/*.png
+          if ! git diff --cached --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Update iOS App Store screenshots"
+            git push origin HEAD:main
+          else
+            echo "Screenshots in ios/app-store/screenshots/ are unchanged."
+          fi
+
+      - name: Sync screenshots to open App Store version
+        if: env.HAS_ASC_SECRETS == 'true'
+        continue-on-error: true
+        env:
+          HAS_ASC_SECRETS: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID != '' && secrets.APP_STORE_CONNECT_ISSUER_ID != '' && secrets.APP_STORE_CONNECT_API_KEY_P8_BASE64 != '' }}
+          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_API_KEY_P8_BASE64: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8_BASE64 }}
+        run: |
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+          echo "$APP_STORE_CONNECT_API_KEY_P8_BASE64" | base64 --decode > "$HOME/.appstoreconnect/private_keys/AuthKey_${APP_STORE_CONNECT_API_KEY_ID}.p8"
+          python3 ios/scripts/app_store_submit.py \
+            --app-id 6842456560 \
+            --screenshots-only \
+            --screenshots-dir screenshots
+
+      - name: Clean up ASC credentials
+        if: always()
+        run: rm -rf "$HOME/.appstoreconnect/private_keys"
