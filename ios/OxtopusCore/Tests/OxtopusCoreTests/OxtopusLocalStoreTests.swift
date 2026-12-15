@@ -529,17 +529,13 @@ final class OxtopusLocalStoreTests: XCTestCase {
         XCTAssertEqual(Set(membersAfter.map(\.name)), Set(["Daniel", "Elena", "Francesco"]))
     }
 
-    func testApplyRemoteSnapshotExcludesLeftTripMemberWhilePreservingExpenses() async {
-        let store = makeTempStore()
-        await store.seedDemoIfNeeded()
+    func testApplyRemoteSnapshotExcludesLeftTripMemberWhilePreservingExpenses() async throws {
+        let tempURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("oxtopus_test_\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: tempURL) }
 
-        let groupId = await store.createGroup(
-            name: "Rome",
-            icon: .plane,
-            colorTheme: .mint,
-            memberIds: [],
-            shareToken: "tok-leave-sync-123"
-        )
+        let store = OxtopusLocalStore(storageURL: tempURL)
+        await store.ensureSeeded()
 
         let twoMemberSnapshot = CloudTripSnapshot(
             trip: CloudTripDoc(
@@ -595,6 +591,8 @@ final class OxtopusLocalStoreTests: XCTestCase {
         )
         _ = await store.applyRemoteSnapshot(twoMemberSnapshot, currentUid: "uid-1", cachedFileExists: { _ in nil })
 
+        let groupRecord = await store.getGroupRecord(shareToken: "tok-leave-sync-123")
+        let groupId = try XCTUnwrap(groupRecord?.id)
         var detail = await store.buildUiState().groupDetails[groupId]!
         XCTAssertEqual(detail.summary.members.count, 2)
         XCTAssertEqual(detail.activities.count, 2)
