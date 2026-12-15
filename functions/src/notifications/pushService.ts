@@ -75,6 +75,12 @@ export function buildPushContent(payload: TripNotificationPayload): BuiltPushCon
       body = `${joiner} joined the trip`;
       break;
     }
+    case "member_left": {
+      const leaver = payload.leftMemberName || actor;
+      title = `${tripName} · Member left`;
+      body = `${leaver} left the trip`;
+      break;
+    }
   }
 
   return {

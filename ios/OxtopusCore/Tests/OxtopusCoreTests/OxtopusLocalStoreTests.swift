@@ -528,4 +528,103 @@ final class OxtopusLocalStoreTests: XCTestCase {
         let membersAfter = await store.getMembersForGroup(groupId: groupId)
         XCTAssertEqual(Set(membersAfter.map(\.name)), Set(["Daniel", "Elena", "Francesco"]))
     }
+
+    func testApplyRemoteSnapshotExcludesLeftTripMemberWhilePreservingExpenses() async {
+        let store = makeTempStore()
+        await store.seedDemoIfNeeded()
+
+        let groupId = await store.createGroup(
+            name: "Rome",
+            icon: .plane,
+            colorTheme: .mint,
+            memberIds: [],
+            shareToken: "tok-leave-sync-123"
+        )
+
+        let twoMemberSnapshot = CloudTripSnapshot(
+            trip: CloudTripDoc(
+                shareToken: "tok-leave-sync-123",
+                name: "Rome",
+                iconKey: "PLANE",
+                colorKey: "MINT",
+                currencyCode: "EUR",
+                simplifyDebts: true,
+                isManuallySettled: false,
+                createdAtEpochMs: 1_700_000_000_000,
+                updatedAtEpochMs: 1_700_000_010_000,
+                memberUids: ["uid-1", "uid-2"]
+            ),
+            members: [
+                CloudMemberDoc(syncKey: "m-1", name: "Alex", avatarColorKey: "MINT", claimedByUid: "uid-1"),
+                CloudMemberDoc(syncKey: "m-2", name: "Elena", avatarColorKey: "SAND", claimedByUid: "uid-2")
+            ],
+            expenses: [
+                CloudExpenseDoc(
+                    syncKey: "exp-1",
+                    description: "Gelato",
+                    totalAmountCents: 1000,
+                    paidByMemberSyncKey: "m-2",
+                    splitType: "EQUAL",
+                    categoryIconKey: "RECEIPT",
+                    isSettlement: false,
+                    createdAtEpochMs: 1_700_000_005_000,
+                    updatedAtEpochMs: 1_700_000_005_000,
+                    notes: "",
+                    splits: [
+                        CloudSplitDoc(memberSyncKey: "m-1", owedAmountCents: 500),
+                        CloudSplitDoc(memberSyncKey: "m-2", owedAmountCents: 500)
+                    ]
+                ),
+                CloudExpenseDoc(
+                    syncKey: "settle-1",
+                    description: "Settlement",
+                    totalAmountCents: 500,
+                    paidByMemberSyncKey: "m-1",
+                    splitType: "EXACT",
+                    categoryIconKey: "CHECK",
+                    isSettlement: true,
+                    createdAtEpochMs: 1_700_000_006_000,
+                    updatedAtEpochMs: 1_700_000_006_000,
+                    notes: "",
+                    splits: [
+                        CloudSplitDoc(memberSyncKey: "m-2", owedAmountCents: 500)
+                    ]
+                )
+            ],
+            activityLogs: []
+        )
+        _ = await store.applyRemoteSnapshot(twoMemberSnapshot, currentUid: "uid-1", cachedFileExists: { _ in nil })
+
+        var detail = await store.buildUiState().groupDetails[groupId]!
+        XCTAssertEqual(detail.summary.members.count, 2)
+        XCTAssertEqual(detail.activities.count, 2)
+
+        // Now Elena leaves the trip while keeping her historical expense records
+        let afterLeaveSnapshot = CloudTripSnapshot(
+            trip: CloudTripDoc(
+                shareToken: "tok-leave-sync-123",
+                name: "Rome",
+                iconKey: "PLANE",
+                colorKey: "MINT",
+                currencyCode: "EUR",
+                simplifyDebts: true,
+                isManuallySettled: false,
+                createdAtEpochMs: 1_700_000_000_000,
+                updatedAtEpochMs: 1_700_000_020_000,
+                memberUids: ["uid-1"]
+            ),
+            members: [
+                CloudMemberDoc(syncKey: "m-1", name: "Alex", avatarColorKey: "MINT", claimedByUid: "uid-1"),
+                CloudMemberDoc(syncKey: "m-2", name: "Elena", avatarColorKey: "SAND", claimedByUid: nil, leftTrip: true)
+            ],
+            expenses: twoMemberSnapshot.expenses,
+            activityLogs: []
+        )
+        _ = await store.applyRemoteSnapshot(afterLeaveSnapshot, currentUid: "uid-1", cachedFileExists: { _ in nil })
+
+        detail = await store.buildUiState().groupDetails[groupId]!
+        XCTAssertEqual(detail.summary.members.map(\.name), ["Alex"])
+        XCTAssertEqual(detail.activities.count, 2)
+        XCTAssertEqual(detail.summary.currentUserBalanceCents, 0)
+    }
 }

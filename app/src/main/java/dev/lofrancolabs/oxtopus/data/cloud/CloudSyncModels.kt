@@ -115,6 +115,7 @@ data class CloudMemberDoc(
     val avatarColorKey: String = "SAND",
     val avatarStoragePath: String? = null,
     val claimedByUid: String? = null,
+    val leftTrip: Boolean = false,
     val updatedAtEpochMs: Long = 0L
 ) {
     fun toMap(): Map<String, Any?> = hashMapOf<String, Any?>(
@@ -122,6 +123,7 @@ data class CloudMemberDoc(
         "name" to name,
         "avatarColorKey" to avatarColorKey,
         "avatarStoragePath" to avatarStoragePath,
+        "leftTrip" to leftTrip,
         "updatedAtEpochMs" to updatedAtEpochMs
     ).apply {
         if (claimedByUid != null) {
@@ -142,6 +144,7 @@ data class CloudMemberDoc(
                 avatarColorKey = color,
                 avatarStoragePath = (map["avatarStoragePath"] as? String)?.takeIf { it.isNotBlank() },
                 claimedByUid = (map["claimedByUid"] as? String)?.takeIf { it.isNotBlank() },
+                leftTrip = (map["leftTrip"] as? Boolean) ?: false,
                 updatedAtEpochMs = updatedAt
             )
         }

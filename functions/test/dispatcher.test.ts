@@ -151,4 +151,20 @@ describe("pushService & emailService", () => {
     expect(batchSendMock).toHaveBeenCalledTimes(1);
     expect(batchSendMock.mock.calls[0][0]).toHaveLength(2);
   });
+
+  it("builds push notification content for member_left", () => {
+    const content = buildPushContent({
+      eventType: "member_left",
+      shareToken: "trip-abc1234567",
+      tripName: "Rome Weekend",
+      currencyCode: "EUR",
+      actorUid: "u2",
+      actorName: "Elena",
+      leftMemberName: "Elena",
+      memberUids: ["u1"],
+    });
+    expect(content.title).toBe("Rome Weekend · Member left");
+    expect(content.body).toBe("Elena left the trip");
+    expect(content.data.eventType).toBe("member_left");
+  });
 });

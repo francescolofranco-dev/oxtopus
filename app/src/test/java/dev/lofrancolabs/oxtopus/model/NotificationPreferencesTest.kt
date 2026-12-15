@@ -22,7 +22,8 @@ class NotificationPreferencesTest {
                 "settlement_recorded" to true,
                 "trip_settled" to true,
                 "trip_reopened" to true,
-                "member_joined" to true
+                "member_joined" to true,
+                "member_left" to true
             ),
             prefs.toWireMap()
         )
@@ -34,10 +35,11 @@ class NotificationPreferencesTest {
             .withEvent(NotificationEventType.EXPENSE_UPDATED, false)
             .withEvent(NotificationEventType.MEMBER_JOINED, false)
 
-        assertEquals(5, updated.enabledCount)
+        assertEquals(NotificationEventType.entries.size - 2, updated.enabledCount)
         assertFalse(updated.isEnabled(NotificationEventType.EXPENSE_UPDATED))
         assertFalse(updated.isEnabled(NotificationEventType.MEMBER_JOINED))
         assertTrue(updated.isEnabled(NotificationEventType.EXPENSE_ADDED))
+        assertTrue(updated.isEnabled(NotificationEventType.MEMBER_LEFT))
     }
 
     @Test

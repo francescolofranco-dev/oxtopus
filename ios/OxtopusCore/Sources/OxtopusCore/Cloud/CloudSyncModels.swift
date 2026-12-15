@@ -168,6 +168,7 @@ public struct CloudMemberDoc: Equatable, Codable, Sendable {
     public let avatarColorKey: String
     public let avatarStoragePath: String?
     public let claimedByUid: String?
+    public let leftTrip: Bool
     public let updatedAtEpochMs: Int64
 
     public init(
@@ -176,6 +177,7 @@ public struct CloudMemberDoc: Equatable, Codable, Sendable {
         avatarColorKey: String = "SAND",
         avatarStoragePath: String? = nil,
         claimedByUid: String? = nil,
+        leftTrip: Bool = false,
         updatedAtEpochMs: Int64 = 0
     ) {
         self.syncKey = syncKey
@@ -183,7 +185,19 @@ public struct CloudMemberDoc: Equatable, Codable, Sendable {
         self.avatarColorKey = avatarColorKey
         self.avatarStoragePath = avatarStoragePath
         self.claimedByUid = claimedByUid
+        self.leftTrip = leftTrip
         self.updatedAtEpochMs = updatedAtEpochMs
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        syncKey = try container.decode(String.self, forKey: .syncKey)
+        name = try container.decode(String.self, forKey: .name)
+        avatarColorKey = try container.decodeIfPresent(String.self, forKey: .avatarColorKey) ?? "SAND"
+        avatarStoragePath = try container.decodeIfPresent(String.self, forKey: .avatarStoragePath)
+        claimedByUid = try container.decodeIfPresent(String.self, forKey: .claimedByUid)
+        leftTrip = try container.decodeIfPresent(Bool.self, forKey: .leftTrip) ?? false
+        updatedAtEpochMs = try container.decodeIfPresent(Int64.self, forKey: .updatedAtEpochMs) ?? 0
     }
 
     public func toDictionary() -> [String: Any] {
@@ -191,6 +205,7 @@ public struct CloudMemberDoc: Equatable, Codable, Sendable {
             "syncKey": syncKey,
             "name": name,
             "avatarColorKey": avatarColorKey,
+            "leftTrip": leftTrip,
             "updatedAtEpochMs": updatedAtEpochMs
         ]
         dict["avatarStoragePath"] = avatarStoragePath ?? NSNull()
@@ -217,6 +232,7 @@ public struct CloudMemberDoc: Equatable, Codable, Sendable {
             avatarColorKey: color,
             avatarStoragePath: nonBlankString(dict["avatarStoragePath"]),
             claimedByUid: nonBlankString(dict["claimedByUid"]),
+            leftTrip: (dict["leftTrip"] as? Bool) ?? false,
             updatedAtEpochMs: updatedAt
         )
     }

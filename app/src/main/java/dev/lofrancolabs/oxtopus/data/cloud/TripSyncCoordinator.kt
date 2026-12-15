@@ -779,20 +779,26 @@ class TripSyncCoordinator(
             }
 
             val claimedMemberId = currentUid?.let { uid ->
-                snapshot.members.firstOrNull { it.claimedByUid == uid }?.syncKey?.let { memberIdsBySyncKey[it] }
+                snapshot.members
+                    .firstOrNull { !it.leftTrip && it.claimedByUid == uid }
+                    ?.syncKey
+                    ?.let { memberIdsBySyncKey[it] }
             }
             val resolvedIdentityId = claimedMemberId
                 ?: existingGroup?.identityMemberId
                 ?: currentUser?.id
 
-            val existingGroupMemberIds = if (snapshot.members.isEmpty() && existingGroup != null) {
+            val activeMemberIds = snapshot.members
+                .filter { !it.leftTrip }
+                .mapNotNull { memberIdsBySyncKey[it.syncKey] }
+            val existingGroupMemberIds = if (activeMemberIds.isEmpty() && existingGroup != null) {
                 dao.getMemberIdsForGroup(existingGroup.id)
             } else {
                 emptyList()
             }
             val allMemberIds = buildList {
                 addAll(existingGroupMemberIds)
-                addAll(memberIdsBySyncKey.values)
+                addAll(activeMemberIds)
                 if (resolvedIdentityId != null) add(resolvedIdentityId)
             }.distinct()
 

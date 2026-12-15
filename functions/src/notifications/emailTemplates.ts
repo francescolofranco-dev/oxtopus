@@ -101,6 +101,14 @@ export function buildTripEmail(
       summaryLine = `${joiner} joined your shared trip on Oxtopus.`;
       break;
     }
+    case "member_left": {
+      const leaver = payload.leftMemberName || actor;
+      subject = `[Oxtopus] ${leaver} left "${tripName}"`;
+      badge = "MEMBER LEFT";
+      headline = `${leaver} left ${tripName}`;
+      summaryLine = `${leaver} left your shared trip on Oxtopus.`;
+      break;
+    }
   }
 
   const normalizedBase = (appBaseUrl || "https://lofrancolabs.dev").replace(/\/+$/, "");

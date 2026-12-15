@@ -20,6 +20,7 @@ export interface MemberDoc {
   avatarColorKey: string;
   avatarStoragePath?: string | null;
   claimedByUid?: string | null;
+  leftTrip?: boolean;
   updatedAtEpochMs?: number;
 }
 
@@ -85,7 +86,8 @@ export type NotificationEventType =
   | "settlement_recorded"
   | "trip_settled"
   | "trip_reopened"
-  | "member_joined";
+  | "member_joined"
+  | "member_left";
 
 export type NotificationChannelPreferences = Partial<Record<NotificationEventType, boolean>>;
 
@@ -116,6 +118,7 @@ export interface TripNotificationPayload {
   paidByName?: string;
   notes?: string;
   joinedMemberName?: string;
+  leftMemberName?: string;
 }
 
 export interface FcmTarget {

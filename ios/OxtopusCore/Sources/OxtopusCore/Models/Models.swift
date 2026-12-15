@@ -215,6 +215,7 @@ public enum NotificationEventType: String, CaseIterable, Codable, Sendable, Hash
     case tripSettled = "trip_settled"
     case tripReopened = "trip_reopened"
     case memberJoined = "member_joined"
+    case memberLeft = "member_left"
 
     public var id: String { rawValue }
     public var key: String { rawValue }
@@ -228,6 +229,7 @@ public enum NotificationEventType: String, CaseIterable, Codable, Sendable, Hash
         case .tripSettled: return "Trip settled"
         case .tripReopened: return "Trip reopened"
         case .memberJoined: return "Member joined"
+        case .memberLeft: return "Member left"
         }
     }
 
@@ -240,6 +242,7 @@ public enum NotificationEventType: String, CaseIterable, Codable, Sendable, Hash
         case .tripSettled: return "When a trip is marked settled"
         case .tripReopened: return "When a settled trip is reopened"
         case .memberJoined: return "When someone joins a trip"
+        case .memberLeft: return "When someone leaves a trip"
         }
     }
 }
@@ -254,6 +257,7 @@ public struct NotificationPreferences: Equatable, Codable, Sendable {
     public var tripSettled: Bool
     public var tripReopened: Bool
     public var memberJoined: Bool
+    public var memberLeft: Bool
 
     public init(
         expenseAdded: Bool = true,
@@ -262,7 +266,8 @@ public struct NotificationPreferences: Equatable, Codable, Sendable {
         settlementRecorded: Bool = true,
         tripSettled: Bool = true,
         tripReopened: Bool = true,
-        memberJoined: Bool = true
+        memberJoined: Bool = true,
+        memberLeft: Bool = true
     ) {
         self.expenseAdded = expenseAdded
         self.expenseUpdated = expenseUpdated
@@ -271,6 +276,7 @@ public struct NotificationPreferences: Equatable, Codable, Sendable {
         self.tripSettled = tripSettled
         self.tripReopened = tripReopened
         self.memberJoined = memberJoined
+        self.memberLeft = memberLeft
     }
 
     public init(from decoder: Decoder) throws {
@@ -282,6 +288,7 @@ public struct NotificationPreferences: Equatable, Codable, Sendable {
         tripSettled = try container.decodeIfPresent(Bool.self, forKey: .tripSettled) ?? true
         tripReopened = try container.decodeIfPresent(Bool.self, forKey: .tripReopened) ?? true
         memberJoined = try container.decodeIfPresent(Bool.self, forKey: .memberJoined) ?? true
+        memberLeft = try container.decodeIfPresent(Bool.self, forKey: .memberLeft) ?? true
     }
 
     public func isEnabled(_ event: NotificationEventType) -> Bool {
@@ -293,6 +300,7 @@ public struct NotificationPreferences: Equatable, Codable, Sendable {
         case .tripSettled: return tripSettled
         case .tripReopened: return tripReopened
         case .memberJoined: return memberJoined
+        case .memberLeft: return memberLeft
         }
     }
 
@@ -306,6 +314,7 @@ public struct NotificationPreferences: Equatable, Codable, Sendable {
         case .tripSettled: copy.tripSettled = enabled
         case .tripReopened: copy.tripReopened = enabled
         case .memberJoined: copy.memberJoined = enabled
+        case .memberLeft: copy.memberLeft = enabled
         }
         return copy
     }

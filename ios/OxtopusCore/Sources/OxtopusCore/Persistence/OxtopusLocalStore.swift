@@ -1151,15 +1151,21 @@ public actor OxtopusLocalStore {
         }
 
         let claimedMemberId: Int64? = currentUid.flatMap { uid in
-            remote.members.first(where: { $0.claimedByUid == uid }).flatMap { memberIdsBySyncKey[$0.syncKey] }
+            remote.members
+                .first(where: { !$0.leftTrip && $0.claimedByUid == uid })
+                .flatMap { memberIdsBySyncKey[$0.syncKey] }
         }
         let resolvedIdentityId = claimedMemberId ?? existingGroup?.identityMemberId ?? currentUser?.id
 
+        let activeMemberIds = remote.members
+            .filter { !$0.leftTrip }
+            .compactMap { memberIdsBySyncKey[$0.syncKey] }
+
         var allMemberIds: [Int64] = []
-        if remote.members.isEmpty, let existingGroup {
+        if activeMemberIds.isEmpty, let existingGroup {
             allMemberIds.append(contentsOf: existingGroup.memberIds)
         }
-        allMemberIds.append(contentsOf: memberIdsBySyncKey.values)
+        allMemberIds.append(contentsOf: activeMemberIds)
         if let resolvedIdentityId, !allMemberIds.contains(resolvedIdentityId) {
             allMemberIds.append(resolvedIdentityId)
         }

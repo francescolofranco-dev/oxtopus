@@ -42,6 +42,7 @@ class CloudSyncModelsTest {
             avatarColorKey = "LILAC",
             avatarStoragePath = "users/uid-2/avatar/a1.jpg",
             claimedByUid = "uid-2",
+            leftTrip = true,
             updatedAtEpochMs = 12345L
         )
         val parsed = CloudMemberDoc.fromMap(member.toMap())

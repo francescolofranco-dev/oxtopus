@@ -69,5 +69,23 @@ describe("emailTemplates", () => {
     );
     expect(joined.subject).toBe('[Oxtopus] Marco joined "Alps Ski"');
     expect(joined.html).toContain("Marco joined Alps Ski");
+
+    const left = buildTripEmail(
+      {
+        eventType: "member_left",
+        shareToken: "tok1234567890",
+        tripName: "Alps Ski",
+        currencyCode: "CHF",
+        actorUid: "u2",
+        actorName: "Marco",
+        leftMemberName: "Marco",
+        memberUids: ["u1"],
+      },
+      "Alex",
+      "https://lofrancolabs.dev"
+    );
+    expect(left.subject).toBe('[Oxtopus] Marco left "Alps Ski"');
+    expect(left.html).toContain("MEMBER LEFT");
+    expect(left.html).toContain("Marco left Alps Ski");
   });
 });

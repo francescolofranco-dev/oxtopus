@@ -7,7 +7,7 @@ import {
   LeaveTripTransactionStore,
   RemoveTripMemberTransactionStore,
 } from "../src/callables/tripCallables";
-import { MemberDoc, TripActivityLogDoc, TripDoc } from "../src/types";
+import { ExpenseDoc, MemberDoc, TripActivityLogDoc, TripDoc } from "../src/types";
 
 function createInMemoryStore(initialTrip: TripDoc | null, initialMembers: MemberDoc[] = []) {
   let trip: TripDoc | null = initialTrip ? { ...initialTrip, memberUids: [...initialTrip.memberUids] } : null;
@@ -234,9 +234,13 @@ describe("executeLeaveTripTransaction", () => {
   function createLeaveStore(
     initialTrip: TripDoc | null,
     initialMembers: MemberDoc[] = [],
-    userDisplayNames: Record<string, string> = {}
+    userDisplayNames: Record<string, string> = {},
+    initialExpenses: Partial<ExpenseDoc>[] = []
   ) {
     let trip: TripDoc | null = initialTrip ? { ...initialTrip, memberUids: [...initialTrip.memberUids] } : null;
+    const members = new Map<string, Partial<MemberDoc>>(
+      initialMembers.map((m) => [m.syncKey, { ...m }])
+    );
     const activityLogs = new Map<string, TripActivityLogDoc>();
     let deleted = false;
 
@@ -245,14 +249,45 @@ describe("executeLeaveTripTransaction", () => {
         return trip;
       },
       async findClaimedMemberByUid(uid: string) {
-        return initialMembers.find((m) => m.claimedByUid === uid) ?? null;
+        for (const member of members.values()) {
+          if (member.claimedByUid === uid) {
+            return member;
+          }
+        }
+        return null;
       },
       async getUserDisplayName(uid: string) {
         return userDisplayNames[uid] ?? null;
       },
+      async hasActiveExpensesForMember(memberSyncKey: string) {
+        return initialExpenses.some((exp) => {
+          if (exp.deleted === true) return false;
+          if (exp.paidByMemberSyncKey === memberSyncKey) return true;
+          return (
+            Array.isArray(exp.splits) &&
+            exp.splits.some(
+              (s) => s.memberSyncKey === memberSyncKey && (s.owedAmountCents ?? 0) > 0
+            )
+          );
+        });
+      },
       deleteTrip() {
         deleted = true;
         trip = null;
+      },
+      deleteMember(memberSyncKey: string) {
+        members.delete(memberSyncKey);
+      },
+      markMemberLeft(memberSyncKey: string, now: number) {
+        const existing = members.get(memberSyncKey);
+        if (existing) {
+          members.set(memberSyncKey, {
+            ...existing,
+            claimedByUid: null,
+            leftTrip: true,
+            updatedAtEpochMs: now,
+          });
+        }
       },
       removeMemberUid(uid: string, now: number) {
         if (trip) {
@@ -271,12 +306,13 @@ describe("executeLeaveTripTransaction", () => {
     return {
       store,
       getTrip: () => trip,
+      getMember: (syncKey: string) => members.get(syncKey),
       isDeleted: () => deleted,
       getActivityLogs: () => Array.from(activityLogs.values()),
     };
   }
 
-  it("records a member_left activity log when other members remain", async () => {
+  it("deletes member doc, records activity log, and requests notification when leaving with no active expenses", async () => {
     const mem = createLeaveStore(
       makeBaseTrip(["creator-uid", "elena-uid"]),
       [
@@ -287,9 +323,18 @@ describe("executeLeaveTripTransaction", () => {
 
     const result = await executeLeaveTripTransaction(mem.store, "elena-uid", 1_700_000_090_000);
 
-    expect(result).toEqual({ deleted: false, remainingMembers: 1 });
+    expect(result).toEqual({
+      deleted: false,
+      remainingMembers: 1,
+      shouldNotify: true,
+      tripName: "Rome Weekend",
+      currencyCode: "EUR",
+      leftMemberName: "Elena",
+      remainingMemberUids: ["creator-uid"],
+    });
     expect(mem.isDeleted()).toBe(false);
     expect(mem.getTrip()?.memberUids).toEqual(["creator-uid"]);
+    expect(mem.getMember("m-elena")).toBeUndefined();
     expect(mem.getActivityLogs()).toHaveLength(1);
     expect(mem.getActivityLogs()[0]).toMatchObject({
       eventType: "member_left",
@@ -300,14 +345,74 @@ describe("executeLeaveTripTransaction", () => {
     });
   });
 
-  it("deletes the trip without writing an activity log when the last member leaves", async () => {
+  it("marks member as leftTrip when they have active expenses (as payer or split participant)", async () => {
+    const memAsPayer = createLeaveStore(
+      makeBaseTrip(["creator-uid", "elena-uid"]),
+      [
+        { syncKey: "m-creator", name: "Alex", avatarColorKey: "SAND", claimedByUid: "creator-uid" },
+        { syncKey: "m-elena", name: "Elena", avatarColorKey: "MINT", claimedByUid: "elena-uid" },
+      ],
+      {},
+      [
+        {
+          syncKey: "exp-1",
+          paidByMemberSyncKey: "m-elena",
+          deleted: false,
+          splits: [{ memberSyncKey: "m-creator", owedAmountCents: 1000 }],
+        },
+      ]
+    );
+
+    const resPayer = await executeLeaveTripTransaction(memAsPayer.store, "elena-uid", 1_700_000_091_000);
+    expect(resPayer.shouldNotify).toBe(true);
+    expect(memAsPayer.getMember("m-elena")).toMatchObject({
+      syncKey: "m-elena",
+      name: "Elena",
+      claimedByUid: null,
+      leftTrip: true,
+      updatedAtEpochMs: 1_700_000_091_000,
+    });
+
+    const memAsSplit = createLeaveStore(
+      makeBaseTrip(["creator-uid", "elena-uid"]),
+      [
+        { syncKey: "m-creator", name: "Alex", avatarColorKey: "SAND", claimedByUid: "creator-uid" },
+        { syncKey: "m-elena", name: "Elena", avatarColorKey: "MINT", claimedByUid: "elena-uid" },
+      ],
+      {},
+      [
+        {
+          syncKey: "exp-2",
+          paidByMemberSyncKey: "m-creator",
+          deleted: false,
+          splits: [{ memberSyncKey: "m-elena", owedAmountCents: 500 }],
+        },
+      ]
+    );
+
+    await executeLeaveTripTransaction(memAsSplit.store, "elena-uid", 1_700_000_092_000);
+    expect(memAsSplit.getMember("m-elena")).toMatchObject({
+      claimedByUid: null,
+      leftTrip: true,
+    });
+  });
+
+  it("deletes the trip without writing an activity log or notifying when the last member leaves", async () => {
     const mem = createLeaveStore(makeBaseTrip(["creator-uid"]), [
       { syncKey: "m-creator", name: "Alex", avatarColorKey: "SAND", claimedByUid: "creator-uid" },
     ]);
 
     const result = await executeLeaveTripTransaction(mem.store, "creator-uid", 1_700_000_095_000);
 
-    expect(result).toEqual({ deleted: true, remainingMembers: 0 });
+    expect(result).toEqual({
+      deleted: true,
+      remainingMembers: 0,
+      shouldNotify: false,
+      tripName: "Rome Weekend",
+      currencyCode: "EUR",
+      leftMemberName: "",
+      remainingMemberUids: [],
+    });
     expect(mem.isDeleted()).toBe(true);
     expect(mem.getActivityLogs()).toHaveLength(0);
   });

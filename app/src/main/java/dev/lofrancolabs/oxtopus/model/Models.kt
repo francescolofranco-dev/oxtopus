@@ -160,6 +160,11 @@ enum class NotificationEventType(
         key = "member_joined",
         label = "Member joined",
         description = "When someone joins a trip"
+    ),
+    MEMBER_LEFT(
+        key = "member_left",
+        label = "Member left",
+        description = "When someone leaves a trip"
     );
 
     companion object {
@@ -175,7 +180,8 @@ data class NotificationPreferences(
     val settlementRecorded: Boolean = true,
     val tripSettled: Boolean = true,
     val tripReopened: Boolean = true,
-    val memberJoined: Boolean = true
+    val memberJoined: Boolean = true,
+    val memberLeft: Boolean = true
 ) {
     fun isEnabled(event: NotificationEventType): Boolean = when (event) {
         NotificationEventType.EXPENSE_ADDED -> expenseAdded
@@ -185,6 +191,7 @@ data class NotificationPreferences(
         NotificationEventType.TRIP_SETTLED -> tripSettled
         NotificationEventType.TRIP_REOPENED -> tripReopened
         NotificationEventType.MEMBER_JOINED -> memberJoined
+        NotificationEventType.MEMBER_LEFT -> memberLeft
     }
 
     fun withEvent(event: NotificationEventType, enabled: Boolean): NotificationPreferences = when (event) {
@@ -195,6 +202,7 @@ data class NotificationPreferences(
         NotificationEventType.TRIP_SETTLED -> copy(tripSettled = enabled)
         NotificationEventType.TRIP_REOPENED -> copy(tripReopened = enabled)
         NotificationEventType.MEMBER_JOINED -> copy(memberJoined = enabled)
+        NotificationEventType.MEMBER_LEFT -> copy(memberLeft = enabled)
     }
 
     val enabledCount: Int

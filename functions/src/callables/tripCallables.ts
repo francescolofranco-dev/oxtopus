@@ -52,7 +52,10 @@ export interface LeaveTripTransactionStore {
   getTrip(): Promise<TripDoc | null>;
   findClaimedMemberByUid(uid: string): Promise<Partial<MemberDoc> | null>;
   getUserDisplayName(uid: string): Promise<string | null>;
+  hasActiveExpensesForMember(memberSyncKey: string): Promise<boolean>;
   deleteTrip(): void;
+  deleteMember(memberSyncKey: string): void;
+  markMemberLeft(memberSyncKey: string, now: number): void;
   removeMemberUid(uid: string, now: number): void;
   setActivityLog?(syncKey: string, data: TripActivityLogDoc): void;
 }
@@ -60,6 +63,11 @@ export interface LeaveTripTransactionStore {
 export interface LeaveTripTransactionResult {
   deleted: boolean;
   remainingMembers: number;
+  shouldNotify: boolean;
+  tripName: string;
+  currencyCode: string;
+  leftMemberName: string;
+  remainingMemberUids: string[];
 }
 
 export interface RemoveTripMemberTransactionStore {
@@ -160,6 +168,7 @@ export async function executeJoinTripTransaction(
         joinedMemberSyncKey = claimedMemberSyncKey;
         store.setMember(claimedMemberSyncKey, {
           claimedByUid: uid,
+          leftTrip: false,
           updatedAtEpochMs: now,
         });
       }
@@ -189,6 +198,7 @@ export async function executeJoinTripTransaction(
       joinedMemberSyncKey = claimedMemberSyncKey;
       store.setMember(claimedMemberSyncKey, {
         claimedByUid: uid,
+        leftTrip: false,
         updatedAtEpochMs: now,
       });
     }
@@ -246,7 +256,15 @@ export async function executeLeaveTripTransaction(
 ): Promise<LeaveTripTransactionResult> {
   const trip = await store.getTrip();
   if (!trip) {
-    return { deleted: false, remainingMembers: 0 };
+    return {
+      deleted: false,
+      remainingMembers: 0,
+      shouldNotify: false,
+      tripName: "",
+      currencyCode: "EUR",
+      leftMemberName: "",
+      remainingMemberUids: [],
+    };
   }
 
   const currentUids = Array.isArray(trip.memberUids) ? trip.memberUids : [];
@@ -259,14 +277,36 @@ export async function executeLeaveTripTransaction(
 
   if (remaining.length === 0) {
     store.deleteTrip();
-    return { deleted: true, remainingMembers: 0 };
+    return {
+      deleted: true,
+      remainingMembers: 0,
+      shouldNotify: false,
+      tripName: trip.name,
+      currencyCode: trip.currencyCode || "EUR",
+      leftMemberName: "",
+      remainingMemberUids: [],
+    };
   }
 
+  // Perform all reads before any writes (Firestore transaction requirement).
   const claimed = await store.findClaimedMemberByUid(uid);
   const fallbackDisplayName = claimed?.name?.trim()
     ? null
     : await store.getUserDisplayName(uid);
+  const hasExpenses = claimed?.syncKey
+    ? await store.hasActiveExpensesForMember(claimed.syncKey)
+    : false;
+
   const actorName = claimed?.name?.trim() || fallbackDisplayName?.trim() || "A member";
+
+  if (claimed?.syncKey) {
+    if (hasExpenses) {
+      store.markMemberLeft(claimed.syncKey, now);
+    } else {
+      store.deleteMember(claimed.syncKey);
+    }
+  }
+
   const leaveLogKey = `leave_${uid}_${now}`;
   store.setActivityLog?.(leaveLogKey, {
     syncKey: leaveLogKey,
@@ -283,7 +323,15 @@ export async function executeLeaveTripTransaction(
   });
 
   store.removeMemberUid(uid, now);
-  return { deleted: false, remainingMembers: remaining.length };
+  return {
+    deleted: false,
+    remainingMembers: remaining.length,
+    shouldNotify: true,
+    tripName: trip.name,
+    currencyCode: trip.currencyCode || "EUR",
+    leftMemberName: actorName,
+    remainingMemberUids: remaining,
+  };
 }
 
 export async function executeRemoveTripMemberTransaction(
@@ -435,7 +483,7 @@ export const joinTrip = onCall({ secrets: [RESEND_API_KEY] }, async (request) =>
   };
 });
 
-export const leaveTrip = onCall(async (request) => {
+export const leaveTrip = onCall({ secrets: [RESEND_API_KEY] }, async (request) => {
   const uid = request.auth?.uid;
   if (!uid) {
     throw new HttpsError("unauthenticated", "Authentication is required to leave a trip.");
@@ -450,7 +498,7 @@ export const leaveTrip = onCall(async (request) => {
   const db = getFirestore();
   const tripRef = db.collection("trips").doc(shareToken);
 
-  const result = await db.runTransaction(async (tx) => {
+  const txResult = await db.runTransaction(async (tx) => {
     const store: LeaveTripTransactionStore = {
       async getTrip() {
         const tripSnap = await tx.get(tripRef);
@@ -468,8 +516,36 @@ export const leaveTrip = onCall(async (request) => {
         const userData = userSnap.data() as { displayName?: string } | undefined;
         return userData?.displayName ?? null;
       },
+      async hasActiveExpensesForMember(memberSyncKey: string) {
+        const expensesSnap = await tx.get(tripRef.collection("expenses"));
+        return expensesSnap.docs.some((doc) => {
+          const exp = doc.data() as Partial<ExpenseDoc>;
+          if (exp.deleted === true) return false;
+          if (exp.paidByMemberSyncKey === memberSyncKey) return true;
+          return (
+            Array.isArray(exp.splits) &&
+            exp.splits.some(
+              (s) => s.memberSyncKey === memberSyncKey && (s.owedAmountCents ?? 0) > 0
+            )
+          );
+        });
+      },
       deleteTrip() {
         tx.delete(tripRef);
+      },
+      deleteMember(memberSyncKey: string) {
+        tx.delete(tripRef.collection("members").doc(memberSyncKey));
+      },
+      markMemberLeft(memberSyncKey: string, now: number) {
+        tx.set(
+          tripRef.collection("members").doc(memberSyncKey),
+          {
+            claimedByUid: null,
+            leftTrip: true,
+            updatedAtEpochMs: now,
+          },
+          { merge: true }
+        );
       },
       removeMemberUid(targetUid: string, now: number) {
         tx.update(tripRef, {
@@ -485,7 +561,35 @@ export const leaveTrip = onCall(async (request) => {
     return executeLeaveTripTransaction(store, uid);
   });
 
-  return result;
+  if (txResult.shouldNotify) {
+    try {
+      await dispatchTripNotification(
+        db,
+        {
+          eventType: "member_left",
+          shareToken,
+          tripName: txResult.tripName,
+          currencyCode: txResult.currencyCode,
+          actorUid: uid,
+          actorName: txResult.leftMemberName,
+          leftMemberName: txResult.leftMemberName,
+          memberUids: txResult.remainingMemberUids,
+        },
+        getEmailConfig()
+      );
+    } catch (err) {
+      logger.error("Failed to dispatch member_left notification", {
+        shareToken,
+        uid,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  return {
+    deleted: txResult.deleted,
+    remainingMembers: txResult.remainingMembers,
+  };
 });
 
 export const removeTripMember = onCall(async (request) => {
